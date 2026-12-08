@@ -300,11 +300,11 @@ export async function recordFailedPayment(p: { razorpayOrderId: string; razorpay
       .maybeSingle();
     firstTime = !!upd.data;
   }
-  if (!firstTime) return { state: "failed" as const, orderId: order.id, notificationsSent: true };
+  const reason = pay.error_description || pay.error_code || "Payment was declined";
+  if (!firstTime) return { state: "failed" as const, orderId: order.id, notificationsSent: true, failureReason: reason };
 
   await db.from("orders").update({ payment_status: "failed" }).eq("id", order.id).eq("payment_status", "pending");
   const who = await customer(order.user_id);
-  const reason = pay.error_description || pay.error_code || "Payment was declined";
   const notifications = await Promise.all([
     who.email ? sendEmailOnce("payment_failed", who.email, T.paymentFailedEmail({ customerName: order.customer_name, orderNumber: order.order_number, total: order.total, reason }), `payment:${pay.id}:customer-failed`) : Promise.resolve({ sent: true }),
     sendEmailOnce(
@@ -314,7 +314,7 @@ export async function recordFailedPayment(p: { razorpayOrderId: string; razorpay
       `payment:${pay.id}:admin-failed`,
     ),
   ]);
-  return { state: "failed" as const, orderId: order.id, notificationsSent: notifications.every((notification) => notification.sent) };
+  return { state: "failed" as const, orderId: order.id, notificationsSent: notifications.every((notification) => notification.sent), failureReason: reason };
 }
 
 /* ---------------- Refunds ---------------- */

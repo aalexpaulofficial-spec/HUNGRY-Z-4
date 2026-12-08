@@ -937,6 +937,14 @@ function newKey() {
 
 type PayResult = { ok: boolean; message: string };
 
+function failedPaymentMessage(reason?: string) {
+  const detail = reason?.replace(/[\r\n\t]+/g, " ").trim().slice(0, 180);
+  if (detail && !/^payment (failed|was declined)\.?$/i.test(detail)) {
+    return `Payment failed: ${detail}. You can retry below or pay at the counter.`;
+  }
+  return "Razorpay could not complete this payment. You can retry below or pay at the counter.";
+}
+
 /** Opens Razorpay, then lets the server confirm the payment with Razorpay before showing success. */
 function useRazorpayPay() {
   const verify = useServerFn(verifyRazorpayPayment);
@@ -958,16 +966,19 @@ function useRazorpayPay() {
               resolve({ ok: false, message: e instanceof Error ? e.message : "We couldn't verify the payment yet." });
             }
           },
-          onFailed: async (paymentId) => {
-            if (!paymentId) return;
+          onFailed: async (paymentId, reason) => {
             settled = true;
+            if (!paymentId) {
+              resolve({ ok: false, message: failedPaymentMessage(reason) });
+              return;
+            }
             try {
               const out = await reportFail({ data: { razorpayOrderId: p.razorpayOrderId, razorpayPaymentId: paymentId } });
               if (out.state === "paid") resolve({ ok: true, message: "Payment was confirmed by Razorpay. Your order is with the kitchen." });
               else if (out.state === "processing") resolve({ ok: false, message: "Payment is processing. We will confirm it as soon as Razorpay does." });
-              else resolve({ ok: false, message: out.notificationsSent === false ? "Payment failed. The email update could not be delivered. Contact hungryofficialx@gmail.com if you need help." : "Payment failed. You can retry below." });
+              else resolve({ ok: false, message: failedPaymentMessage(out.failureReason ?? reason) });
             } catch {
-              resolve({ ok: false, message: "Payment failed. Check your order status before retrying; contact hungryofficialx@gmail.com if money was deducted." });
+              resolve({ ok: false, message: `${failedPaymentMessage(reason)} Check your order status before retrying if money was deducted.` });
             }
           },
           onDismiss: () => {

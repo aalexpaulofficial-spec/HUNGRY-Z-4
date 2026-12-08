@@ -1575,7 +1575,7 @@ export const reportPaymentFailure = createServerFn({ method: "POST" })
     // Razorpay is asked directly; the browser's failure report is only a hint.
     const r = await recordFailedPayment(data);
     const notificationsSent = "notificationsSent" in r ? r.notificationsSent : "emailSent" in r ? r.emailSent : undefined;
-    return { state: r.state, notificationsSent };
+    return { state: r.state, notificationsSent, ...("failureReason" in r ? { failureReason: r.failureReason } : {}) };
   });
 
 export const cancelPendingOrder = createServerFn({ method: "POST" })
