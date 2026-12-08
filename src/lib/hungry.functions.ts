@@ -661,7 +661,7 @@ export const loginCanteenOwner = createServerFn({ method: "POST" })
     if (linkError || !link.properties.hashed_token) throw new Error("Could not create a secure owner session. Please try again.");
     const { createClient } = await import("@supabase/supabase-js");
     const authUrl = process.env["SUPABASE_URL"];
-    const publishableKey = process.env["SUPABASE_PUBLISHABLE_KEY"];
+    const publishableKey = process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["SUPABASE_ANON_KEY"];
     if (!authUrl || !publishableKey) throw new Error("Owner login is not configured. Please contact support.");
     const authClient = createClient(authUrl, publishableKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },

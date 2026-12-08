@@ -25,7 +25,7 @@ Use [`.env.example`](../.env.example) as the authoritative list of environment v
 
 ### Supabase
 
-The browser needs the project URL and publishable key through `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or the supported anon-key alias shown in the example file). Server workflows use `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and the server-only `SUPABASE_SERVICE_ROLE_KEY` as configured by the deployment environment.
+The browser needs the project URL and publishable key through `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (or `VITE_SUPABASE_ANON_KEY` for older projects). Server workflows use `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY` for older projects) and the server-only `SUPABASE_SERVICE_ROLE_KEY` as configured by the deployment environment.
 
 Only public project configuration belongs in variables prefixed with `VITE_`. Never put the service-role key in a browser-visible variable or bundle.
 
