@@ -1318,7 +1318,7 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
 
   return (
     <div className="p-4 sm:p-6">
-      <div className="flex items-end justify-between gap-3">
+      <div className="flex items-end justify-between gap-3 pr-12">
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-widest text-muted-foreground">Order ID</p>
           <p className="display mt-1 truncate font-mono text-2xl sm:text-3xl">{order.order_number}</p>
@@ -1367,7 +1367,7 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
         <div className="mt-6 space-y-4">
           {ORDER_STATUSES.map((s, i) => (
             <div key={s} className="flex items-center gap-3">
-              <span className={cn("grid h-7 w-7 place-items-center rounded-full border text-xs font-bold", i <= step ? "border-primary bg-primary text-primary-foreground" : "border-input text-muted-foreground", i === step && s === "collected" && "order-status-other", i === step && s === "placed" && "order-status-placed", i === step && "anim-pulse-glow")}>{i < step ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
+              <span className={cn("grid h-7 w-7 place-items-center rounded-full border text-xs font-bold", i <= step ? "border-primary bg-primary text-primary-foreground" : "border-input text-muted-foreground", i === step && s === "collected" && "order-status-other", i === step && s === "placed" && "order-status-placed", i === step && "anim-pulse-glow")}>{i < step || (s === "collected" && i === step) ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
               <span className={cn("text-sm", i <= step ? "font-semibold" : "text-muted-foreground")}>{ORDER_LABELS[s]}</span>
             </div>
           ))}
