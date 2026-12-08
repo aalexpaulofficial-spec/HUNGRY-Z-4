@@ -35,14 +35,16 @@ Set only the provider secrets required by the workflow you are developing:
 
 | Integration | Environment values |
 | --- | --- |
-| Razorpay payments and webhooks | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` |
+| Razorpay payments and webhooks | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_URL`, `RAZORPAY_WEBHOOK_SECRET` |
 | Transactional email | `GMAIL_USER`, `GMAIL_APP_PASSWORD` |
 | Administrator login | `ADMIN_PASSWORD` |
 | AI food scan and nutrition lookup | `GEMINI_API_KEY`, `USDA_FDC_API_KEY` |
 
 Configure the Razorpay webhook URL as `https://www.hungryz.in/api/public/razorpay-webhook` in Razorpay Dashboard → Settings → Webhooks. Store the matching webhook signing secret in the deployment environment as `RAZORPAY_WEBHOOK_SECRET`; do not use the Razorpay API key secret for webhook signature verification.
 
-Keep all these values server-side. Configure production values in the hosting/provider secret manager, not in source control.
+Keep `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` server-side and configure them in Vercel Environment Variables, not in source control. `RAZORPAY_KEY_ID` is a publishable checkout identifier; the server passes it to Razorpay Checkout. Set `RAZORPAY_WEBHOOK_URL` in Vercel to the deployed webhook endpoint (`/api/public/razorpay-webhook`) and configure the same URL and webhook secret in Razorpay Dashboard. The URL setting is deployment configuration; it is not used to verify webhook requests.
+
+Never prefix Razorpay secrets with `VITE_` or expose them in browser code. The webhook handler reads `RAZORPAY_WEBHOOK_SECRET` from the server environment to verify each request signature.
 
 ## Database changes
 
