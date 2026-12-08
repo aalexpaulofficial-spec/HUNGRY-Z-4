@@ -66,7 +66,7 @@ function AdminPage() {
   }, [check]);
   if (state === "loading") return <GlobalLoadingScreen />;
   if (state === "login") return <AdminLogin onDone={check} initialError={gateError} />;
-  return <Dashboard userId={adminUserId} onSignOut={async () => { clearSessionState("hungry-admin-dashboard-tab"); await supabase.auth.signOut(); setAdminUserId(""); setState("login"); }} />;
+  return <Dashboard userId={adminUserId} onSignOut={async () => { clearSessionState("hungry-admin-dashboard-tab"); await supabase.auth.signOut({ scope: "local" }); setAdminUserId(""); setState("login"); }} />;
 }
 
 function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promise<void>; initialError?: string }) {

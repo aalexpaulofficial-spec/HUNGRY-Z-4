@@ -1,11 +1,13 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
+import { isStandaloneApp } from "@/lib/pwa-install";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 
-// v4 ensures existing installs see the refreshed intro once. Completion means successful signup/login.
-export const STUDENT_INTRO_COMPLETED_KEY = "hungry:student-intro:completed:v4";
+// v5 is install-specific: completing website auth must not skip the PWA intro
+// when browser storage is shared with the installed app.
+export const STUDENT_INTRO_COMPLETED_KEY = "hungry:student-intro:completed:v5";
 const INTRO_VIDEO = "/HUNGRYZ-INTRO.mp4";
 
 export function hasCompletedStudentIntro() {
@@ -17,6 +19,7 @@ export function hasCompletedStudentIntro() {
 }
 
 export function markStudentIntroCompleted() {
+  if (!isStandaloneApp()) return;
   try {
     window.localStorage.setItem(STUDENT_INTRO_COMPLETED_KEY, "true");
   } catch {
@@ -27,6 +30,7 @@ export function markStudentIntroCompleted() {
 export function resetStudentIntro() {
   try {
     window.localStorage.removeItem(STUDENT_INTRO_COMPLETED_KEY);
+    window.localStorage.removeItem("hungry:student-intro:completed:v4");
     window.localStorage.removeItem("hungry:student-intro:completed:v3");
     window.localStorage.removeItem("hungry:student-intro:completed:v2");
     window.localStorage.removeItem("hungry:student-intro:completed:v1");

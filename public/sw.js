@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v26`;
+const CACHE_NAME = `${CACHE_PREFIX}v27`;
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest-student.webmanifest",
@@ -94,6 +94,15 @@ self.addEventListener("fetch", (event) => {
   if (/^\/(?:api|_server|_serverFn|server-fn)(?:\/|$)/i.test(url.pathname)) return;
 
   if (request.mode === "navigate") {
+    const offlineResponse = async () => {
+      const offline = await caches.match("/offline.html");
+      if (!offline) return Response.error();
+      return new Response(offline.body, {
+        status: 503,
+        statusText: "Offline",
+        headers: { "Content-Type": "text/html; charset=utf-8", "X-HUNGRY-OFFLINE": "1" },
+      });
+    };
     // Cache only the static client-rendered canteen shell so an installed owner app
     // can start offline. Authenticated app HTML and all server data stay network-only.
     if (url.pathname === "/canteen") {
@@ -106,14 +115,13 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         } catch {
-          return (await caches.match("/canteen")) || (await caches.match("/offline.html")) || Response.error();
+          return (await caches.match("/canteen")) || await offlineResponse();
         }
       })());
       return;
     }
     event.respondWith(fetch(request).catch(async () => {
-      const offline = await caches.match("/offline.html");
-      return offline || Response.error();
+      return offlineResponse();
     }));
     return;
   }

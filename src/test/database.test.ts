@@ -66,6 +66,11 @@ CREATE PUBLICATION supabase_realtime;`);
     await db.exec(pushMigration);
     await db.exec(readFileSync(path.join(root, "drizzle/migrations/0028_simplify_canteen_application.sql"), "utf8"));
     await db.exec(readFileSync(path.join(root, "drizzle/migrations/0029_canteen_application_photo.sql"), "utf8"));
+    await db.exec(readFileSync(path.join(root, "drizzle/migrations/0030_realtime_core_dashboard_tables.sql"), "utf8"));
+    const realtimeTables = (await db.query<{ tablename: string }>(
+      "SELECT tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public'",
+    )).rows.map((row) => row.tablename);
+    expect(realtimeTables).toEqual(expect.arrayContaining(["menu_items", "orders", "canteens", "profiles"]));
 
     const failures: string[] = [];
     const ok = (c: boolean | undefined, m: string) => { if (!c) failures.push(m); };

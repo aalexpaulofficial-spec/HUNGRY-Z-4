@@ -29,7 +29,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
-import { useSessionState } from "@/lib/session-state";
+import { clearSessionState, useSessionState } from "@/lib/session-state";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
 
@@ -112,7 +112,10 @@ function CanteenPage() {
       if (error) throw new Error("Could not load your canteen. Please try again.");
       const c = (rows?.[0] as Canteen | undefined) ?? null;
       setCanteen(c);
-      if (c) localStorage.setItem(`hungry:offline-canteen:${sessionUser.id}`, JSON.stringify({ ownerUserId: sessionUser.id, canteen: c }));
+      if (c) {
+        try { localStorage.setItem(`hungry:offline-canteen:${sessionUser.id}`, JSON.stringify({ ownerUserId: sessionUser.id, canteen: c })); }
+        catch { /* Offline snapshot is optional; a full iOS storage quota must not invalidate login. */ }
+      }
       if (!c) {
         await supabase.auth.signOut();
         setOwnerUserId(null);
@@ -145,7 +148,8 @@ function CanteenPage() {
   }, []);
 
   async function signOut() {
-    await supabase.auth.signOut();
+    if (canteen?.id) clearSessionState(`hungry-canteen-dashboard-tab-v2-${canteen.id}`);
+    await supabase.auth.signOut({ scope: "local" });
     setCanteen(null);
     setOwnerUserId(null);
     setState("auth");
@@ -966,7 +970,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     loadMenu();
     loadOrders();
     loadTemplate();
-    let hasConnected = false;
     const ch = supabase
       .channel(`canteen-${canteen.id}-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "menu_items", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
@@ -992,17 +995,23 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteens", filter: `id=eq.${canteen.id}` }, (payload) => setAvailability(payload.new as Canteen))
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
-        if (hasConnected) {
-          void loadMenu();
-          void loadOrders();
-          void loadTemplate();
-        }
-        hasConnected = true;
+        void loadMenu();
+        void loadOrders();
+        void loadTemplate();
       });
+    const refreshOnResume = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadMenu();
+      void loadOrders();
+      void loadTemplate();
+      void refreshActiveOrderCount();
+    };
+    document.addEventListener("visibilitychange", refreshOnResume);
     const orderCountRetry = window.setInterval(() => void refreshActiveOrderCount(), 60000);
     return () => {
       window.clearInterval(orderCountRetry);
-      supabase.removeChannel(ch);
+      document.removeEventListener("visibilitychange", refreshOnResume);
+      void supabase.removeChannel(ch);
     };
   }, [canteen.id, refreshActiveOrderCount]);
 
@@ -1037,7 +1046,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       }
     };
     void loadTodaySales();
-    let hasConnected = false;
     const channel = supabase.channel(`canteen-overview-sales-${canteen.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
         const row = payload.new as { id: string; created_at: string; total: number; status: string; payment_status: string };
@@ -1052,10 +1060,15 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       })
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
-        if (hasConnected) void loadTodaySales();
-        hasConnected = true;
+        void loadTodaySales();
       });
-    return () => { active = false; void supabase.removeChannel(channel); };
+    const refreshOnResume = () => { if (document.visibilityState === "visible") void loadTodaySales(); };
+    document.addEventListener("visibilitychange", refreshOnResume);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", refreshOnResume);
+      void supabase.removeChannel(channel);
+    };
   }, [canteen.id, tab]);
 
   async function updateAvailability(settings: AvailabilitySettings) {

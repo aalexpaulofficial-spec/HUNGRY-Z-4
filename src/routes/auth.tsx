@@ -60,9 +60,13 @@ function AuthPage() {
 
   useEffect(() => {
     if (!backendConfigured) return;
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) navigate({ to: "/app", search: orderId ? { orderId } : {}, replace: true });
+    let active = true;
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (active && !error && data.session?.user) navigate({ to: "/app", search: orderId ? { orderId } : {}, replace: true });
+    }).catch(() => {
+      // Leave the auth screen usable when the saved session cannot be read.
     });
+    return () => { active = false; };
   }, [navigate, orderId]);
 
   if (!backendConfigured) return <SetupNotice />;
@@ -151,20 +155,27 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
     setBusy(true);
     const emailRedirect = new URL("/app", window.location.origin);
     if (orderId) emailRedirect.searchParams.set("orderId", orderId);
-    const { data: signed, error } = await supabase.auth.signUp({
-      email: v.email,
-      password: v.password,
-      options: {
-        emailRedirectTo: emailRedirect.toString(),
-        data: {
-          role: v.role,
-          full_name: v.fullName,
-          registration_number: v.registrationNumber,
-          accepted_terms: true,
-          terms_version: "2026-11-19-ai-15-order",
+    let signupResponse: Awaited<ReturnType<typeof supabase.auth.signUp>>;
+    try {
+      signupResponse = await supabase.auth.signUp({
+        email: v.email,
+        password: v.password,
+        options: {
+          emailRedirectTo: emailRedirect.toString(),
+          data: {
+            role: v.role,
+            full_name: v.fullName,
+            registration_number: v.registrationNumber,
+            accepted_terms: true,
+            terms_version: "2026-11-19-ai-15-order",
+          },
         },
-      },
-    });
+      });
+    } catch {
+      setBusy(false);
+      return setFormError("We couldn't connect to HUNGRY Z. Check your connection and try again.");
+    }
+    const { data: signed, error } = signupResponse;
     if (error) {
       setBusy(false);
       return setFormError(error.message);
@@ -186,7 +197,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
     // The existing welcome email remains tied to the first authenticated session.
     if (signed.session) await welcome().catch(() => {});
     setBusy(false);
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     setSent({ email: v.email, confirmationSent });
   }
 
@@ -298,11 +309,16 @@ export function LoginForm({ orderId, language }: { orderId?: string; language: "
     }
     setErrors({});
     setBusy(true);
-    const { error } = await supabase.auth.signInWithPassword(parsed.data);
-    setBusy(false);
-    if (error) return setFormError(error.message === "Email not confirmed" ? "Please confirm your email first." : "Wrong email or password.");
-    markStudentIntroCompleted();
-    navigate({ to: "/app", search: orderId ? { orderId } : {}, replace: true });
+    try {
+      const { error } = await supabase.auth.signInWithPassword(parsed.data);
+      if (error) return setFormError(error.message === "Email not confirmed" ? "Please confirm your email first." : "Wrong email or password.");
+      markStudentIntroCompleted();
+      navigate({ to: "/app", search: orderId ? { orderId } : {}, replace: true });
+    } catch {
+      setFormError("We couldn't connect to HUNGRY Z. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

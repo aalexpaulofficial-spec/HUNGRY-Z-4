@@ -216,7 +216,7 @@ export function isStandaloneApp() {
   );
 }
 
-/** True only for an installed student PWA running on a phone-sized mobile platform. */
+/** True only for an installed student PWA running on an iOS or Android device. */
 export function isInstalledMobileStudentApp() {
   if (typeof window === "undefined" || !isStandaloneApp()) return false;
 
@@ -224,9 +224,8 @@ export function isInstalledMobileStudentApp() {
     userAgentData?: { mobile?: boolean; platform?: string };
   };
   const platform = nav.userAgentData?.platform ?? nav.platform ?? "";
-  if (/^android$/i.test(platform)) return nav.userAgentData?.mobile === true;
-  if (/Android/i.test(nav.userAgent)) return /Mobile/i.test(nav.userAgent);
-  // iOS does not expose User-Agent Client Hints. iPhone and iPod identify phones;
-  // iPad is intentionally excluded. Requiring standalone mode prevents browser playback.
-  return /iPhone|iPod/i.test(nav.userAgent);
+  if (/^android$/i.test(platform) || /Android/i.test(nav.userAgent)) return true;
+  // iPadOS can report itself as macOS in desktop-class browsing mode.
+  return /iPhone|iPod|iPad/i.test(nav.userAgent) ||
+    (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
 }

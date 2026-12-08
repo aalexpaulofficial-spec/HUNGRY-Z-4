@@ -5,20 +5,30 @@ export function useSessionState<T>(key: string, initialValue: T, isValid?: (valu
   const [value, setValue] = useState<T>(() => {
     if (typeof window === "undefined") return initialValue;
     try {
-      const saved = window.sessionStorage.getItem(key);
+      const saved = window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key);
       if (saved == null) return initialValue;
       const parsed: unknown = JSON.parse(saved);
-      return !isValid || isValid(parsed) ? parsed : initialValue;
+      const valid = !isValid || isValid(parsed);
+      if (valid) {
+        try { window.localStorage.setItem(key, saved); } catch { /* Keep legacy tab state if durable storage is unavailable. */ }
+      }
+      return valid ? parsed : initialValue;
     } catch {
-      return initialValue;
+      try {
+        const saved = window.sessionStorage.getItem(key);
+        if (saved == null) return initialValue;
+        const parsed: unknown = JSON.parse(saved);
+        return !isValid || isValid(parsed) ? parsed : initialValue;
+      } catch { return initialValue; }
     }
   });
 
   useEffect(() => {
-    try {
-      window.sessionStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      // A full or disabled session storage must not prevent dashboard use.
+    const serialized = JSON.stringify(value);
+    try { window.localStorage.setItem(key, serialized); }
+    catch {
+      try { window.sessionStorage.setItem(key, serialized); }
+      catch { /* Storage is optional; a full or disabled store must not block the dashboard. */ }
     }
   }, [key, value]);
 
@@ -27,7 +37,10 @@ export function useSessionState<T>(key: string, initialValue: T, isValid?: (valu
 
 export function clearSessionState(...keys: string[]) {
   try {
-    keys.forEach((key) => window.sessionStorage.removeItem(key));
+    keys.forEach((key) => {
+      try { window.localStorage.removeItem(key); } catch { /* Storage is optional. */ }
+      try { window.sessionStorage.removeItem(key); } catch { /* Storage is optional. */ }
+    });
   } catch {
     // Storage is optional; authentication sign-out still proceeds.
   }

@@ -137,6 +137,7 @@ function OrderingApp() {
   const navigate = useNavigate();
   const { orderId: qrOrderId, eventId: notificationEventId } = Route.useSearch();
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  const [profileLoadError, setProfileLoadError] = useState("");
   const [canteen, setCanteen] = useState<Canteen | null>(null);
   const [menuLoadedFor, setMenuLoadedFor] = useState<string | null>(null);
   const [canteenTemplate, setCanteenTemplate] = useState<CanteenTemplate | null>(null);
@@ -185,32 +186,41 @@ function OrderingApp() {
   }, []);
 
   const loadProfile = useCallback(async () => {
-    // The protected layout already verified the user with the auth server; reuse the local session.
-    const { data: s } = await supabase.auth.getSession();
-    const uidv = s.session?.user.id;
-    if (!uidv) return navigate({ to: "/auth", replace: true });
-    // Profile and joined canteen in a single request.
-    const { data: p } = await supabase
-      .from("profiles")
-      .select("*, canteen:canteens!profiles_current_canteen_id_fkey(id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone)")
-      .eq("id", uidv)
-      .maybeSingle();
-    if (!p) {
-      // Not a customer account: send admins and canteen owners to their own dashboards.
-      const [{ data: isAdmin }, { data: owned }] = await Promise.all([
-        supabase.rpc("has_role", { _user_id: uidv, _role: "admin" }),
-        supabase.from("canteens").select("id").eq("owner_user_id", uidv).limit(1),
-      ]);
-      if (isAdmin) return navigate({ to: "/admin", replace: true });
-      if (owned?.length) return navigate({ to: "/canteen", replace: true });
-      setProfile(null);
-      return;
+    setProfileLoadError("");
+    try {
+      const { data: s, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
+      const uidv = s.session?.user.id;
+      if (!uidv) return navigate({ to: "/auth", replace: true });
+      // Profile and joined canteen in a single request. Never interpret a query
+      // error as a missing profile: that would incorrectly ask the user to join
+      // with a canteen code again after a mobile refresh.
+      const { data: p, error: profileError } = await supabase
+        .from("profiles")
+        .select("*, canteen:canteens!profiles_current_canteen_id_fkey(id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone)")
+        .eq("id", uidv)
+        .maybeSingle();
+      if (profileError) throw profileError;
+      if (!p) {
+        // Not a customer account: send admins and canteen owners to their own dashboards.
+        const [{ data: isAdmin, error: adminError }, { data: owned, error: ownerError }] = await Promise.all([
+          supabase.rpc("has_role", { _user_id: uidv, _role: "admin" }),
+          supabase.from("canteens").select("id").eq("owner_user_id", uidv).limit(1),
+        ]);
+        if (adminError || ownerError) throw adminError ?? ownerError;
+        if (isAdmin) return navigate({ to: "/admin", replace: true });
+        if (owned?.length) return navigate({ to: "/canteen", replace: true });
+        setProfile(null);
+        return;
+      }
+      const { canteen: c, ...rest } = p as typeof p & { canteen: Canteen | null };
+      setCanteen(c ?? null);
+      setProfile(rest as unknown as Profile);
+      // One-time welcome email (the server makes sure it is only ever sent once).
+      if (!rest.welcome_email_sent_at) welcome().catch(() => {});
+    } catch {
+      setProfileLoadError("We couldn't reconnect to your account. Check your connection and retry; your login and campus access are still saved.");
     }
-    const { canteen: c, ...rest } = p as typeof p & { canteen: Canteen | null };
-    setCanteen(c ?? null);
-    setProfile(rest as unknown as Profile);
-    // One-time welcome email (the server makes sure it is only ever sent once).
-    if (!rest.welcome_email_sent_at) welcome().catch(() => {});
   }, [welcome, navigate]);
 
   useEffect(() => {
@@ -218,8 +228,16 @@ function OrderingApp() {
   }, [loadProfile]);
 
   useEffect(() => {
+    const refreshOnResume = () => {
+      if (document.visibilityState === "visible") void loadProfile();
+    };
+    document.addEventListener("visibilitychange", refreshOnResume);
+    return () => document.removeEventListener("visibilitychange", refreshOnResume);
+  }, [loadProfile]);
+
+  useEffect(() => {
     if (profile && !canUseHungryAi(profile.role) && tab === "scan") setTab("home");
-  }, [profile?.role, setTab, tab]);
+  }, [profile, setTab, tab]);
 
   const canteenId = canteen?.id;
   useEffect(() => {
@@ -238,7 +256,6 @@ function OrderingApp() {
     };
     loadMenu();
     loadTemplate();
-    let hasConnected = false;
     const ch = supabase
       .channel(`menu-${canteenId}-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "menu_items", filter: `canteen_id=eq.${canteenId}` }, (payload) => {
@@ -254,15 +271,22 @@ function OrderingApp() {
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteens", filter: `id=eq.${canteenId}` }, (p) => setCanteen((c) => (c ? { ...c, ...(p.new as Canteen) } : c)))
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
-        if (hasConnected) {
-          void loadMenu();
-          void loadTemplate();
-        }
-        hasConnected = true;
+        // Reconcile after the first connection and every reconnect so no change
+        // is lost between the initial query, app suspension, or socket recovery.
+        void loadMenu();
+        void loadTemplate();
       });
+    const refreshOnResume = () => {
+      if (document.visibilityState === "visible") {
+        void loadMenu();
+        void loadTemplate();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshOnResume);
     return () => {
       alive = false;
-      supabase.removeChannel(ch);
+      document.removeEventListener("visibilitychange", refreshOnResume);
+      void supabase.removeChannel(ch);
     };
   }, [canteenId]);
 
@@ -362,6 +386,7 @@ function OrderingApp() {
     };
     const load = async () => {
       const { data } = await supabase.from("orders").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
+      if (!active) return;
       const nextOrders = (data as unknown as Order[]) ?? [];
       queueThankYou(nextOrders);
       queueFoodReceipt(nextOrders);
@@ -376,7 +401,6 @@ function OrderingApp() {
     };
     load();
     loadRefunds();
-    let hasConnected = false;
     const ch = supabase
       .channel(`my-orders-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `user_id=eq.${userId}` }, (payload) => {
@@ -403,19 +427,25 @@ function OrderingApp() {
           setRefunds((current) => [changed, ...current.filter((refund) => refund.id !== changed.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50));
         }
       })
+      .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${userId}` }, () => { void loadProfile(); })
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
-        if (hasConnected) {
-          void load();
-          void loadRefunds();
-        }
-        hasConnected = true;
+        void load();
+        void loadRefunds();
       });
+    const refreshOnResume = () => {
+      if (document.visibilityState === "visible") {
+        void load();
+        void loadRefunds();
+      }
+    };
+    document.addEventListener("visibilitychange", refreshOnResume);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", refreshOnResume);
       supabase.removeChannel(ch);
     };
-  }, [profile?.role, userId]);
+  }, [loadProfile, profile?.role, userId]);
 
   async function confirmCurrentPrintedOrderReceived() {
     const order = foodReceiptQueue[0];
@@ -499,10 +529,18 @@ function OrderingApp() {
   async function signOut() {
     clearSessionState("hungry-student-dashboard-tab", "hungry-student-dashboard-cart", "hungry-student-dashboard-order");
     if (isInstalledMobileStudentApp()) resetStudentIntro();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     navigate({ to: "/auth", replace: true });
   }
 
+  if (profile === undefined && profileLoadError) return (
+    <div className="grid min-h-screen place-items-center bg-background px-5">
+      <div className="max-w-sm text-center">
+        <p role="alert" className="text-sm text-muted-foreground">{profileLoadError}</p>
+        <button type="button" onClick={() => void loadProfile()} className="mt-5 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Try again</button>
+      </div>
+    </div>
+  );
   if (profile === undefined) return <GlobalLoadingScreen tone="student" />;
   if (profile === null)
     return (
@@ -516,6 +554,14 @@ function OrderingApp() {
     );
   if (!canteen) {
     if (qrOrderId) return <QrOrderPage orderId={qrOrderId} order={qrOrder} message={qrOrderMessage} />;
+    if (profileLoadError) return (
+      <div className="grid min-h-screen place-items-center bg-background px-5">
+        <div className="max-w-sm text-center">
+          <p role="alert" className="text-sm text-muted-foreground">{profileLoadError}</p>
+          <button type="button" onClick={() => void loadProfile()} className="mt-5 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Try again</button>
+        </div>
+      </div>
+    );
     return <CodeGate name={profile.full_name} onJoined={loadProfile} onSignOut={signOut} />;
   }
 
@@ -628,7 +674,7 @@ function OrderingApp() {
   );
 }
 
-function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void; cta?: string }) {
+function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Promise<void>; cta?: string }) {
   const join = useServerFn(joinCanteenByCode);
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
@@ -642,7 +688,7 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void; cta?:
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
       if (sessionError || !session?.access_token) throw new Error("Your session has expired. Please sign in again.");
       await join({ data: { code, accessToken: session.access_token } });
-      onJoined();
+      await onJoined();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "That code isn't valid.");
     } finally {

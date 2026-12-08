@@ -7,9 +7,15 @@ vi.mock("motion/react", () => ({
   AnimatePresence: ({ children }: { children: ReactNode }) => children,
 }));
 
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Link: ({ children, to }: { children: ReactNode; to?: string }) => <a href={to}>{children}</a>,
+}));
+
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
 import { CanteenInstallPage } from "@/routes/install.canteen";
 import { landingManifestHref } from "@/routes/index";
+import { hasCompletedStudentIntro, markStudentIntroCompleted, STUDENT_INTRO_COMPLETED_KEY } from "@/components/foodexa/MobileAppIntro";
 import {
   clearDeferredInstallPrompt,
   getDeferredInstallPrompt,
@@ -78,6 +84,17 @@ describe("independent HUNGRY Z PWA install flows", () => {
 
   it("uses the HUNGRY Z manifest on the landing page so the student prompt is captured", () => {
     expect(landingManifestHref).toBe("/manifest-student.webmanifest");
+  });
+
+  it("keeps website login from skipping the installed app introduction", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(() => ({ matches: false }) as MediaQueryList);
+    markStudentIntroCompleted();
+    expect(hasCompletedStudentIntro()).toBe(false);
+
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === "(display-mode: standalone)" }) as MediaQueryList);
+    markStudentIntroCompleted();
+    expect(localStorage.getItem(STUDENT_INTRO_COMPLETED_KEY)).toBe("true");
+    expect(hasCompletedStudentIntro()).toBe(true);
   });
 
   it("detects each installation using the browser's related-apps result", async () => {
@@ -272,9 +289,9 @@ describe("independent HUNGRY Z PWA install flows", () => {
     expect(screen.queryByRole("button", { name: "Already Installed" })).not.toBeInTheDocument();
 
     await act(async () => { window.dispatchEvent(new Event("appinstalled")); });
-    const installedButton = screen.getByRole("button", { name: "Already Installed" });
-    expect(installedButton).toHaveTextContent("Already Installed");
-    expect(installedButton).toBeDisabled();
+    const installedButton = screen.getByRole("button", { name: "Open Canteen Dashboard" });
+    expect(installedButton).toHaveTextContent("Open Canteen Dashboard");
+    expect(installedButton).toBeEnabled();
     expect(screen.queryByRole("heading", { name: "Installation Successful!" })).not.toBeInTheDocument();
   });
 
@@ -285,7 +302,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
     expect(screen.queryByRole("button", { name: "Already Installed" })).not.toBeInTheDocument();
 
     await act(async () => { window.dispatchEvent(new Event("appinstalled")); });
-    expect(screen.getByRole("button", { name: "Already Installed" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Canteen Dashboard" })).toBeEnabled();
     expect(localStorage.getItem("hungry:pwa:installed:canteen")).toBe("confirmed");
   });
 
@@ -320,7 +337,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("button", { name: "Already Installed" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Open Canteen Dashboard" })).toBeEnabled();
     expect(screen.queryByRole("link", { name: /Already Installed/ })).not.toBeInTheDocument();
   });
 
