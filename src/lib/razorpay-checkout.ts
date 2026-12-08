@@ -14,7 +14,7 @@ export type CheckoutParams = {
 
 type RazorpaySuccess = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
 type RazorpayFailure = { error?: { description?: string; metadata?: { payment_id?: string; order_id?: string } } };
-type RazorpayInstance = { open: () => void; on: (event: "payment.failed", cb: (r: RazorpayFailure) => void) => void };
+type RazorpayInstance = { open: () => void; close?: () => void; on: (event: "payment.failed", cb: (r: RazorpayFailure) => void) => void };
 declare global {
   interface Window {
     Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
@@ -41,7 +41,7 @@ export function loadRazorpay(): Promise<void> {
 
 export async function openRazorpay(
   p: CheckoutParams,
-  h: { onSuccess: (r: RazorpaySuccess) => void; onFailed: (paymentId: string | undefined, reason: string) => void; onDismiss: () => void },
+  h: { onSuccess: (r: RazorpaySuccess) => void; onFailed: (paymentId: string | undefined, reason: string) => boolean | void | Promise<boolean | void>; onDismiss: () => void },
 ) {
   await loadRazorpay();
   const rzp = new window.Razorpay!({
@@ -57,6 +57,9 @@ export async function openRazorpay(
     handler: h.onSuccess,
     modal: { ondismiss: h.onDismiss, confirm_close: true },
   });
-  rzp.on("payment.failed", (r) => h.onFailed(r.error?.metadata?.payment_id, r.error?.description ?? "Payment failed"));
+  rzp.on("payment.failed", (r) => {
+    void Promise.resolve(h.onFailed(r.error?.metadata?.payment_id, r.error?.description ?? "Payment failed"))
+      .then((confirmed) => { if (confirmed) rzp.close?.(); });
+  });
   rzp.open();
 }

@@ -953,6 +953,7 @@ function useRazorpayPay() {
     (p: CheckoutParams) =>
       new Promise<PayResult>((resolve) => {
         let settled = false;
+        let failureCheck: Promise<PayResult | null> = Promise.resolve(null);
         openRazorpay(p, {
           onSuccess: async (r) => {
             settled = true;
@@ -967,22 +968,29 @@ function useRazorpayPay() {
             }
           },
           onFailed: async (paymentId, reason) => {
+            failureCheck = (async () => {
+              if (!paymentId) return { ok: false, message: failedPaymentMessage(reason) };
+              try {
+                const out = await reportFail({ data: { razorpayOrderId: p.razorpayOrderId, razorpayPaymentId: paymentId } });
+                if (out.state === "paid") return { ok: true, message: "Payment was confirmed by Razorpay. Your order is with the kitchen." };
+                if (out.state === "processing") return { ok: false, message: "Payment is processing. We will confirm it as soon as Razorpay does." };
+                return { ok: false, message: failedPaymentMessage(out.failureReason ?? reason) };
+              } catch {
+                return { ok: false, message: `${failedPaymentMessage(reason)} Check your order status before retrying if money was deducted.` };
+              }
+            })();
+            const result = await failureCheck;
+            if (settled || !result?.ok) return false;
             settled = true;
-            if (!paymentId) {
-              resolve({ ok: false, message: failedPaymentMessage(reason) });
-              return;
-            }
-            try {
-              const out = await reportFail({ data: { razorpayOrderId: p.razorpayOrderId, razorpayPaymentId: paymentId } });
-              if (out.state === "paid") resolve({ ok: true, message: "Payment was confirmed by Razorpay. Your order is with the kitchen." });
-              else if (out.state === "processing") resolve({ ok: false, message: "Payment is processing. We will confirm it as soon as Razorpay does." });
-              else resolve({ ok: false, message: failedPaymentMessage(out.failureReason ?? reason) });
-            } catch {
-              resolve({ ok: false, message: `${failedPaymentMessage(reason)} Check your order status before retrying if money was deducted.` });
-            }
+            resolve(result);
+            return true;
           },
-          onDismiss: () => {
-            if (!settled) resolve({ ok: false, message: "Payment not completed. You can pay or cancel from this order." });
+          onDismiss: async () => {
+            if (settled) return;
+            const failure = await failureCheck;
+            if (settled) return;
+            settled = true;
+            resolve(failure ?? { ok: false, message: "Payment not completed. You can pay or cancel from this order." });
           },
         }).catch((e) => resolve({ ok: false, message: e instanceof Error ? e.message : "Couldn't open the payment window." }));
       }),
