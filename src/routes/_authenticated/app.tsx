@@ -1094,7 +1094,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, on
           </button>
         ))}
       </div>
-      {orderType === "parcel" && <p className="mt-2 text-xs text-muted-foreground">Choose UPI / online payment now or pay at the counter.</p>}
+      <p className="mt-2 text-xs text-muted-foreground">Choose UPI / online payment now or pay at the counter.</p>
 
       <h4 className="mt-7 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
         Payment {cfg?.testMode && method === "razorpay" && <span className="rounded-full border border-primary/60 px-2 py-0.5 text-[9px] text-primary-bright">TEST MODE</span>}
