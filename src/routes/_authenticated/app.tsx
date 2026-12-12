@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeCanvas } from "qrcode.react";
 import { useServerFn } from "@tanstack/react-start";
-import { Home, UtensilsCrossed, Receipt, User, ScanLine, Plus, Minus, ShoppingBag, Clock, X, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronRight } from "lucide-react";
+import { Home, UtensilsCrossed, Receipt, User, ScanLine, Plus, Minus, ShoppingBag, Clock, X, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronRight, Search, SlidersHorizontal, Wrench, Truck, Droplets } from "lucide-react";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -597,7 +597,7 @@ function OrderingApp() {
         </div>
 
           <main key={tab} className="hz-customer-content min-w-0 px-4 sm:px-7">
-            {tab === "home" && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); setTab("menu"); }} />}
+            {tab === "home" && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} userName={profile.full_name} ordering={ordering} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); setTab("menu"); }} />}
             {tab === "menu" && <MenuTab menu={liveMenu} onOpen={setDetail} onAdd={add} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} />}
             {tab === "events" && (profile.role === "faculty"
               ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
@@ -843,28 +843,69 @@ export function FoodCard({ item, onOpen, onAdd, wide }: { item: MenuItem; onOpen
   );
 }
 
-export function HomeTab({ menu, canteen, template, onOpen, onAdd, goMenu }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void }) {
-  const templateBanner = <div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template?.banner_image_url} heading={template?.heading} description={template?.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template?.banner_crop_x} cropY={template?.banner_crop_y} cropZoom={template?.banner_crop_zoom} onOrder={goMenu} /></div>;
-  if (!menu.length) return <div className="space-y-8 pt-2">{templateBanner}<Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} /></div>;
-  const featured = menu.filter((m) => m.tag);
-  const quick = menu.filter((m) => m.prep_minutes <= 8);
+export function HomeTab({ menu, canteen, template, userName, ordering, onOpen, onAdd, goMenu }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; userName?: string; ordering: boolean; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void }) {
+  const [query, setQuery] = useState("");
+  const [comingSoon, setComingSoon] = useState("");
+  const [activeCategory, setActiveCategory] = useState("Restaurants");
+  const [dateLabel, setDateLabel] = useState("");
+  useEffect(() => {
+    setDateLabel(new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date()));
+  }, []);
+  const templateBanner = template ? <div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={goMenu} /></div> : null;
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return [];
+    return menu.filter((item) => `${item.name} ${item.category} ${item.description}`.toLowerCase().includes(term));
+  }, [menu, query]);
+  const categories = [
+    { name: "Restaurants", Icon: UtensilsCrossed, soon: false },
+    { name: "Auto Repair", Icon: Wrench, soon: true },
+    { name: "Movers", Icon: Truck, soon: true },
+    { name: "Plumbers", Icon: Droplets, soon: true },
+  ];
+  const heroImage = menu.find((item) => item.image)?.image;
+  const firstName = userName?.trim().split(/\s+/)[0];
   return (
-      <div className="hz-home-page pt-2">
-      {templateBanner}
-      <section className="hz-home-section">
-        <div className="hz-home-section-heading"><h2>{featured.length ? "Today's picks" : "On the menu"}</h2><button type="button" onClick={() => goMenu()} aria-label="See all dishes">See all <ChevronRight className="h-3.5 w-3.5" /></button></div>
-        <div className="hz-food-rail">
-          {(featured.length ? featured : menu.slice(0, 8)).map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} wide />)}
-        </div>
+    <div className="hz-home-page hz-discovery-page pt-2">
+      <section className="hz-discovery-intro" aria-label="Welcome">
+        <p>{dateLabel}</p>
+        <h1>Hello{firstName ? `, ${firstName}` : ""} <span aria-hidden="true">👋</span></h1>
       </section>
-      {quick.length > 0 && (
+
+      <div className="hz-discover-search-row">
+        <div role="search" className="hz-discover-search hz-discover-search-input">
+          <Search aria-hidden="true" className="h-[1.1rem] w-[1.1rem] shrink-0" />
+          <input aria-label="Search food and categories" value={query} onChange={(event) => setQuery(event.target.value)} maxLength={60} placeholder="Search food, restaurants..." />
+          {query && <button type="button" className="hz-discover-search-clear" aria-label="Clear search" onClick={() => setQuery("")}>×</button>}
+          <button type="button" className="hz-discover-search-filter" aria-label="Browse the full menu" onClick={() => goMenu()}><SlidersHorizontal className="h-4 w-4" /></button>
+        </div>
+      </div>
+
+      {query.trim() ? <section className="hz-home-section hz-discovery-results" aria-live="polite">
+        <div className="hz-home-section-heading"><h2>Matching dishes</h2><span>{filtered.length}</span></div>
+        {filtered.length ? <div className="hz-menu-grid">{filtered.map((item) => <FoodCard key={item.id} item={item} onOpen={onOpen} onAdd={onAdd} />)}</div> : <Empty title="No dishes found" text="Try another search. Your canteen menu updates here automatically." />}
+      </section> : <>
         <section className="hz-home-section">
-          <div className="hz-home-section-heading"><h2>Quick bites</h2><button type="button" onClick={() => goMenu()} aria-label="See all dishes">See all <ChevronRight className="h-3.5 w-3.5" /></button></div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-            {quick.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} />)}
+          <div className="hz-home-section-heading"><h2>Explore categories</h2></div>
+          <div className="hz-category-grid">
+            {categories.map(({ name, Icon, soon }) => <button key={name} type="button" className={cn("hz-category-card", activeCategory === name && "is-selected")} onClick={() => { setActiveCategory(name); if (soon) setComingSoon(name); else { setComingSoon(""); goMenu(); } }} aria-label={soon ? `${name}, coming soon` : "Browse Restaurants and open the canteen menu"}>
+              <span className="hz-category-icon"><Icon aria-hidden="true" /></span><span className="hz-category-name">{name}</span>{soon && <span className="hz-coming-soon">Coming Soon</span>}
+            </button>)}
           </div>
+          {comingSoon && <p className="hz-coming-soon-note" role="status">{comingSoon} is coming soon. Restaurants are ready to explore now.</p>}
         </section>
-      )}
+
+        <section className="hz-home-section">
+          <div className="hz-home-section-heading"><div><h2>Nearby restaurants</h2><p>{canteen.university_name} · {canteen.campus_location}</p></div><button type="button" onClick={() => goMenu()} aria-label="View the canteen menu">View menu <ChevronRight className="h-3.5 w-3.5" /></button></div>
+          <button type="button" className="hz-restaurant-card" onClick={() => goMenu()} aria-label={`Open ${canteen.name} menu`}>
+            {heroImage ? <img src={foodImage(heroImage)} alt="" className="hz-restaurant-image" /> : <div className="hz-restaurant-image hz-restaurant-image-empty"><Store aria-hidden="true" /></div>}
+            <span className={cn("hz-restaurant-open", !ordering && "is-closed")}><span aria-hidden="true" />{ordering ? "Open now" : "Currently closed"}</span>
+            <span className="hz-restaurant-copy"><span className="hz-restaurant-logo"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></span><span className="hz-restaurant-name-wrap"><strong>{canteen.name}</strong><small>{canteen.university_name} · {canteen.campus_location}</small></span><span className="hz-restaurant-arrow"><ChevronRight aria-hidden="true" /></span></span>
+          </button>
+          {!menu.length && <Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} />}
+          {templateBanner}
+        </section>
+      </>}
     </div>
   );
 }
