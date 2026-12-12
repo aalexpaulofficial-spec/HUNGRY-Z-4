@@ -67,6 +67,21 @@ CREATE PUBLICATION supabase_realtime;`);
     await db.exec(readFileSync(path.join(root, "drizzle/migrations/0028_simplify_canteen_application.sql"), "utf8"));
     await db.exec(readFileSync(path.join(root, "drizzle/migrations/0029_canteen_application_photo.sql"), "utf8"));
     await db.exec(readFileSync(path.join(root, "drizzle/migrations/0030_realtime_core_dashboard_tables.sql"), "utf8"));
+    await db.exec(`CREATE SCHEMA cron;
+      CREATE TABLE cron.job (jobid bigserial PRIMARY KEY, jobname text UNIQUE NOT NULL, schedule text NOT NULL, command text NOT NULL);
+      CREATE FUNCTION cron.schedule(job_name text, job_schedule text, job_command text) RETURNS bigint LANGUAGE plpgsql AS $$
+      DECLARE result_id bigint; BEGIN
+        INSERT INTO cron.job(jobname,schedule,command) VALUES (job_name,job_schedule,job_command)
+        ON CONFLICT (jobname) DO UPDATE SET schedule=EXCLUDED.schedule,command=EXCLUDED.command
+        RETURNING jobid INTO result_id; RETURN result_id;
+      END $$;`);
+    const expiryMigration = readFileSync(path.join(root, "drizzle/migrations/0031_expire_pending_payment_orders.sql"), "utf8")
+      .replace("CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;", "-- pg_cron is stubbed by this in-memory database test.");
+    await db.exec(expiryMigration);
+    const [expiryJob] = (await db.query<{ schedule: string; command: string }>(
+      "SELECT schedule,command FROM cron.job WHERE jobname='hungry-expire-stale-payment-orders'",
+    )).rows;
+    expect(expiryJob).toEqual({ schedule: "* * * * *", command: "SELECT public.hungry_expire_stale_orders(30);" });
     const realtimeTables = (await db.query<{ tablename: string }>(
       "SELECT tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public'",
     )).rows.map((row) => row.tablename);
@@ -371,6 +386,10 @@ CREATE PUBLICATION supabase_realtime;`);
     const [os] = await place(a.id, [{ id: m1.id, qty: 1 }], "dine_in", "razorpay", 50, null, 0, "key-stale-001", "HG-ST");
     await q(`UPDATE orders SET created_at = now() - interval '45 minutes' WHERE id=$1`, [os.order_id]);
     ok((await q(`SELECT hungry_expire_stale_orders(30) n`))[0].n === 1, "stale unpaid order expired");
+    ok((await q(`SELECT status FROM orders WHERE id=$1`, [os.order_id]))[0].status === "cancelled", "expired online order moves to cancelled status");
+    ok((await q(`SELECT count(*)::int n FROM notifications WHERE recipient_user_id=$1 AND notification_type='order_cancelled' AND href=$2`, [a.id, `/app?orderId=${os.order_id}`]))[0].n === 1, "expired online order creates one customer notification");
+    ok((await q(`SELECT hungry_expire_stale_orders(30) n`))[0].n === 0, "repeated expiration does not process a cancelled order again");
+    ok((await q(`SELECT count(*)::int n FROM notifications WHERE recipient_user_id=$1 AND notification_type='order_cancelled' AND href=$2`, [a.id, `/app?orderId=${os.order_id}`]))[0].n === 1, "repeated expiration does not duplicate the cancellation notification");
     ok((await q(`SELECT hungry_mark_order_paid($1) r`, [os.order_id]))[0].r === "order_cancelled", "late payment on expired order detected");
 
     // RLS / privileges as authenticated

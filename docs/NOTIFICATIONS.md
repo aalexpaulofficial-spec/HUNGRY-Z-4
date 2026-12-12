@@ -6,6 +6,8 @@ HUNGRY Z notifications use the existing Supabase Auth and PostgreSQL backend, Su
 
 Review and copy the complete contents of [`0026_web_push_notifications.sql`](../drizzle/migrations/0026_web_push_notifications.sql) into the correct project's Supabase SQL Editor, then run it once. This creates the notification history, per-device subscriptions, delivery deduplication records, RLS rules, Realtime publication entry, order/event/application triggers, and pg_net dispatch hook. It is intentionally not executed by the app or deployment scripts.
 
+For automatic cancellation of unpaid online orders, apply [`0031_expire_pending_payment_orders.sql`](../drizzle/migrations/0031_expire_pending_payment_orders.sql) through the configured Lovable database migration workflow. It schedules the existing 30-minute order expiry function to run every minute and creates one in-app notification when an unpaid online order is cancelled. The notification appears in the existing order-linked notification history; push delivery also follows the existing notification/Vault configuration.
+
 Enable the **Vault** extension in Supabase Database → Extensions if it is not already enabled. `pg_net` is enabled by the migration. The trigger still saves in-app notifications if the Vault values are not yet present; browser push starts after Vault and Edge secrets are configured.
 
 ## 2. Generate VAPID keys once
