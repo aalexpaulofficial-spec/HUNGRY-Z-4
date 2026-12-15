@@ -70,7 +70,7 @@ describe("HUNGRY Z order email content", () => {
     expect(email.text).toContain("HG-123456");
   });
 
-  it("adds the same logo, icon-only social links and legal footer to transactional emails", () => {
+  it("adds the official logo, text social links and legal footer to transactional emails", () => {
     const emails = [
       orderConfirmationEmail({ ...order, paymentMethod: "razorpay", paymentStatus: "paid" }),
       paymentPendingEmail({ ...order, paymentMethod: "razorpay", paymentStatus: "pending" }),
@@ -86,14 +86,10 @@ describe("HUNGRY Z order email content", () => {
       expect(email.html).toContain('href="https://www.linkedin.com/company/hungryz/"');
       expect(email.html).toContain('href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a>');
       expect(email.html).toContain('href="https://www.hungryz.in/#faq" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a>');
-      expect(email.html).toContain('aria-label="Instagram"');
-      expect(email.html).toContain('aria-label="WhatsApp Community"');
-      expect(email.html).toContain('aria-label="LinkedIn"');
-      expect(email.html).toContain("https://www.hungryz.in/social-instagram-email.png");
-      expect(email.html).toContain("https://www.hungryz.in/social-whatsapp-email.png");
-      expect(email.html).toContain("https://www.hungryz.in/social-linkedin-email.png");
+      expect(email.html).toContain('style="color:#444;text-decoration:underline">Instagram</a>');
+      expect(email.html).toContain('style="color:#444;text-decoration:underline">WhatsApp</a>');
+      expect(email.html).toContain('style="color:#444;text-decoration:underline">LinkedIn</a>');
       expect(email.html).not.toContain("background-image");
-      expect(email.html).toContain('width="40" height="40"');
       expect(email.html).toContain('width="64" height="64"');
       expect(email.html).toContain('width="42" height="42"');
     }
