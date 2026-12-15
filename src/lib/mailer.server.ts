@@ -11,12 +11,15 @@ const DEFAULT_FROM = "HUNGRY Z <no-reply@hungryz.in>";
 type SmtpConfig = { host: string; port: number; secure: boolean; user: string; pass: string; from: string; fromName: string; fromEmail: string };
 
 function smtpConfig(): { config?: SmtpConfig; error?: string } {
-  const host = (process.env["SMTP_HOST"] ?? "").trim().toLowerCase();
+  // Production originally stored these three Resend values under suffixed
+  // names. Accept both forms so those deployed settings are honored without
+  // copying or exposing the SMTP credential.
+  const host = (process.env["SMTP_HOST"] ?? process.env["SMTP_HOSTRESEND"] ?? "").trim().toLowerCase();
   const port = Number(process.env["SMTP_PORT"] ?? "");
   const secureValue = (process.env["SMTP_SECURE"] ?? "").trim().toLowerCase();
   const user = (process.env["SMTP_USER"] ?? "").trim();
-  const pass = (process.env["SMTP_PASS"] ?? "").trim();
-  const from = (process.env["SMTP_FROM"] ?? DEFAULT_FROM).trim();
+  const pass = (process.env["SMTP_PASS"] ?? process.env["SMTP_PASSRESEND"] ?? "").trim();
+  const from = (process.env["SMTP_FROM"] ?? process.env["SMTP_FROMRESEND"] ?? DEFAULT_FROM).trim();
   const match = from.match(/^\s*(?:(.*?)\s*<([^<>\s]+@[^<>\s]+)>|([^<>\s]+@[^<>\s]+))\s*$/);
   const fromEmail = (match?.[2] ?? match?.[3] ?? "").toLowerCase();
   const fromName = match?.[1]?.replace(/^"|"$/g, "").trim() || "HUNGRY Z";

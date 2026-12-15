@@ -28,6 +28,9 @@ describe("HUNGRY Z email sender policy", () => {
 
     expect(mailer).toContain('if (host !== "smtp.resend.com")');
     expect(mailer).toContain('if (fromEmail !== "no-reply@hungryz.in")');
+    expect(mailer).toContain('process.env["SMTP_HOSTRESEND"]');
+    expect(mailer).toContain('process.env["SMTP_PASSRESEND"]');
+    expect(mailer).toContain('process.env["SMTP_FROMRESEND"]');
     expect(mailer).not.toContain("smtp.gmail.com");
     expect(exampleEnv).toContain("SMTP_FROM=HUNGRY Z <no-reply@hungryz.in>");
     expect(exampleEnv).not.toContain("GMAIL_APP_PASSWORD");
