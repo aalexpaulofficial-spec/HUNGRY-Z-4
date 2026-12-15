@@ -1,27 +1,49 @@
-// Sends HUNGRY Z emails from the Gmail account over SMTP (TLS, port 465) and logs every
-// attempt to public.email_logs. The App Password lives only in the GMAIL_APP_PASSWORD secret.
+// Sends HUNGRY Z emails through Resend SMTP and logs every attempt to public.email_logs.
+// SMTP credentials live only in server-side environment variables.
 // Email failures never undo a confirmed order, payment or refund — they are logged for the admin.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { withEmailTextFooter, type EmailContent, type EmailKind } from "@/lib/email-templates";
 
 export type SendResult = { sent: boolean; reason?: string };
 
-function sender() {
-  return (process.env["GMAIL_USER"] ?? "hungryofficialx@gmail.com").trim();
+const DEFAULT_FROM = "HUNGRY Z <no-reply@hungryz.in>";
+
+type SmtpConfig = { host: string; port: number; secure: boolean; user: string; pass: string; from: string; fromName: string; fromEmail: string };
+
+function smtpConfig(): { config?: SmtpConfig; error?: string } {
+  const host = (process.env["SMTP_HOST"] ?? "").trim().toLowerCase();
+  const port = Number(process.env["SMTP_PORT"] ?? "");
+  const secureValue = (process.env["SMTP_SECURE"] ?? "").trim().toLowerCase();
+  const user = (process.env["SMTP_USER"] ?? "").trim();
+  const pass = (process.env["SMTP_PASS"] ?? "").trim();
+  const from = (process.env["SMTP_FROM"] ?? DEFAULT_FROM).trim();
+  const match = from.match(/^\s*(?:(.*?)\s*<([^<>\s]+@[^<>\s]+)>|([^<>\s]+@[^<>\s]+))\s*$/);
+  const fromEmail = (match?.[2] ?? match?.[3] ?? "").toLowerCase();
+  const fromName = match?.[1]?.replace(/^"|"$/g, "").trim() || "HUNGRY Z";
+
+  if (!host || !Number.isInteger(port) || !user || !pass || !fromEmail) return { error: "Resend SMTP settings are incomplete" };
+  if (host !== "smtp.resend.com") return { error: "Email sending is restricted to Resend SMTP" };
+  if (user !== "resend") return { error: "Resend SMTP username is invalid" };
+  const implicitTls = port === 465 && secureValue === "true";
+  const startTls = port === 587 && secureValue === "false";
+  if (!implicitTls && !startTls) return { error: "Use port 465 with implicit TLS or port 587 with STARTTLS" };
+  if (fromEmail !== "no-reply@hungryz.in") return { error: "Sender must be no-reply@hungryz.in" };
+
+  return { config: { host, port, secure: implicitTls, user, pass, from, fromName, fromEmail } };
 }
 
-async function deliver(to: string, msg: EmailContent, user: string, pass: string) {
+async function deliver(to: string, msg: EmailContent, config: SmtpConfig) {
   const isWorker = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
   if (isWorker) {
     const { WorkerMailer } = await import("worker-mailer");
     await WorkerMailer.send(
-      { host: "smtp.gmail.com", port: 465, secure: true, credentials: { username: user, password: pass }, authType: "plain" },
-      { from: { name: "HUNGRY Z", email: user }, to: { email: to }, subject: msg.subject, text: msg.text, html: msg.html },
+      { host: config.host, port: config.port, secure: config.secure, startTls: config.port === 587, credentials: { username: config.user, password: config.pass }, authType: "plain" },
+      { from: { name: config.fromName, email: config.fromEmail }, to: { email: to }, subject: msg.subject, text: msg.text, html: msg.html },
     );
   } else {
     const nodemailer = await import("nodemailer");
-    const t = nodemailer.default.createTransport({ host: "smtp.gmail.com", port: 465, secure: true, auth: { user, pass } });
-    await t.sendMail({ from: `"HUNGRY Z" <${user}>`, to, subject: msg.subject, text: msg.text, html: msg.html });
+    const t = nodemailer.default.createTransport({ host: config.host, port: config.port, secure: config.secure, requireTLS: config.port === 587, auth: { user: config.user, pass: config.pass } });
+    await t.sendMail({ from: config.from, to, subject: msg.subject, text: msg.text, html: msg.html });
   }
 }
 
@@ -36,17 +58,16 @@ async function log(row: { kind: string; recipient: string; subject: string; stat
 export async function sendEmail(kind: EmailKind, to: string, msg: EmailContent, refId?: string): Promise<SendResult> {
   const email = withEmailTextFooter(msg);
   const recipient = to.trim().toLowerCase();
-  const pass = (process.env["GMAIL_APP_PASSWORD"] ?? "").replace(/\s+/g, "");
-  if (!pass) {
-    console.warn(`[mailer] GMAIL_APP_PASSWORD not set; skipped ${kind} email`);
-    await log({ kind, recipient, subject: msg.subject, status: "skipped", error: "GMAIL_APP_PASSWORD not configured", attempts: 0, ref_id: refId });
+  const { config, error } = smtpConfig();
+  if (!config) {
+    console.warn(`[mailer] ${error}; skipped ${kind} email`);
+    await log({ kind, recipient, subject: msg.subject, status: "skipped", error, attempts: 0, ref_id: refId });
     return { sent: false, reason: "email_not_configured" };
   }
-  const user = sender();
   let lastError = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      await deliver(recipient, email, user, pass);
+      await deliver(recipient, email, config);
       await log({ kind, recipient, subject: email.subject, status: "sent", attempts: attempt, ref_id: refId });
       return { sent: true };
     } catch (e) {

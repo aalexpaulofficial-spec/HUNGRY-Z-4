@@ -17,6 +17,6 @@
 - Payment, refund and confirmation workflows live in `src/lib/orders.server.ts`, shared by server functions and the Razorpay webhook (`/api/public/razorpay-webhook`); every step is idempotent. Why: client callbacks and webhooks can arrive in any order or repeat.
 - A Razorpay payment counts only after server-side signature check AND fetching the payment from Razorpay's API. Why: never trust client payment results.
 - Pure business rules (coupons, payment-method rules, signatures) live in client-safe modules (`coupons.ts`, `order-rules.ts`, `razorpay-signature.ts`) with unit tests. Why: testable and shared by UI + server.
-- Emails go through `src/lib/mailer.server.ts` (Gmail SMTP: worker-mailer on Workers, nodemailer in dev), logging every attempt to `email_logs`; content in `src/lib/email-templates.ts`. Why: one place for delivery, retries and logs.
+- Emails go through `src/lib/mailer.server.ts` (Resend SMTP: worker-mailer on Workers, nodemailer in dev), logging every attempt to `email_logs`; content in `src/lib/email-templates.ts`. Why: one place for delivery, retries and logs.
 - Customer data is scoped by `profiles.current_canteen_id`; canteen owners are linked via `canteens.owner_user_id` (matched to the application's contact email).
 - Admin password lives only in the `ADMIN_PASSWORD` secret; the admin auth user and role are provisioned server-side on successful login.

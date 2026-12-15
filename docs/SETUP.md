@@ -36,7 +36,7 @@ Set only the provider secrets required by the workflow you are developing:
 | Integration | Environment values |
 | --- | --- |
 | Razorpay payments and webhooks | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_URL`, `RAZORPAY_WEBHOOK_SECRET` |
-| Transactional email | `GMAIL_USER`, `GMAIL_APP_PASSWORD` |
+| Transactional email via Resend | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` |
 | Administrator login | `ADMIN_PASSWORD` |
 | AI food scan and nutrition lookup | `GEMINI_API_KEY`, `USDA_FDC_API_KEY` |
 
@@ -57,6 +57,7 @@ The older [`database/`](../database/) SQL files are historical references for th
 - Razorpay online payment is available for Dine In and Parcel orders when the integration is configured. Pay at counter is also supported. Payment and refund state must come from server-side provider verification or a verified webhook.
 - The public webhook route is `/api/public/razorpay-webhook`. Configure webhook URL and event subscriptions in Razorpay only for an authorized deployment, using the matching server-side webhook secret.
 - Transactional mail is sent by the server mailer. Configure SMTP credentials server-side; delivery and status depend on the configured provider.
+- HUNGRY Z transactional mail uses Resend SMTP at `smtp.resend.com` with username `resend` and a server-only Resend API key in `SMTP_PASS`. Use port `465` with `SMTP_SECURE=true` for implicit TLS, or port `587` with `SMTP_SECURE=false` for STARTTLS. Use `HUNGRY Z <no-reply@hungryz.in>` for `SMTP_FROM`. The mailer rejects other SMTP hosts and sender domains.
 
 ## Useful project commands
 
