@@ -1,2 +1,5 @@
 .chrome-*-temp/
 supabase/.temp/
+
+.env
+.env.*
