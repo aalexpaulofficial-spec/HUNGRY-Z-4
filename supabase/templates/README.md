@@ -1,6 +1,17 @@
 # Hosted Supabase Auth templates
 
-These HTML files are the branded templates for Supabase Auth. The hosted project does not read them directly from this repository; copy each file into **Supabase Dashboard → Authentication → Email Templates** for the matching template. Keep the existing Gmail SMTP settings unchanged.
+These HTML files are the branded templates for Supabase Auth. The hosted project does not read them directly from this repository; copy each file into **Supabase Dashboard → Authentication → Email Templates** for the matching template.
+
+Configure **Supabase Dashboard → Authentication → SMTP Settings** to send through Resend:
+
+- Sender name: `HUNGRY Z`
+- Sender email: `no-reply@hungryz.in`
+- Host: `smtp.resend.com`
+- Port: `465` (implicit TLS)
+- Username: `resend`
+- Password: the Resend API key, stored only in Supabase's secret SMTP field
+
+Do not configure Gmail SMTP or use a Gmail sender. This Auth SMTP configuration is separate from the application's Vercel `SMTP_*` environment variables.
 
 ## URL Configuration
 

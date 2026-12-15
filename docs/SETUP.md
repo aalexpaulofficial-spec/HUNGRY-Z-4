@@ -58,6 +58,7 @@ The older [`database/`](../database/) SQL files are historical references for th
 - The public webhook route is `/api/public/razorpay-webhook`. Configure webhook URL and event subscriptions in Razorpay only for an authorized deployment, using the matching server-side webhook secret.
 - Transactional mail is sent by the server mailer. Configure SMTP credentials server-side; delivery and status depend on the configured provider.
 - HUNGRY Z transactional mail uses Resend SMTP at `smtp.resend.com` with username `resend` and a server-only Resend API key in `SMTP_PASS`. Use port `465` with `SMTP_SECURE=true` for implicit TLS, or port `587` with `SMTP_SECURE=false` for STARTTLS. Use `HUNGRY Z <no-reply@hungryz.in>` for `SMTP_FROM`. The mailer rejects other SMTP hosts and sender domains.
+- Supabase Auth sends verification, recovery, sign-in, and email-change messages separately from the application mailer. In Supabase Dashboard → Authentication → SMTP Settings, use sender `HUNGRY Z <no-reply@hungryz.in>`, host `smtp.resend.com`, port `465`, username `resend`, and the Resend API key as the password. Keep the key in Supabase's secret SMTP field; never use Gmail as the sender.
 
 ## Useful project commands
 
