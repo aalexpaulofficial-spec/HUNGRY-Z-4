@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeCanvas } from "qrcode.react";
 import { useServerFn } from "@tanstack/react-start";
-import { Home, UtensilsCrossed, Receipt, User, ScanLine, Plus, Minus, ShoppingBag, Clock, X, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronRight } from "lucide-react";
+import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning } from "lucide-react";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -68,6 +68,7 @@ export const Route = createFileRoute("/_authenticated/app")({
     links: [
       { rel: "manifest", href: "/manifest-student.webmanifest" },
       { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png", sizes: "1254x1254" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" },
     ],
     meta: [
       { title: "HUNGRY Z — Order Food on Campus" },
@@ -534,31 +535,34 @@ function OrderingApp() {
   }
 
   if (profile === undefined && profileLoadError) return (
-    <div className="grid min-h-screen place-items-center bg-background px-5">
-      <div className="max-w-sm text-center">
+    <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5">
+      <div className="rd-empty max-w-sm">
+        <span className="rd-empty-icon"><Repeat className="h-6 w-6" /></span>
         <p role="alert" className="text-sm text-muted-foreground">{profileLoadError}</p>
-        <button type="button" onClick={() => void loadProfile()} className="mt-5 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Try again</button>
+        <button type="button" onClick={() => void loadProfile()} className="rd-btn mt-3">Try again</button>
       </div>
     </div>
   );
   if (profile === undefined) return <GlobalLoadingScreen tone="student" />;
   if (profile === null)
     return (
-      <div className="grid min-h-screen place-items-center bg-background px-5">
-        <div className="max-w-sm text-center">
-          <p className="display text-2xl">This account isn't a customer account</p>
-          <p className="mt-2 text-sm text-muted-foreground">Canteen owners use the Canteen Dashboard. Students, faculty and guests create an account from the sign-up page.</p>
-          <button onClick={signOut} className="mt-6 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Log out</button>
+      <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5">
+        <div className="rd-empty max-w-sm">
+          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="mb-2 h-14 w-14 rounded-full object-contain" />
+          <p>This account isn't a customer account</p>
+          <p>Canteen owners use the Canteen Dashboard. Students, faculty and guests create an account from the sign-up page.</p>
+          <button onClick={signOut} className="rd-btn mt-3">Log out</button>
         </div>
       </div>
     );
   if (!canteen) {
     if (qrOrderId) return <QrOrderPage orderId={qrOrderId} order={qrOrder} message={qrOrderMessage} />;
     if (profileLoadError) return (
-      <div className="grid min-h-screen place-items-center bg-background px-5">
-        <div className="max-w-sm text-center">
+      <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5">
+        <div className="rd-empty max-w-sm">
+          <span className="rd-empty-icon"><Repeat className="h-6 w-6" /></span>
           <p role="alert" className="text-sm text-muted-foreground">{profileLoadError}</p>
-          <button type="button" onClick={() => void loadProfile()} className="mt-5 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">Try again</button>
+          <button type="button" onClick={() => void loadProfile()} className="rd-btn mt-3">Try again</button>
         </div>
       </div>
     );
@@ -567,60 +571,69 @@ function OrderingApp() {
 
   const ordering = canAcceptOrders(canteen, availabilityNow);
   const nextOpen = canteen.availability_mode === "open" ? null : nextScheduledOpening(canteen, availabilityNow);
-  const navTabs = [["home", "Home", Home], ["menu", "Menu", UtensilsCrossed], ["scan", "HUNGRY AI", ScanLine], ["events", "Events", Ticket], ["orders", "Orders", Receipt], ["you", "You", User]] as const;
+  const closedNote = canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
+  const navTabs = [["home", "Search", Search], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["events", "Events", Ticket], ["you", "You", User]] as const;
+  const browsing = tab === "home" || tab === "menu";
 
   return (
-    <div className="hz-customer-app min-h-screen bg-background">
-      <div className="hz-customer-shell relative mx-auto min-h-screen w-full max-w-5xl pb-32">
-        <header className="hz-customer-header sticky top-0 z-30 flex flex-wrap items-center gap-x-3 gap-y-2 bg-background/85 px-4 py-3 backdrop-blur-xl sm:flex-nowrap sm:justify-between sm:gap-3 sm:px-7 sm:py-4">
-          <div className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto sm:gap-3">
-            <BackButton inline />
-            <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="h-8 w-8 shrink-0 rounded-full object-contain" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate whitespace-nowrap text-xs font-medium text-muted-foreground">{`Welcome, ${profile.full_name.trim().split(/\s+/)[0]}`}</p>
-              <p className="display truncate whitespace-nowrap text-lg tracking-[0.18em]">HUNGRY?</p>
-            </div>
+    <div className="hz-customer-app hz-rd min-h-screen">
+      <div className="hz-customer-shell relative mx-auto min-h-screen w-full">
+        <header className="rd-header">
+          <BackButton inline />
+          <span className="rd-avatar"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" /></span>
+          <div className="rd-hello">
+            <p>Welcome back</p>
+            <p data-no-translate>{profile.full_name.trim().split(/\s+/).slice(0, 2).join(" ")}</p>
           </div>
-          <div className="hz-customer-header-actions flex min-w-0 flex-1 items-center justify-start gap-2 sm:flex-initial">
-            <NotificationBell userId={profile.id} />
+          <div className="rd-header-actions">
             <ThemeToggle />
-            <button onClick={() => setSwitching(true)} className="hz-campus-switch glass flex min-w-0 flex-1 items-center gap-2 rounded-2xl px-3 py-2 sm:max-w-[55%] sm:flex-initial">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-bright" />
-              <span className="min-w-0 truncate text-left"><span data-no-translate className="block truncate">{canteen.name}</span><span className={cn("mt-0.5 block text-[9px] font-bold", ordering ? "text-emerald-500" : "text-red-500")}>{ordering ? "OPEN — Accepting Orders" : "CLOSED — Not Accepting Orders"}</span></span>
-              <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
-            </button>
+            <NotificationBell userId={profile.id} />
           </div>
         </header>
 
-        <div className={cn("hz-hours-banner mx-4 mb-5 rounded-2xl border px-4 py-3 text-xs sm:mx-7", ordering ? "border-border bg-card text-muted-foreground" : "border-red-500/30 bg-red-500/10 text-red-500")}>
-          <p className="text-left leading-relaxed">{ordering ? `Today's operating hours: ${describeTodayHours(canteen, availabilityNow)}` : canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours."}</p>
-        </div>
-
-          <main key={tab} className="hz-customer-content min-w-0 px-4 sm:px-7">
-            {tab === "home" && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); setTab("menu"); }} />}
-            {tab === "menu" && <MenuTab menu={liveMenu} onOpen={setDetail} onAdd={add} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} />}
-            {tab === "events" && (profile.role === "faculty"
-              ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
-              : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
-            {tab === "orders" && <OrdersTab orders={orders} onOpen={(o) => setOpenOrderId(o.id)} />}
-            {tab === "scan" && canUseHungryAi(profile.role) && <ScannerTab userId={profile.id} />}
-            {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} />}
-          </main>
+        <main key={tab} className="hz-customer-content min-w-0">
+          {browsing && (
+            <div className="mb-4">
+              <button type="button" onClick={() => setSwitching(true)} className="rd-canteen" aria-label={`Change canteen, current: ${canteen.name}`}>
+                <span className="rd-canteen-pin"><MapPin className="h-4 w-4" /></span>
+                <span className="min-w-0 flex-1">
+                  <span data-no-translate className="rd-canteen-name">{canteen.name}</span>
+                  <span className="rd-canteen-meta">
+                    <span className={cn("rd-status", ordering ? "is-open" : "is-closed")}>{ordering ? "Open now" : "Closed now"}</span>
+                    {ordering && <><span aria-hidden="true">·</span><span>{`Today's operating hours: ${describeTodayHours(canteen, availabilityNow)}`}</span></>}
+                  </span>
+                </span>
+                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </button>
+              {!ordering && <p role="status" className="rd-closed-note">{closedNote}</p>}
+            </div>
+          )}
+          {browsing && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); }} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} />}
+          {tab === "events" && (profile.role === "faculty"
+            ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
+            : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
+          {tab === "orders" && <OrdersTab orders={orders} onOpen={(o) => setOpenOrderId(o.id)} />}
+          {tab === "scan" && canUseHungryAi(profile.role) && <ScannerTab userId={profile.id} />}
+          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} />}
+        </main>
 
         {count > 0 && !checkout && (
-          <motion.button initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} onClick={() => setCheckout(true)} className="hz-cart-float fixed inset-x-4 bottom-24 z-40 mx-auto flex max-w-[calc(48rem-2rem)] min-w-0 items-center justify-between gap-3 rounded-full bg-primary px-4 py-4 text-primary-foreground shadow-[var(--shadow-cinema)] sm:px-6">
-            <span className="flex shrink-0 items-center gap-2 text-xs font-semibold sm:text-sm"><ShoppingBag className="h-4 w-4" /> {`${count} ${count === 1 ? "item" : "items"}`}</span>
-            <span className="min-w-0 break-words text-right text-xs font-bold sm:text-sm">View cart · ₹{subtotal}</span>
+          <motion.button initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} onClick={() => setCheckout(true)} className="rd-cart-float">
+            <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><ShoppingBag className="h-4 w-4 shrink-0" /> <span className="truncate">{`${count} ${count === 1 ? "item" : "items"}`} · ₹{subtotal}</span></span>
+            <span className="rd-cart-go">View cart</span>
           </motion.button>
         )}
 
-        <nav aria-label="Main navigation" className="hz-bottom-nav glass fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-5xl justify-around rounded-t-3xl px-1.5 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 sm:px-4">
-          {navTabs.map(([k, label, Icon]) => (
-            <button key={k} aria-current={tab === k ? "page" : undefined} onClick={() => setTab(k)} className={cn("flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-1 text-[8px] font-bold tracking-normal transition sm:text-[10px] sm:tracking-widest", tab === k ? "text-primary-bright" : "text-muted-foreground")}>
-              <span className="relative"><Icon className={cn("h-5 w-5 transition", tab === k && "scale-110")} />{k === "events" && publishedEventCount > 0 && <span className="absolute -right-5 -top-2 whitespace-nowrap rounded-full bg-primary px-1.5 py-0.5 text-[7px] leading-none tracking-normal text-primary-foreground">NEW · {publishedEventCount}</span>}</span>
-              {label}
-            </button>
-          ))}
+        <nav aria-label="Main navigation" className="rd-nav">
+          {navTabs.map(([k, label, Icon]) => {
+            const active = k === "home" ? browsing : tab === k;
+            return (
+              <button key={k} type="button" aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={() => setTab(k)}>
+                <Icon aria-hidden="true" />
+                {k === "events" && publishedEventCount > 0 && <span className="rd-nav-badge" aria-hidden="true">{publishedEventCount}</span>}
+              </button>
+            );
+          })}
         </nav>
       </div>
 
@@ -702,10 +715,10 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Prom
         onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 7))}
         placeholder="ABC1234"
         aria-label="University / Canteen code"
-        className="w-full rounded-2xl border border-input bg-ink-soft px-4 py-4 text-center font-mono text-2xl uppercase tracking-[0.5em] text-foreground outline-none transition placeholder:text-muted-foreground/40 focus:border-primary"
+        className="w-full rounded-2xl border border-input bg-card px-4 py-4 text-center font-mono text-2xl uppercase tracking-[0.5em] text-foreground outline-none transition placeholder:text-muted-foreground/40 focus:border-primary"
       />
-      {err && <p className="text-center text-xs text-primary-bright">{err}</p>}
-      <button disabled={busy} className="w-full rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground transition hover:shadow-[0_0_40px_-6px_var(--primary-bright)] disabled:opacity-60">
+      {err && <p className="text-center text-xs text-destructive">{err}</p>}
+      <button disabled={busy} className="rd-btn w-full">
         {busy ? "Verifying…" : cta}
       </button>
     </form>
@@ -714,20 +727,18 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Prom
 
 function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () => void; onSignOut: () => void }) {
   return (
-    <div className="grain relative min-h-screen overflow-hidden bg-background px-4 py-10">
-      <div className="ember anim-pulse-glow pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2" />
+    <div className="hz-customer-app hz-rd relative min-h-screen px-5 py-10">
       <div className="relative mx-auto w-full max-w-md">
-        <div className="mb-8 flex items-center justify-center gap-2">
-          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-8 w-8 rounded-full object-contain" />
-          <p className="display text-[15px] tracking-[0.3em]">HUNGRY Z</p>
+        <div className="rd-promo mb-6 flex-col items-center px-6 py-8 text-center">
+          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="h-16 w-16 rounded-full bg-white object-contain p-1" />
+          <p className="mt-4 text-sm text-white/85">Welcome, <span data-no-translate>{name.split(" ")[0]}</span></p>
+          <h1 className="mt-1 text-2xl font-medium leading-tight">Enter your campus code</h1>
         </div>
-        <div className="glass-red anim-rise rounded-[2rem] p-6 sm:p-8">
-          <p className="text-xs font-semibold uppercase tracking-widest text-primary-bright">Welcome, {name.split(" ")[0]}</p>
-          <h1 className="display mt-2 text-3xl">Enter your campus code</h1>
-          <p className="mb-6 mt-2 text-sm text-muted-foreground">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
+        <div className="rd-card p-5 sm:p-6">
+          <p className="mb-5 text-center text-sm leading-relaxed text-muted-foreground">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
           <CodeEntry onJoined={onJoined} />
         </div>
-        <button onClick={onSignOut} className="mx-auto mt-6 flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground"><LogOut className="h-3.5 w-3.5" /> Log out</button>
+        <button onClick={onSignOut} className="rd-btn-outline mx-auto mt-6 flex"><LogOut className="h-4 w-4" /> Log out</button>
       </div>
     </div>
   );
@@ -742,21 +753,21 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
     list().then(setPub).catch(() => {});
   }, [list]);
   return (
-    <div className="p-6">
-      <p className="text-xs font-semibold uppercase tracking-widest text-primary-bright">Switch Campus / Canteen</p>
-      <h3 className="display mt-2 text-2xl">Where are you eating?</h3>
-      <div className="mt-4 flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4">
-        <Store className="h-5 w-5 text-primary-bright" />
+    <div className="px-5 pb-4">
+      <p className="rd-sheet-title">Switch Campus / Canteen</p>
+      <h3 className="mt-4 text-xl font-semibold">Where are you eating?</h3>
+      <div className="mt-4 flex items-center gap-3 rounded-2xl border-[1.5px] border-primary bg-secondary p-4">
+        <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
         <div className="min-w-0">
           <p data-no-translate className="truncate text-sm font-semibold">{current.name}</p>
           <p className="truncate text-xs text-muted-foreground">{current.university_name} · current</p>
         </div>
       </div>
-      <p className="mb-3 mt-6 text-xs uppercase tracking-widest text-muted-foreground">Enter another approved code</p>
+      <p className="rd-label mb-3 mt-6">Enter another approved code</p>
       <CodeEntry onJoined={onJoined} cta="Switch canteen" />
       {pub.filter((p) => p.id !== current.id).length > 0 && (
         <>
-          <p className="mb-3 mt-7 text-xs uppercase tracking-widest text-muted-foreground">Public canteens</p>
+          <p className="rd-label mb-3 mt-7">Public canteens</p>
           <div className="space-y-2">
             {pub.filter((p) => p.id !== current.id).map((p) => (
               <button
@@ -772,9 +783,9 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
                     setErr(e instanceof Error ? e.message : "Could not switch");
                   }
                 }}
-                className="flex w-full items-center gap-3 rounded-2xl border border-border p-4 text-left transition hover:border-primary/50"
+                className="rd-option"
               >
-                <Repeat className="h-4 w-4 text-muted-foreground" />
+                <span className="rd-canteen-pin"><Repeat className="h-4 w-4" /></span>
                 <div className="min-w-0 flex-1">
                   <p data-no-translate className="truncate text-sm font-semibold">{p.name}</p>
                   <p className="truncate text-xs text-muted-foreground">{p.university_name} · {p.campus_location}</p>
@@ -782,7 +793,7 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
               </button>
             ))}
           </div>
-          {err && <p className="mt-2 text-xs text-primary-bright">{err}</p>}
+          {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
         </>
       )}
     </div>
@@ -794,9 +805,10 @@ function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="fixed inset-0 z-50 bg-background/70 backdrop-blur-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92vh] max-h-[92dvh] max-w-xl overscroll-contain overflow-y-auto rounded-t-[2rem] border border-border bg-card pb-[calc(env(safe-area-inset-bottom)+1.5rem)]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 30, stiffness: 300 }}>
-            <button onClick={onClose} aria-label="Close" className="glass absolute right-4 top-4 z-10 grid h-9 w-9 place-items-center rounded-full"><X className="h-4 w-4" /></button>
+          <motion.div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div className="rd-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92vh] max-h-[92dvh] max-w-xl overscroll-contain overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+1.5rem)]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 30, stiffness: 300 }}>
+            <div className="rd-sheet-handle" aria-hidden="true" />
+            <button type="button" onClick={onClose} aria-label="Close" className="rd-sheet-close"><ChevronLeft className="h-5 w-5" /></button>
             {children}
           </motion.div>
         </>
@@ -807,115 +819,150 @@ function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void
 
 function Empty({ title, text }: { title: string; text: string }) {
   return (
-    <div className="mt-10 rounded-3xl border border-border bg-card p-8 text-center">
-      <p className="display text-xl">{title}</p>
-      <p className="mt-2 text-sm text-muted-foreground">{text}</p>
+    <div className="rd-empty mt-6">
+      <span className="rd-empty-icon" aria-hidden="true"><UtensilsCrossed className="h-6 w-6" /></span>
+      <p>{title}</p>
+      <p>{text}</p>
     </div>
   );
 }
 
-export function FoodCard({ item, onOpen, onAdd, wide }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; wide?: boolean }) {
+function FoodPhoto({ item, className }: { item: MenuItem; className?: string }) {
+  const src = foodImage(item.image);
+  if (!src) return <span className={cn("grid h-full w-full place-items-center text-muted-foreground", className)}><UtensilsCrossed className="h-7 w-7" aria-hidden="true" /></span>;
+  return <img data-no-translate src={src} alt={item.name} loading="lazy" decoding="async" className={className} />;
+}
+
+function VegMark({ veg }: { veg: boolean }) {
+  return <span role="img" aria-label={veg ? "Veg" : "Non-veg"} title={veg ? "Veg" : "Non-veg"} className={cn("rd-veg", !veg && "is-nonveg")} />;
+}
+
+export function FoodCard({ item, onOpen, onAdd }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void }) {
   return (
-    <motion.div whileTap={{ scale: 0.985 }} className={cn("hz-food-card group min-w-0 overflow-hidden rounded-3xl border border-border bg-card", wide && "hz-food-card-feature w-60 shrink-0")}>
-      <button onClick={() => onOpen(item)} className={cn("relative block w-full overflow-hidden", wide ? "aspect-[1.48/1]" : "aspect-[4/3]")}>
-        <img data-no-translate src={foodImage(item.image)} alt={item.name} loading="lazy" className="h-full w-full object-cover transition duration-700 group-hover:scale-110" />
-        {item.tag && <span data-no-translate className="hz-food-tag absolute left-3 top-3 rounded-full bg-primary px-2.5 py-1 text-[10px] font-bold text-primary-foreground">{item.tag}</span>}
-        {wide && <span className="hz-food-feature-copy"><span data-no-translate>{item.name}</span><span><Clock className="h-3 w-3" /> {item.prep_minutes} min <span aria-hidden="true">·</span> {item.veg ? "Veg" : "Non-veg"}</span></span>}
+    <motion.div whileTap={{ scale: 0.985 }} className="rd-food group min-w-0 overflow-hidden">
+      <button type="button" onClick={() => onOpen(item)} className="rd-food-top">
+        <p data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</p>
+        <VegMark veg={item.veg} />
       </button>
-      <div className="flex min-w-0 items-end justify-between gap-2 p-3 sm:p-4">
-        <button onClick={() => onOpen(item)} className="min-w-0 flex-1 text-left">
-          <p data-no-translate className={cn("line-clamp-2 break-words text-sm font-semibold leading-tight", wide && "sr-only")}>{item.name}</p>
-          {item.description && <p data-no-translate className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">{item.description}</p>}
-          <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:flex-nowrap sm:gap-2">
-            <span className="flex shrink-0 items-center gap-0.5"><Clock className="h-3 w-3" />{item.prep_minutes}m</span>
-            <span className="shrink-0">{item.veg ? "Veg" : "Non-veg"}</span>
-            {item.stock != null && item.stock > 0 && item.stock <= 5 && <span className="max-w-full break-words text-primary-bright">{`Only ${item.stock} left`}</span>}
-          </p>
-          <p className="mt-1.5 whitespace-nowrap text-base font-bold">₹{item.price}</p>
+      <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)} className="rd-food-img">
+        <FoodPhoto item={item} />
+        {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
+      </button>
+      {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mb-1 max-w-full break-words">{`Only ${item.stock} left`}</p>}
+      <div className="rd-food-bottom min-w-0">
+        <button type="button" onClick={() => onOpen(item)} className="min-w-0 text-left">
+          <span className="rd-meta"><Flame aria-hidden="true" />{item.prep_minutes} min</span>
+          <span className="rd-price block">₹{item.price}</span>
         </button>
         {item.stock === 0 ? (
-          <span className="max-w-[40%] shrink-0 break-words rounded-full border border-border px-2 py-1 text-center text-[9px] font-bold uppercase leading-tight tracking-normal text-muted-foreground sm:max-w-none sm:px-2.5 sm:text-[10px] sm:tracking-widest">Sold out</span>
+          <span className="rd-soldout shrink-0">Sold out</span>
         ) : (
-          <button onClick={() => onAdd(item)} aria-label={`Add ${item.name}`} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition hover:scale-110"><Plus className="h-4 w-4" /></button>
+          <button type="button" onClick={() => onAdd(item)} aria-label={`Add ${item.name}`} className="rd-add grid h-9 w-9 shrink-0 place-items-center"><Plus className="h-4 w-4" /></button>
         )}
       </div>
     </motion.div>
   );
 }
 
-export function HomeTab({ menu, canteen, template, onOpen, onAdd, goMenu }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void }) {
-  const templateBanner = <div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template?.banner_image_url} heading={template?.heading} description={template?.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template?.banner_crop_x} cropY={template?.banner_crop_y} cropZoom={template?.banner_crop_zoom} onOrder={goMenu} /></div>;
-  if (!menu.length) return <div className="space-y-8 pt-2">{templateBanner}<Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} /></div>;
-  const featured = menu.filter((m) => m.tag);
-  const quick = menu.filter((m) => m.prep_minutes <= 8);
-  return (
-      <div className="hz-home-page pt-2">
-      {templateBanner}
-      <section className="hz-home-section">
-        <div className="hz-home-section-heading"><h2>{featured.length ? "Today's picks" : "On the menu"}</h2><button type="button" onClick={() => goMenu()} aria-label="See all dishes">See all <ChevronRight className="h-3.5 w-3.5" /></button></div>
-        <div className="hz-food-rail">
-          {(featured.length ? featured : menu.slice(0, 8)).map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} wide />)}
-        </div>
-      </section>
-      {quick.length > 0 && (
-        <section className="hz-home-section">
-          <div className="hz-home-section-heading"><h2>Quick bites</h2><button type="button" onClick={() => goMenu()} aria-label="See all dishes">See all <ChevronRight className="h-3.5 w-3.5" /></button></div>
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
-            {quick.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} />)}
-          </div>
-        </section>
-      )}
-    </div>
-  );
+function categoryThumb(menu: MenuItem[], category: string) {
+  return menu.find((m) => m.category === category && foodImage(m.image));
 }
 
-function MenuTab({ menu, onOpen, onAdd, selectedCategory, onCategoryChange }: { menu: MenuItem[]; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; selectedCategory: string; onCategoryChange: (category: string) => void }) {
+export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCategory, onCategoryChange }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void; selectedCategory?: string; onCategoryChange?: (category: string) => void }) {
   const [q, setQ] = useState("");
+  const [vegOnly, setVegOnly] = useState(false);
+  const [localCategory, setLocalCategory] = useState("All");
   const cats = useMemo(() => ["All", ...Array.from(new Set(menu.map((m) => m.category)))], [menu]);
-  const cat = cats.includes(selectedCategory) ? selectedCategory : "All";
-  const list = useMemo(() => menu.filter((m) => (cat === "All" || m.category === cat) && m.name.toLowerCase().includes(q.toLowerCase())), [menu, cat, q]);
-  if (!menu.length) return <Empty title="No menu yet" text="Your canteen hasn't published its menu on HUNGRY Z yet." />;
+  const requested = selectedCategory ?? localCategory;
+  const cat = cats.includes(requested) ? requested : "All";
+  const setCat = (c: string) => { setLocalCategory(c); onCategoryChange?.(c); };
+  const query = q.trim().toLowerCase();
+  const list = useMemo(() => menu.filter((m) => (cat === "All" || m.category === cat) && (!vegOnly || m.veg) && (!query || m.name.toLowerCase().includes(query) || m.category.toLowerCase().includes(query))), [menu, cat, vegOnly, query]);
+  const featured = menu.find((m) => m.tag && m.stock !== 0) ?? menu.find((m) => m.stock !== 0 && foodImage(m.image)) ?? null;
+  const templateBanner = template ? <section aria-label={canteen.name}><div className="rd-section-head"><h2 data-no-translate>{canteen.name}</h2></div><div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={() => setCat("All")} /></div></section> : null;
+
+  if (!menu.length) return <div className="rd-stack">{templateBanner}<Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} /></div>;
+
   return (
-    <div className="hz-menu-page pt-2">
-      <div className="mb-5"><p className="text-[11px] font-bold uppercase tracking-[0.2em] text-primary">Campus kitchen</p><h1 className="display mt-2 text-3xl">Find your next favorite</h1><p className="mt-2 text-sm text-muted-foreground">Freshly prepared at your canteen.</p></div>
-      <input aria-label="Search dishes" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} placeholder="Search dishes…" className="hz-search-field w-full rounded-2xl border border-input bg-card px-5 py-3.5 text-sm outline-none focus:border-primary" />
-      <div className="-mx-5 mt-4 flex gap-2 overflow-x-auto px-5">
-        {cats.map((c) => (
-          <button data-no-translate key={c} onClick={() => onCategoryChange(c)} className={cn("shrink-0 rounded-full border px-4 py-2 text-xs font-semibold transition", cat === c ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground")}>{c}</button>
-        ))}
+    <div className="rd-stack min-w-0">
+      <div className="rd-search-row">
+        <label className="rd-search">
+          <Search aria-hidden="true" />
+          <input type="search" aria-label="Search dishes" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} placeholder="Search dishes…" />
+        </label>
+        <button type="button" className="rd-filter" aria-pressed={vegOnly} aria-label="Veg only" title="Veg only" onClick={() => setVegOnly((v) => !v)}>
+          {vegOnly ? <Leaf className="h-5 w-5" /> : <SlidersHorizontal className="h-5 w-5" />}
+        </button>
       </div>
-      <p className="mt-5 text-xs font-semibold text-muted-foreground">{list.length} {list.length === 1 ? "dish" : "dishes"}</p>
-      {list.length ? <div className="hz-menu-grid mt-3">
-        {list.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} />)}
-      </div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+
+      {featured && !query && (
+        <section className="rd-promo" aria-label="Today's picks">
+          <div className="rd-promo-copy">
+            <p className="rd-promo-eyebrow">Today's picks</p>
+            <p data-no-translate className="rd-promo-title">{featured.name}</p>
+            <p className="rd-promo-price">₹{featured.price} <span className="text-xs font-normal text-white/80">· {featured.prep_minutes} min</span></p>
+            <button type="button" onClick={() => onOpen(featured)} className="rd-promo-btn">Order now</button>
+          </div>
+          <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(featured)} className="rd-promo-art"><FoodPhoto item={featured} /></button>
+        </section>
+      )}
+
+      <section aria-label="Categories">
+        <div className="rd-section-head"><h2>Categories</h2>{cat !== "All" && <button type="button" onClick={() => setCat("All")}>See all</button>}</div>
+        <div className="rd-chips">
+          {cats.map((c) => {
+            const thumb = c === "All" ? undefined : categoryThumb(menu, c);
+            return (
+              <button key={c} type="button" data-no-translate={c === "All" ? undefined : true} aria-pressed={cat === c} onClick={() => setCat(c)} className={cn("rd-chip", (c === "All" || !thumb) && "is-plain")}>
+                {thumb && <img src={foodImage(thumb.image)} alt="" loading="lazy" />}
+                {c}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-label="Dishes">
+        <div className="rd-section-head">
+          <h2 data-no-translate={cat === "All" ? undefined : true}>{cat === "All" ? "On the menu" : cat}</h2>
+          <span>{list.length} {list.length === 1 ? "dish" : "dishes"}</span>
+        </div>
+        {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+      </section>
+
+      {templateBanner}
     </div>
   );
 }
 
 function ItemDetail({ item, qty, onAdd }: { item: MenuItem; qty: number; onAdd: (d: number) => void }) {
   return (
-    <div>
-      <img data-no-translate src={foodImage(item.image)} alt={item.name} className="aspect-[16/10] w-full object-cover" />
-      <div className="p-6">
-        <div className="flex items-center gap-2 text-xs">
-          <span className={cn("rounded-full border px-2 py-0.5 font-semibold", item.veg ? "border-chart-4 text-chart-4" : "border-primary text-primary")}>{item.veg ? "VEG" : "NON-VEG"}</span>
-          <span data-no-translate className="text-muted-foreground">{item.counter}</span>
-        </div>
-        <h3 data-no-translate className="display mt-3 text-3xl">{item.name}</h3>
-        <p data-no-translate className="mt-3 text-sm text-muted-foreground">{item.description}</p>
-        <div className="mt-4 flex gap-4 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1"><Clock className="h-4 w-4" />{item.prep_minutes} min</span>
-        </div>
-        <div className="mt-6 flex items-center justify-between">
-          <p className="text-2xl font-bold">₹{item.price}</p>
-          {item.stock === 0 ? (
-            <span className="rounded-full border border-border px-6 py-3 text-sm font-semibold text-muted-foreground">Sold out</span>
-          ) : qty === 0 ? (
-            <button onClick={() => onAdd(1)} className="rounded-full bg-primary px-8 py-3.5 text-sm font-semibold text-primary-foreground">Add to cart</button>
-          ) : (
+    <div className="px-5 pb-2">
+      <p className="rd-sheet-title">Details</p>
+      <div className="rd-detail-img mt-4"><FoodPhoto item={item} /></div>
+      <div className="mt-5 flex items-start justify-between gap-4">
+        <h3 data-no-translate className="rd-detail-title min-w-0 break-words">{item.name}</h3>
+        <p className="rd-detail-price">₹{item.price}</p>
+      </div>
+      <div className="rd-detail-meta">
+        <span><Flame className="h-4 w-4 text-[var(--hz-rd-fire)]" aria-hidden="true" />{item.prep_minutes} min</span>
+        <span><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
+        {item.counter && <span data-no-translate><Store className="h-4 w-4 text-[var(--hz-rd-star)]" aria-hidden="true" />{item.counter}</span>}
+      </div>
+      {item.description && <><p className="rd-detail-h">Description</p><p data-no-translate className="rd-detail-desc">{item.description}</p></>}
+      {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mt-3">{`Only ${item.stock} left`}</p>}
+      <div className="rd-detail-bar">
+        {item.stock === 0 ? (
+          <>
+            <span data-no-translate className="rd-pill">{item.category}</span>
+            <span className="rd-soldout px-5 py-3 text-xs">Sold out</span>
+          </>
+        ) : (
+          <>
             <Stepper qty={qty} onAdd={onAdd} />
-          )}
-        </div>
+            <button type="button" onClick={() => onAdd(1)} className="rd-btn flex-1 sm:flex-none">Add to cart</button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -923,10 +970,10 @@ function ItemDetail({ item, qty, onAdd }: { item: MenuItem; qty: number; onAdd: 
 
 function Stepper({ qty, onAdd }: { qty: number; onAdd: (d: number) => void }) {
   return (
-    <div className="flex items-center gap-3 rounded-full bg-primary px-2 py-1.5 text-primary-foreground">
-      <button aria-label="Remove one" onClick={() => onAdd(-1)} className="grid h-7 w-7 place-items-center"><Minus className="h-4 w-4" /></button>
-      <span className="w-4 text-center text-sm font-bold">{qty}</span>
-      <button aria-label="Add one" onClick={() => onAdd(1)} className="grid h-7 w-7 place-items-center"><Plus className="h-4 w-4" /></button>
+    <div className="rd-stepper">
+      <button type="button" aria-label="Remove one" onClick={() => onAdd(-1)} disabled={qty === 0} className="disabled:opacity-40"><Minus className="h-4 w-4" /></button>
+      <span>{String(qty).padStart(2, "0")}</span>
+      <button type="button" aria-label="Add one" onClick={() => onAdd(1)}><Plus className="h-4 w-4" /></button>
     </div>
   );
 }
@@ -1093,44 +1140,47 @@ function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, on
   }
 
   return (
-    <div className="p-6">
-      <h3 className="display text-2xl">Your cart</h3>
+    <div className="px-5 pb-2">
+      <p className="rd-sheet-title">Your cart</p>
       <div className="mt-5 space-y-3">
         {cart.map((l) => (
-          <div key={l.item.id} className="flex items-center gap-3 rounded-2xl bg-ink-soft p-3">
-            <img src={foodImage(l.item.image)} alt="" className="h-14 w-14 rounded-xl object-cover" />
-            <div className="min-w-0 flex-1"><p data-no-translate className="truncate text-sm font-semibold">{l.item.name}</p><p className="text-xs text-muted-foreground">₹{l.item.price}</p></div>
+          <div key={l.item.id} className="rd-card flex items-center gap-3 p-3">
+            <span className="block h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--ink-soft)]"><FoodPhoto item={l.item} className="h-full w-full object-cover" /></span>
+            <div className="min-w-0 flex-1">
+              <p data-no-translate className="truncate text-sm font-medium">{l.item.name}</p>
+              <p className="rd-price mt-0.5">₹{l.item.price}</p>
+            </div>
             <Stepper qty={l.qty} onAdd={(d) => onAdd(l.item, d)} />
           </div>
         ))}
       </div>
 
-      <h4 className="mt-7 text-xs font-bold uppercase tracking-widest text-muted-foreground">Order type</h4>
-      <div className="mt-3 grid grid-cols-2 gap-2">
+      <h4 className="rd-label mt-7">Order type</h4>
+      <div className="rd-segment mt-3">
         {(["dine_in", "parcel"] as const).map((t) => (
-          <button key={t} type="button" onClick={() => setOrderType(t)} aria-pressed={orderType === t} className={cn("rounded-2xl border p-3 text-sm font-semibold transition", orderType === t ? "border-primary bg-primary/10" : "border-border text-muted-foreground")}>
+          <button key={t} type="button" onClick={() => setOrderType(t)} aria-pressed={orderType === t}>
             {ORDER_TYPE_LABELS[t]}
           </button>
         ))}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">Choose UPI / online payment now or pay at the counter.</p>
 
-      <h4 className="mt-7 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
-        Payment {cfg?.testMode && method === "razorpay" && <span className="rounded-full border border-primary/60 px-2 py-0.5 text-[9px] text-primary-bright">TEST MODE</span>}
+      <h4 className="rd-label mt-7 flex items-center gap-2">
+        Payment {cfg?.testMode && method === "razorpay" && <span className="rd-pill">TEST MODE</span>}
       </h4>
       <div className="mt-3 space-y-2">
         {methods.map((m) => (
-          <button key={m} type="button" onClick={() => setMethod(m)} aria-pressed={method === m} className={cn("flex w-full items-center gap-3 rounded-2xl border p-4 text-left transition", method === m ? "border-primary bg-primary/10" : "border-border")}>
-            <span className={cn("grid h-5 w-5 shrink-0 place-items-center rounded-full border", method === m ? "border-primary bg-primary text-primary-foreground" : "border-input")}>{method === m && <Check className="h-3 w-3" />}</span>
-            <span className="flex-1 text-sm font-semibold">{PAYMENT_METHOD_LABELS[m]}</span>
+          <button key={m} type="button" onClick={() => setMethod(m)} aria-pressed={method === m} className="rd-option">
+            <span className="rd-radio">{method === m && <Check className="h-3 w-3" />}</span>
+            <span className="flex-1">{PAYMENT_METHOD_LABELS[m]}</span>
           </button>
         ))}
         {cfg && !cfg.onlineEnabled && <p className="text-xs text-muted-foreground">Online payment isn't available at the moment.</p>}
       </div>
 
-      <h4 className="mt-7 text-xs font-bold uppercase tracking-widest text-muted-foreground">Coupon</h4>
+      <h4 className="rd-label mt-7">Coupon</h4>
       {applied ? (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/10 p-4">
+        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-dashed border-primary bg-secondary p-4">
           <div className="min-w-0">
             <p className="font-mono text-sm font-bold tracking-widest">{applied.code}</p>
             <p className="truncate text-xs text-muted-foreground">{applied.description || "Coupon applied"} · −₹{applied.discount}</p>
@@ -1139,21 +1189,21 @@ function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, on
         </div>
       ) : (
         <div className="mt-3 flex gap-2">
-          <input value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20))} placeholder="Enter code" aria-label="Coupon code" className="min-w-0 flex-1 rounded-full border border-input bg-ink-soft px-4 py-3 font-mono text-sm uppercase tracking-widest outline-none focus:border-primary" />
-          <button type="button" disabled={checking || !couponInput} onClick={applyCoupon} className="shrink-0 rounded-full border border-primary/60 px-5 text-xs font-semibold disabled:opacity-50">{checking ? "Checking…" : "Apply"}</button>
+          <input value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20))} placeholder="Enter code" aria-label="Coupon code" className="rd-input min-w-0 flex-1 font-mono uppercase tracking-widest" />
+          <button type="button" disabled={checking || !couponInput} onClick={applyCoupon} className="rd-btn-outline shrink-0 disabled:opacity-50">{checking ? "Checking…" : "Apply"}</button>
         </div>
       )}
-      {couponMsg && <p className="mt-2 text-xs text-primary-bright">{couponMsg}</p>}
+      {couponMsg && <p className="mt-2 text-xs text-destructive">{couponMsg}</p>}
 
-      <div className="mt-6 space-y-2 rounded-2xl bg-ink-soft p-4 text-sm">
+      <div className="rd-soft mt-6 space-y-2.5 p-4">
         <Row k="Subtotal" v={`₹${subtotal}`} />
         {discount > 0 && <Row k="Coupon discount" v={`−₹${discount}`} />}
         <Row k="Platform fee" v="₹0" />
-        <div className="hairline pt-2"><Row k="Total" v={`₹${total}`} bold /></div>
+        <Row k="Total" v={`₹${total}`} bold />
       </div>
-      {err && <p className="mt-3 text-center text-xs text-primary-bright">{err}</p>}
-      {!ordering && <p role="status" className="mt-4 rounded-2xl border border-red-500/30 bg-red-500/10 p-3 text-center text-xs text-red-500">Orders are paused. {closedMessage}</p>}
-      <button disabled={busy || !ordering || !cfg} onClick={submit} className="mt-5 w-full rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground hover:shadow-[0_0_40px_-6px_var(--primary-bright)] disabled:opacity-50">
+      {err && <p className="mt-3 text-center text-xs text-destructive">{err}</p>}
+      {!ordering && <p role="status" className="rd-warn mt-4 text-center">Orders are paused. {closedMessage}</p>}
+      <button disabled={busy || !ordering || !cfg} onClick={submit} className="rd-btn mt-5 w-full">
         {!ordering ? "Canteen not accepting orders" : busy ? (method === "razorpay" ? "Opening payment…" : "Placing order…") : method === "razorpay" ? `Pay ₹${total}` : `Place order · ₹${total}`}
       </button>
     </div>
@@ -1161,7 +1211,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, on
 }
 
 function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
-  return <div className={cn("flex justify-between", bold ? "text-base font-bold" : "text-muted-foreground")}><span>{k}</span><span className={bold ? "" : "text-foreground"}>{v}</span></div>;
+  return <div className={cn("rd-row", bold && "is-total")}><span>{k}</span><span>{v}</span></div>;
 }
 
 function displayedCustomerOrderStatus(order: Order) {
@@ -1171,25 +1221,29 @@ function displayedCustomerOrderStatus(order: Order) {
 }
 
 function OrdersTab({ orders, onOpen }: { orders: Order[]; onOpen: (o: Order) => void }) {
-  if (!orders.length) return <Empty title="No orders yet" text="Your orders, tracking and pickup QR codes will show up here." />;
+  const heading = <div className="mb-4"><h1 className="rd-page-title">Orders</h1><p className="rd-page-sub">Your orders, tracking and pickup QR codes will show up here.</p></div>;
+  if (!orders.length) return <div>{heading}<Empty title="No orders yet" text="Your orders, tracking and pickup QR codes will show up here." /></div>;
   return (
-    <div className="min-w-0 space-y-3 pt-2">
+    <div className="min-w-0">
+      {heading}
+      <div className="grid gap-3 lg:grid-cols-2">
         {orders.map((o) => (
-        <button key={o.id} onClick={() => onOpen(o)} className={cn("w-full min-w-0 rounded-3xl border bg-card p-4 text-left transition hover:border-primary/50 sm:p-5", orderStatusBorderClass(displayedCustomerOrderStatus(o)))}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="min-w-0 truncate font-mono text-sm font-bold">{o.order_number}</span>
-            <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-semibold text-primary-bright"><Clock className="h-3 w-3" />{o.prep_minutes} min</span>
-          </div>
-          <div className="mt-2 flex min-w-0 justify-start sm:justify-end">
-            <OrderStatusBadge status={displayedCustomerOrderStatus(o)} />
-          </div>
-          <p data-no-translate className="mt-2 break-words text-sm leading-relaxed text-muted-foreground">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</p>
-          <p className="mt-3 flex min-w-0 flex-col items-start gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-            <span className="font-bold">₹{o.total}</span>
-            <span className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground sm:text-right">{ORDER_TYPE_LABELS[o.order_type as OrderType] ?? "Dine In"} · {orderPaymentMethodLabel(o.payment_method)} · {orderPaymentStatusLabel(o.payment_status)}</span>
-          </p>
-        </button>
-      ))}
+          <button key={o.id} type="button" onClick={() => onOpen(o)} className={cn("rd-card w-full min-w-0 border-l-4 p-4 text-left transition hover:shadow-md sm:p-5", orderStatusBorderClass(displayedCustomerOrderStatus(o)))}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate font-mono text-sm font-semibold">{o.order_number}</span>
+              <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{o.prep_minutes} min</span>
+            </div>
+            <div className="mt-2 flex min-w-0 justify-start">
+              <OrderStatusBadge status={displayedCustomerOrderStatus(o)} />
+            </div>
+            <p data-no-translate className="mt-2 break-words text-sm leading-relaxed text-muted-foreground">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</p>
+            <p className="mt-3 flex min-w-0 flex-col items-start gap-1 border-t border-border pt-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <span className="rd-price text-base">₹{o.total}</span>
+              <span className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground sm:text-right">{ORDER_TYPE_LABELS[o.order_type as OrderType] ?? "Dine In"} · {orderPaymentMethodLabel(o.payment_method)} · {orderPaymentStatusLabel(o.payment_status)}</span>
+            </p>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -1261,13 +1315,13 @@ function QrOrderPage({ orderId, order, message }: { orderId: string; order: Orde
   }, [order?.user_id, orderId]);
 
   return (
-    <div className="min-h-screen bg-background px-3 pb-8 pt-3 sm:px-5 sm:pt-5">
+    <div className="hz-customer-app hz-rd min-h-screen px-3 pb-8 pt-3 sm:px-5 sm:pt-5">
       <div className="mx-auto w-full max-w-xl">
-        <header className="mb-4 flex items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-          <button type="button" onClick={() => navigate({ to: "/app", replace: true })} className="rounded-full border border-border px-4 py-2 text-xs font-semibold">Back to HUNGRY Z</button>
-          <h1 className="display min-w-0 truncate text-lg">Order Details</h1>
+        <header className="mb-4 flex items-center gap-3 px-1 py-2">
+          <button type="button" onClick={() => navigate({ to: "/app", replace: true })} className="rd-btn-outline min-h-10 px-4 text-xs"><ChevronLeft className="h-4 w-4" />Back to HUNGRY Z</button>
+          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="ml-auto h-9 w-9 rounded-full object-contain" />
         </header>
-        <div className="overflow-hidden rounded-3xl border border-border bg-card shadow-[var(--shadow-cinema)]">
+        <div className="rd-card overflow-hidden">
           {currentOrder ? (
             <OrderDetail order={currentOrder} canteenName={currentOrder.canteen_name ?? "Canteen"} refund={refund} refundStatusReady={refundStatusReady} notice={notice} onNotice={setNotice} onOrderUpdated={setCurrentOrder} />
           ) : (
@@ -1336,38 +1390,39 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
   }
 
   return (
-    <div className="p-4 sm:p-6">
-      <div className="flex items-end justify-between gap-3 pr-12">
+    <div className="px-5 pb-2 pt-1">
+      <p className="rd-sheet-title">Order Details</p>
+      <div className="mt-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Order ID</p>
-          <p className="display mt-1 truncate font-mono text-2xl sm:text-3xl">{order.order_number}</p>
+          <p className="text-xs text-muted-foreground">Order ID</p>
+          <p className="mt-1 truncate font-mono text-2xl font-semibold sm:text-3xl">{order.order_number}</p>
         </div>
-        <div className="mb-1 flex shrink-0 items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary-bright">
+        <span className="rd-pill mb-1 shrink-0 px-3 py-1.5 text-xs">
           <Clock className="h-3.5 w-3.5" />
           {order.prep_minutes} min
-        </div>
+        </span>
       </div>
       <p className="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground"><span>{ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In"}</span><span aria-hidden="true">·</span><span>{orderPaymentMethodLabel(order.payment_method)}</span><span aria-hidden="true">·</span><span>{orderPaymentStatusLabel(order.payment_status)}</span></p>
-      <dl className="mt-4 grid grid-cols-1 gap-x-4 gap-y-3 rounded-2xl border border-border bg-ink-soft p-4 text-xs sm:grid-cols-2">
+      <dl className="rd-soft mt-4 grid grid-cols-1 gap-x-4 gap-y-3 p-4 text-xs sm:grid-cols-2">
         <div className="min-w-0"><dt className="text-muted-foreground">Customer</dt><dd className="mt-1 break-words font-semibold text-foreground">{order.customer_name}</dd></div>
         <div className="min-w-0"><dt className="text-muted-foreground">Canteen</dt><dd className="mt-1 break-words font-semibold text-foreground">{canteenName}</dd></div>
         <div className="min-w-0"><dt className="text-muted-foreground">Order status</dt><dd className="mt-1 break-words font-semibold capitalize text-foreground"><OrderStatusBadge status={trackingStatus} className="max-w-full text-left normal-case tracking-normal" /></dd></div>
         <div className="min-w-0"><dt className="text-muted-foreground">Date and time</dt><dd className="mt-1 break-words font-semibold text-foreground">{placedAt} IST</dd></div>
       </dl>
-      {notice && order.status !== "cancelled" && <p className="mt-4 rounded-2xl border border-primary/40 bg-primary/10 p-3 text-sm" role="status">{notice}</p>}
+      {notice && order.status !== "cancelled" && <p className="rd-notice mt-4" role="status">{notice}</p>}
 
       {awaiting ? (
-        <div className="mt-6 rounded-2xl border border-primary/40 bg-primary/10 p-4">
+        <div className="rd-card mt-6 border-[1.5px] border-primary p-4">
           <p className="text-sm font-semibold">{order.payment_status === "failed" ? "Your last payment attempt failed." : "This order is waiting for payment."}</p>
           <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 30 minutes.</p>
           <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button disabled={busy} onClick={() => run(payPendingOrder)} className="rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">Pay ₹{order.total} now</button>
-            <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rounded-full border border-border px-5 py-2.5 text-xs text-muted-foreground disabled:opacity-50">Cancel order</button>
+            <button disabled={busy} onClick={() => run(payPendingOrder)} className="rd-btn min-h-10 px-5 text-xs">Pay ₹{order.total} now</button>
+            <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
           </div>
         </div>
       ) : order.status === "cancelled" ? (
-        <div className="mt-6 rounded-2xl border border-primary/40 bg-primary/10 p-4 text-sm text-primary-bright">
+        <div className="rd-warn mt-6 text-sm">
           <p className="font-semibold">This order was cancelled.</p>
           {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
             <div className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
@@ -1383,17 +1438,17 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
           )}
         </div>
       ) : (
-        <div className="mt-6 space-y-4">
+        <div className="rd-track mt-6">
           {ORDER_STATUSES.map((s, i) => (
-            <div key={s} className="flex items-center gap-3">
-              <span className={cn("grid h-7 w-7 place-items-center rounded-full border text-xs font-bold", i <= step ? "border-primary bg-primary text-primary-foreground" : "border-input text-muted-foreground", i === step && s === "collected" && "order-status-other", i === step && s === "placed" && "order-status-placed", i === step && "anim-pulse-glow")}>{i < step || (s === "collected" && i === step) ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
-              <span className={cn("text-sm", i <= step ? "font-semibold" : "text-muted-foreground")}>{ORDER_LABELS[s]}</span>
+            <div key={s} className={cn("rd-track-step", i <= step && "is-done", i === step && "is-current")}>
+              <span className="rd-track-dot">{i < step || (s === "collected" && i === step) ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
+              <span className={cn(i <= step ? "font-semibold" : "text-muted-foreground")}>{ORDER_LABELS[s]}</span>
             </div>
           ))}
         </div>
       )}
 
-      <div className="mt-5 space-y-3 rounded-2xl border border-border bg-ink-soft p-4 text-sm">
+      <div className="rd-soft mt-5 space-y-3 p-4 text-sm">
         <p className="font-semibold text-foreground">Food items</p>
         {order.lines.map((line, index) => (
           <div key={index} className="flex min-w-0 items-start justify-between gap-3">
@@ -1407,25 +1462,25 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex justify-between gap-3 text-muted-foreground"><span>Subtotal</span><span className="shrink-0">&#8377;{order.subtotal}</span></div>
           {order.discount > 0 && <div className="flex justify-between gap-3 text-muted-foreground"><span className="min-w-0 break-words">Coupon {order.coupon_code}</span><span className="shrink-0">-&#8377;{order.discount}</span></div>}
-          <div className="flex justify-between gap-3 pt-1 font-bold text-foreground"><span>Total</span><span className="shrink-0">&#8377;{order.total}</span></div>
+          <div className="flex justify-between gap-3 pt-1 text-base font-semibold text-foreground"><span>Total</span><span className="rd-price shrink-0 text-base">&#8377;{order.total}</span></div>
         </div>
       </div>
 
       {!awaiting && order.status !== "cancelled" && (
-        <div className="mt-7 flex w-full flex-col items-center rounded-3xl border border-primary/30 bg-ink p-3 sm:p-4">
-          <p className="text-xs uppercase tracking-widest text-muted-foreground">Pickup code</p>
-          <p className="display text-3xl tracking-[0.3em]">{order.pickup_code}</p>
-          <p className="mt-2 mb-4 flex flex-wrap justify-center gap-x-1 text-center text-xs text-muted-foreground"><span>Show at</span> <span data-no-translate>{order.counter}</span><span aria-hidden="true">·</span><span>ready in ~{order.prep_minutes} min</span></p>
-          <div className="w-fit max-w-full rounded-xl bg-white p-2">
+        <div className="rd-promo mt-7 w-full flex-col items-center p-4 text-center sm:p-5">
+          <p className="text-xs text-white/85">Pickup code</p>
+          <p className="mt-1 text-3xl font-semibold tracking-[0.3em]">{order.pickup_code}</p>
+          <p className="mt-2 mb-4 flex flex-wrap justify-center gap-x-1 text-center text-xs text-white/85"><span>Show at</span> <span data-no-translate>{order.counter}</span><span aria-hidden="true">·</span><span>ready in ~{order.prep_minutes} min</span></p>
+          <div className="w-fit max-w-full rounded-2xl bg-white p-2">
             <QRCodeCanvas value={createOrderQrUrl(window.location.origin, order.id)} size={512} level="M" bgColor="#ffffff" fgColor="#050505" marginSize={4} title="Scan to view secure HUNGRY Z order details" className="block aspect-square h-auto w-32 max-w-full object-contain sm:w-36 md:w-40" />
           </div>
         </div>
       )}
-      <button type="button" onClick={downloadBill} className="mt-5 w-full rounded-full border border-primary/50 px-5 py-3 text-xs font-semibold text-foreground hover:bg-primary/10"><Download className="mr-2 inline h-4 w-4" />Download Bill</button>
+      <button type="button" onClick={downloadBill} className="rd-btn-outline mt-5 w-full"><Download className="h-4 w-4" />Download Bill</button>
 
       {refund && order.status !== "cancelled" && (
-        <div className="mt-5 rounded-2xl border border-primary/45 bg-primary/[0.08] p-4 text-sm shadow-[0_0_20px_hsl(var(--primary)/0.08)]">
-          <p className="font-bold text-primary">{REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
+        <div className="rd-notice mt-5 text-sm">
+          <p className="font-semibold text-primary-bright">{REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
           {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. A cancellation does not automatically qualify for a refund. We’ll email you when its status changes.</p>}
           {refund.status === "processing" && <p className="mt-2 text-xs text-muted-foreground">Your refund has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates.</p>}
           {refund.status === "processed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay has confirmed your refund to the original payment method. Your bank may take additional time to show the credit.</p>}
@@ -1440,14 +1495,14 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
       {!refund && canRequestRefund(order) && (
         refundOpen ? (
           <div className="mt-6 space-y-3">
-            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rounded-2xl border border-input bg-ink-soft px-4 py-3 text-sm outline-none focus:border-primary" />
+            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rounded-2xl border border-input bg-card px-4 py-3 text-sm outline-none focus:border-primary" />
             <div className="flex gap-2">
-              <button disabled={busy || reason.trim().length < 3} onClick={() => run(async () => { const result = await askRefund({ data: { orderId: order.id, reason } }); setRefundOpen(false); return result.emailSent ? "Refund requested. Confirmation email sent." : "Refund request saved, but the confirmation email could not be delivered. Please check your email settings or contact support."; })} className="rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">Send request</button>
-              <button onClick={() => setRefundOpen(false)} className="rounded-full border border-border px-5 py-2.5 text-xs text-muted-foreground">Back</button>
+              <button disabled={busy || reason.trim().length < 3} onClick={() => run(async () => { const result = await askRefund({ data: { orderId: order.id, reason } }); setRefundOpen(false); return result.emailSent ? "Refund requested. Confirmation email sent." : "Refund request saved, but the confirmation email could not be delivered. Please check your email settings or contact support."; })} className="rd-btn min-h-10 px-5 text-xs">Send request</button>
+              <button onClick={() => setRefundOpen(false)} className="rd-btn-outline min-h-10 px-5 text-xs">Back</button>
             </div>
           </div>
         ) : (
-          <button onClick={() => setRefundOpen(true)} className="mt-6 w-full rounded-full border border-border py-3 text-xs font-semibold text-muted-foreground hover:text-foreground">Request a refund</button>
+          <button onClick={() => setRefundOpen(true)} className="rd-btn-outline mt-4 w-full text-muted-foreground">Request a refund</button>
         )
       )}
     </div>
@@ -1458,39 +1513,49 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
 function YouTab({ profile, canteen, onSwitch, onSignOut }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void }) {
   const [feedbackMode, setFeedbackMode] = useState<"rate" | "student-report" | null>(null);
   const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(null);
+  const links = [
+    { key: "privacy", label: "Privacy Policy", hint: "", Icon: ShieldCheck, onClick: () => setLegalPage("privacy") },
+    { key: "terms", label: "Terms & Conditions", hint: "", Icon: FileText, onClick: () => setLegalPage("terms") },
+    { key: "rate", label: "Rate Us", hint: "Share a rating and comments", Icon: Star, onClick: () => setFeedbackMode("rate") },
+    { key: "report", label: "Feedback & Report", hint: "Order, payment or account help", Icon: MessageSquareWarning, onClick: () => setFeedbackMode("student-report") },
+  ] as const;
   return (
-    <div className="space-y-4 pt-2">
-      <div className="glass-red rounded-[2rem] p-6">
-        <div className="grid h-16 w-16 place-items-center rounded-full bg-primary text-2xl font-bold text-primary-foreground">{profile.full_name[0]}</div>
-        <p data-no-translate className="display mt-4 min-w-0 break-words text-2xl sm:break-normal">{profile.full_name}</p>
-        <p className="text-sm capitalize text-muted-foreground">{profile.role}{profile.registration_number && <> · <span data-no-translate>{profile.registration_number}</span></>}</p>
-        <p className="text-sm text-muted-foreground">{profile.email}</p>
+    <div className="mx-auto max-w-3xl space-y-4">
+      <h1 className="rd-page-title">You</h1>
+      <div className="rd-promo flex-col items-start gap-1 p-5 sm:p-6">
+        <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-2xl font-semibold text-[var(--primary-deep)]">{profile.full_name.trim()[0]?.toUpperCase()}</div>
+        <p data-no-translate className="mt-3 min-w-0 break-words text-xl font-medium">{profile.full_name}</p>
+        <p className="text-sm capitalize text-white/90">{profile.role}{profile.registration_number && <> · <span data-no-translate>{profile.registration_number}</span></>}</p>
+        <p className="break-all text-sm text-white/85">{profile.email}</p>
       </div>
-      <div className="rounded-3xl border border-border bg-card p-5 text-sm">
-        <p className="text-xs uppercase tracking-widest text-muted-foreground">Current canteen</p>
+      <div className="rd-card p-5 text-sm">
+        <p className="text-xs text-muted-foreground">Current canteen</p>
         <p data-no-translate className="mt-1 font-semibold">{canteen.name}</p>
         <p className="text-xs text-muted-foreground">{canteen.university_name} · {canteen.campus_location}</p>
         <VerifiedCanteenLabel />
       </div>
-      <button onClick={onSwitch} className="group flex w-full items-center gap-4 rounded-3xl border border-primary/40 bg-gradient-to-r from-primary/20 to-transparent p-5 text-left transition hover:border-primary">
-        <span className="grid h-11 w-11 place-items-center rounded-full bg-primary text-primary-foreground transition group-hover:rotate-180"><Repeat className="h-5 w-5" /></span>
-        <span className="flex-1">
-          <span className="block text-sm font-bold">Switch Campus / Canteen</span>
-          <span className="block text-xs text-muted-foreground">Enter another approved code to open its live menu</span>
+      <button type="button" onClick={onSwitch} className="rd-option group p-4">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition group-hover:rotate-180"><Repeat className="h-5 w-5" /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">Switch Campus / Canteen</span>
+          <span className="block text-xs font-normal text-muted-foreground">Enter another approved code to open its live menu</span>
         </span>
-        <span className="text-primary-bright">↗</span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>
-      <section className="rounded-3xl border border-border bg-card p-5" aria-label="Student support and legal information">
-        <h2 className="display text-lg">Help &amp; Legal</h2>
+      <section className="rd-card p-5" aria-label="Student support and legal information">
+        <h2 className="rd-label">Help &amp; Legal</h2>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <button type="button" onClick={() => setLegalPage("privacy")} className="rounded-2xl border border-border px-4 py-3 text-left text-sm font-semibold hover:border-primary/50">Privacy Policy</button>
-          <button type="button" onClick={() => setLegalPage("terms")} className="rounded-2xl border border-border px-4 py-3 text-left text-sm font-semibold hover:border-primary/50">Terms &amp; Conditions</button>
-          <button type="button" onClick={() => setFeedbackMode("rate")} className="rounded-2xl border border-border px-4 py-3 text-left text-sm font-semibold hover:border-primary/50">Rate Us <span className="block text-xs font-normal text-muted-foreground">Share a rating and comments</span></button>
-          <button type="button" onClick={() => setFeedbackMode("student-report")} className="rounded-2xl border border-border px-4 py-3 text-left text-sm font-semibold hover:border-primary/50">Feedback &amp; Report <span className="block text-xs font-normal text-muted-foreground">Order, payment or account help</span></button>
+          {links.map(({ key, label, hint, Icon, onClick }) => (
+            <button key={key} type="button" onClick={onClick} className="rd-option">
+              <span className="rd-canteen-pin"><Icon className="h-4 w-4" /></span>
+              <span className="min-w-0 flex-1">{label}{hint && <span className="block text-xs font-normal text-muted-foreground">{hint}</span>}</span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
+          ))}
         </div>
         <p className="mt-3 text-[11px] text-muted-foreground">Payment support: <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a>. Include your Order ID and payment reference if money was deducted but the order is not confirmed.</p>
       </section>
-      <button onClick={onSignOut} className="flex w-full items-center justify-center gap-2 rounded-full border border-border py-3.5 text-sm font-semibold text-muted-foreground hover:text-foreground"><LogOut className="h-4 w-4" /> Log out</button>
+      <button type="button" onClick={onSignOut} className="rd-btn-outline w-full"><LogOut className="h-4 w-4" /> Log out</button>
       {feedbackMode && <FeedbackDialog mode={feedbackMode} onClose={() => setFeedbackMode(null)} />}
       {legalPage && <LegalDialog legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
     </div>
