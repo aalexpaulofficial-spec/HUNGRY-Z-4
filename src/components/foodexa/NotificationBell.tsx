@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellOff, CheckCheck, LoaderCircle, Smartphone, X } from "lucide-react";
+import { Bell, BellOff, CalendarDays, CheckCheck, ChefHat, CircleCheck, LoaderCircle, PackageCheck, Receipt, Smartphone, Store, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -130,10 +130,14 @@ function publicVapidKey(): string | null {
 export function NotificationBell({
   userId,
   language = "en",
+  appearance = "default",
 }: {
   userId: string;
   language?: DashboardLanguage;
+  /** "customer" renders the panel in the student/faculty/guest dashboard design. */
+  appearance?: "default" | "customer";
 }) {
+  const customer = appearance === "customer";
   const labels = COPY[language];
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -393,7 +397,7 @@ export function NotificationBell({
         )}
       </button>
       {open && createPortal(
-        <div className="fixed inset-0 z-[120] flex items-start justify-center bg-black/55 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+        <div className={cn(customer && "hz-rd hz-rd-portal rd-notify", "fixed inset-0 z-[120] flex items-start justify-center bg-black/55 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:p-6")} onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
         <section
           role="dialog"
           aria-modal="true"
@@ -438,9 +442,11 @@ export function NotificationBell({
                   )}
                 >
                   <span className="flex items-start gap-2">
+                    {customer && <NotificationIcon type={notification.notification_type} />}
                     <span
                       className={cn(
                         "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                        customer && "rd-notify-dot",
                         notification.read_at ? "bg-transparent" : "bg-primary",
                       )}
                     />
@@ -503,5 +509,21 @@ export function NotificationBell({
         </div>, document.body,
       )}
     </div>
+  );
+}
+
+function NotificationIcon({ type }: { type: string }) {
+  const Icon =
+    type === "order_ready" ? PackageCheck
+    : type === "order_preparing" ? ChefHat
+    : type === "order_collected" ? CircleCheck
+    : type === "order_accepted" || type === "new_online_order" ? Receipt
+    : type.startsWith("faculty_event") || type === "quotation_received" ? CalendarDays
+    : type === "canteen_registration" ? Store
+    : Bell;
+  return (
+    <span className="rd-notify-icon" data-type={type} aria-hidden="true">
+      <Icon className="h-4 w-4" />
+    </span>
   );
 }

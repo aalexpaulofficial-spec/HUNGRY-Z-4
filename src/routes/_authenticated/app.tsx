@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeCanvas } from "qrcode.react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2 } from "lucide-react";
+import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2 } from "lucide-react";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -601,7 +601,7 @@ function OrderingApp() {
           </div>
           <div className="rd-header-actions">
             <ThemeToggle />
-            <span data-hz-notification-bell className="contents"><NotificationBell userId={profile.id} /></span>
+            <span data-hz-notification-bell className="contents"><NotificationBell userId={profile.id} appearance="customer" /></span>
           </div>
         </header>
 
@@ -745,6 +745,7 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Prom
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [focused, setFocused] = useState(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
@@ -763,16 +764,32 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Prom
   }
   return (
     <form onSubmit={submit} className="space-y-3">
-      <input
-        value={code}
-        onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 7))}
-        placeholder="ABC1234"
-        aria-label="University / Canteen code"
-        className="w-full rounded-2xl border border-input bg-card px-4 py-4 text-center font-mono text-2xl uppercase tracking-[0.5em] text-foreground outline-none transition placeholder:text-muted-foreground/40 focus:border-primary"
-      />
-      {err && <p className="text-center text-xs text-destructive">{err}</p>}
-      <button disabled={busy} className="rd-btn w-full">
-        {busy ? "Verifying…" : cta}
+      <label className="rd-code" data-invalid={err ? "true" : undefined}>
+        <input
+          value={code}
+          onChange={(e) => { setErr(""); setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 7)); }}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          aria-label="University / Canteen code"
+          aria-invalid={err ? true : undefined}
+          autoComplete="off"
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          enterKeyHint="go"
+          maxLength={7}
+          className="rd-code-input"
+        />
+        <span className="rd-code-boxes" aria-hidden="true">
+          {Array.from({ length: 7 }, (_, i) => (
+            <span key={i} data-filled={code[i] ? "true" : undefined} data-active={focused && i === Math.min(code.length, 6) ? "true" : undefined}>{code[i] ?? ""}</span>
+          ))}
+        </span>
+      </label>
+      <p className="rd-code-hint">{code.length}/7 characters · letters and numbers</p>
+      {err && <p className="rd-form-error" role="alert">{err}</p>}
+      <button disabled={busy || code.length !== 7} className="rd-btn w-full">
+        {busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Verifying…</> : cta}
       </button>
     </form>
   );
@@ -791,7 +808,7 @@ function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () =>
           <p className="mb-5 text-center text-sm leading-relaxed text-muted-foreground">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
           <CodeEntry onJoined={onJoined} />
         </div>
-        <button onClick={onSignOut} className="rd-btn-outline mx-auto mt-6 flex"><LogOut className="h-4 w-4" /> Log out</button>
+        <button type="button" onClick={onSignOut} className="rd-btn-outline mt-5 w-full"><LogOut className="h-4 w-4" /> Log out</button>
       </div>
     </div>
   );
@@ -807,14 +824,16 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
   }, [list]);
   return (
     <div className="px-5 pb-4">
-      <p className="rd-sheet-title">Switch Campus / Canteen</p>
+      <p className="rd-sheet-title">Switch Canteen</p>
       <h3 className="mt-4 text-xl font-semibold">Where are you eating?</h3>
-      <div className="mt-4 flex items-center gap-3 rounded-2xl border-[1.5px] border-primary bg-secondary p-4">
+      <p className="mt-1 text-sm text-muted-foreground">Enter the code shared by your university or canteen.</p>
+      <div className="rd-current-canteen mt-4">
         <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <p data-no-translate className="truncate text-sm font-semibold">{current.name}</p>
-          <p className="truncate text-xs text-muted-foreground">{current.university_name} · current</p>
+          <p className="truncate text-xs text-muted-foreground"><span data-no-translate>{current.university_name}</span></p>
         </div>
+        <span className="rd-current-chip"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Current</span>
       </div>
       <p className="rd-label mb-3 mt-6">Enter another approved code</p>
       <CodeEntry onJoined={onJoined} cta="Switch canteen" />
@@ -838,15 +857,16 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
                 }}
                 className="rd-option"
               >
-                <span className="rd-canteen-pin"><Repeat className="h-4 w-4" /></span>
+                <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
                 <div className="min-w-0 flex-1">
                   <p data-no-translate className="truncate text-sm font-semibold">{p.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">{p.university_name} · {p.campus_location}</p>
+                  <p data-no-translate className="truncate text-xs text-muted-foreground">{p.university_name} · {p.campus_location}</p>
                 </div>
+                <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
               </button>
             ))}
           </div>
-          {err && <p className="mt-2 text-xs text-destructive">{err}</p>}
+          {err && <p className="rd-form-error mt-3" role="alert">{err}</p>}
         </>
       )}
     </div>

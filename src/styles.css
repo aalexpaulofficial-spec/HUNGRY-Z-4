@@ -2298,6 +2298,27 @@ html[data-theme="dark"] .hz-rd .rd-closed-note { background: #3a1714; color: #ff
 .hz-rd .rd-input { width: 100%; min-height: 3rem; padding: 0 1.1rem; border: 1px solid var(--input); border-radius: 999px; background: var(--card); color: var(--foreground); font-size: .88rem; outline: none; }
 .hz-rd .rd-input:focus { border-color: var(--hz-rd-green); }
 .hz-rd .rd-pill { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .7rem; border-radius: 999px; background: var(--hz-rd-green-tint); color: var(--primary-bright); font-size: .72rem; font-weight: 600; }
+/* Back button on customer and sign-in screens uses the dashboard's green look instead of the old red. */
+body:has(.hz-rd, .hz-auth-rd) .back-btn { border: 1.5px solid var(--hz-rd-green-line, #d9eaa9); background: var(--card); color: var(--foreground); box-shadow: 0 4px 14px rgb(0 0 0 / 6%); }
+body:has(.hz-rd, .hz-auth-rd) .back-btn:hover { background: var(--hz-rd-green, #8bb521); border-color: var(--hz-rd-green, #8bb521); color: #fff; box-shadow: 0 8px 20px -8px rgb(139 181 33 / 70%); }
+html[data-theme="dark"] body:has(.hz-rd, .hz-auth-rd) .back-btn:not(:hover) { border-color: #3b4a1c; }
+body:has(.hz-rd, .hz-auth-rd) .back-btn:focus-visible { outline-color: var(--hz-rd-green, #8bb521); }
+.hz-rd .rd-code { position: relative; display: block; cursor: text; }
+.hz-rd .rd-code-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; color: transparent; caret-color: transparent; background: transparent; border: 0; outline: none; }
+.hz-rd .rd-code-boxes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .4rem; }
+.hz-rd .rd-code-boxes > span { display: grid; place-items: center; aspect-ratio: 4 / 5; max-height: 3.6rem; border: 1.5px solid var(--border); border-radius: .9rem; background: var(--card); font-size: 1.35rem; font-weight: 600; color: var(--foreground); transition: border-color .15s ease, background .15s ease, transform .15s ease; }
+.hz-rd .rd-code-boxes > span[data-filled="true"] { border-color: var(--hz-rd-green-line); background: var(--hz-rd-green-tint); animation: rd-code-pop .18s ease-out; }
+.hz-rd .rd-code-boxes > span[data-active="true"] { border-color: var(--hz-rd-green); box-shadow: 0 0 0 3px color-mix(in oklab, var(--hz-rd-green) 22%, transparent); }
+.hz-rd .rd-code-boxes > span[data-active="true"]:empty::after { content: ""; width: 2px; height: 1.3rem; border-radius: 2px; background: var(--hz-rd-green); animation: rd-caret 1s steps(1) infinite; }
+.hz-rd .rd-code[data-invalid="true"] .rd-code-boxes > span { border-color: #f0a29b; }
+.hz-rd .rd-code-hint { text-align: center; font-size: .75rem; color: var(--muted-foreground); }
+.hz-rd .rd-form-error { padding: .65rem .85rem; border-radius: .9rem; background: #fdecea; color: #b42318; font-size: .8rem; line-height: 1.45; text-align: center; }
+html[data-theme="dark"] .hz-rd .rd-form-error { background: rgb(229 55 43 / 14%); color: #ff9b93; }
+.hz-rd .rd-current-canteen { display: flex; align-items: center; gap: .75rem; padding: .9rem 1rem; border: 1.5px solid var(--hz-rd-green); border-radius: 1.1rem; background: var(--hz-rd-green-tint); }
+.hz-rd .rd-current-chip { display: inline-flex; flex: none; align-items: center; gap: .25rem; padding: .3rem .6rem; border-radius: 999px; background: var(--hz-rd-green); color: #fff; font-size: .7rem; font-weight: 600; }
+@keyframes rd-code-pop { from { transform: scale(.9); } to { transform: scale(1); } }
+@keyframes rd-caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .hz-rd .rd-code-boxes > span { animation: none !important; } }
 .hz-rd .rd-notice { padding: .8rem 1rem; border-radius: 1rem; background: var(--hz-rd-green-tint); color: var(--foreground); font-size: .82rem; line-height: 1.5; }
 .hz-rd .rd-warn { padding: .8rem 1rem; border-radius: 1rem; background: #fdecea; color: #b42318; font-size: .8rem; line-height: 1.5; }
 html[data-theme="dark"] .hz-rd .rd-warn { background: #3a1714; color: #ffb4ab; }
@@ -2480,6 +2501,25 @@ body.hz-rd-body [role="dialog"] header h2 { font-size: 1.05rem; font-weight: 600
 
 /* ===== Dashboard-style Privacy / Terms and Feedback popups ===== */
 .hz-rd-portal { background-color: rgb(0 0 0 / 45%); background-image: none; }
+/* Customer notification panel */
+.rd-notify section[role="dialog"] { border: 0; border-radius: 1.75rem; background: var(--card); box-shadow: 0 24px 70px rgb(0 0 0 / 22%); font-family: var(--font-sans); animation: rd-notify-in .22s cubic-bezier(.2,.8,.2,1); }
+.rd-notify section[role="dialog"] > header { padding: 1rem 1.1rem; border-color: var(--border); }
+.rd-notify section[role="dialog"] > header h2 { font-size: 1.05rem; font-weight: 600; }
+.rd-notify section[role="dialog"] > header button { color: var(--hz-rd-green-text); }
+.rd-notify section[role="dialog"] > header button[aria-label] { width: 2.25rem; height: 2.25rem; border: 1.5px solid var(--hz-rd-green-line); color: var(--foreground); }
+.rd-notify section[role="dialog"] > div { padding: .5rem .6rem; }
+.rd-notify section[role="dialog"] > div > button { margin: .25rem 0; padding: .85rem .9rem; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--card); }
+.rd-notify section[role="dialog"] > div > button:hover { background: var(--hz-rd-green-tint); }
+.rd-notify section[role="dialog"] > div > button > span { position: relative; align-items: flex-start; gap: .75rem; }
+.rd-notify .rd-notify-dot { position: absolute; left: 1.95rem; top: -.1rem; margin: 0; border: 2px solid var(--card); width: .7rem; height: .7rem; }
+.rd-notify .rd-notify-dot.bg-primary { background: #ff2d2d; }
+.rd-notify .rd-notify-icon { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; flex: none; border-radius: 999px; background: var(--hz-rd-green-tint); color: var(--hz-rd-green-text); }
+.rd-notify .rd-notify-icon[data-type="order_ready"] { background: var(--hz-rd-green); color: #fff; }
+.rd-notify section[role="dialog"] > div > p { padding: 2.5rem 1rem; }
+.rd-notify section[role="dialog"] > footer { margin: .25rem .75rem .75rem; padding: .9rem 1rem; border: 0; border-radius: 1.1rem; background: var(--hz-rd-green-tint); }
+.rd-notify section[role="dialog"] > footer > button { min-height: 2.9rem; background: var(--hz-rd-green); color: #fff; font-size: .85rem; box-shadow: 0 10px 22px -12px rgb(139 181 33 / 80%); }
+@keyframes rd-notify-in { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .rd-notify section[role="dialog"] { animation: none; } }
 .hz-rd-portal .rd-legal { border: 1px solid var(--border); border-radius: 1.75rem 1.75rem 0 0; background: var(--background); color: var(--foreground); box-shadow: 0 -20px 60px rgb(0 0 0 / 18%); font-family: var(--font-sans); }
 @media (min-width: 640px) { .hz-rd-portal .rd-legal { border-radius: 1.75rem; } }
 .hz-rd-portal .rd-legal-head { display: flex; align-items: center; gap: .75rem; padding: 1rem 1rem .85rem; border-bottom: 1px solid var(--border); }
