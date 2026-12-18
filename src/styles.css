@@ -2386,7 +2386,8 @@ html[data-theme="dark"] .hz-rd .rd-status.is-busy { color: #ffc56b; }
 .hz-rd .rd-order-summary dd { margin-top: .2rem; overflow-wrap: anywhere; font-size: .92rem; font-weight: 600; color: var(--foreground); }
 .hz-rd .rd-countdown { display: flex; flex-direction: column; align-items: center; gap: .6rem; padding: 1.25rem 1rem 1.1rem; border: 1px solid var(--hz-rd-green-line); border-radius: 1.25rem; background: linear-gradient(180deg, var(--hz-rd-green-tint), var(--card)); text-align: center; }
 .hz-rd .rd-countdown-ring { position: relative; width: min(13.5rem, 66vw); aspect-ratio: 1; }
-.hz-rd .rd-countdown-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.hz-rd .rd-countdown-done { display: grid; place-items: center; width: 4rem; height: 4rem; margin-bottom: .35rem; border-radius: 999px; background: var(--hz-rd-green); color: #fff; box-shadow: 0 10px 24px -10px rgb(139 181 33 / 80%); animation: rd-code-pop .3s ease-out; }
+.hz-rd .rd-countdown-ring > svg { width: 100%; height: 100%; transform: rotate(-90deg); }
 .hz-rd .rd-countdown-track { fill: none; stroke: var(--border); stroke-width: 12; }
 .hz-rd .rd-countdown-bar { fill: none; stroke: var(--hz-rd-green); stroke-width: 12; stroke-linecap: round; transition: stroke-dashoffset 1s linear, stroke .3s ease; }
 .hz-rd .rd-countdown-bar.is-waiting { stroke: var(--hz-rd-star); }

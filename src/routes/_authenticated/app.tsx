@@ -1484,7 +1484,7 @@ function OrderCountdown({ order }: { order: Order }) {
         </svg>
         <div className="rd-countdown-center" role="timer" aria-live="off">
           {ready ? (
-            <><Check className="h-9 w-9 text-[var(--hz-rd-green-text)]" aria-hidden="true" /><span className="rd-countdown-label">Ready</span></>
+            <><span className="rd-countdown-done" aria-hidden="true"><Check className="h-8 w-8" strokeWidth={3} /></span><span className="rd-countdown-label">Ready</span></>
           ) : (
             <><span className="rd-countdown-time">{formatCountdown(remaining)}</span><span className="rd-countdown-label">{overdue ? "Almost ready" : "Time left"}</span></>
           )}
