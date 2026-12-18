@@ -649,6 +649,7 @@ function OrderingApp() {
           cart={cart}
           subtotal={subtotal}
           ordering={ordering}
+          canteenName={canteen.name}
           closedMessage={canteen.availability_mode === "closed" ? "The owner has temporarily closed this canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : `The canteen is outside its operating hours (${describeTodayHours(canteen, availabilityNow)} IST).`}
           onAdd={add}
           onPaymentStarting={(id) => { if (userId) savePendingPaymentOrder(userId, id); }}
@@ -1056,7 +1057,8 @@ function useRazorpayPay() {
             settled = true;
             try {
               const out = await verify({ data: { razorpayOrderId: r.razorpay_order_id, razorpayPaymentId: r.razorpay_payment_id, signature: r.razorpay_signature } });
-              if (out.state === "paid") resolve({ ok: true, message: out.emailSent === false ? "Payment confirmed. Your order is with the kitchen, but an email update could not be delivered." : "Payment confirmed. Your order is with the kitchen." });
+              // A verified payment is always reported as a success; email delivery never blocks or clouds it.
+              if (out.state === "paid") resolve({ ok: true, message: "Payment successful. Your order is with the kitchen." });
               else if (out.state === "processing") resolve({ ok: false, message: "Payment is processing. We'll confirm your order as soon as Razorpay does." });
               else if (out.state === "refunding") resolve({ ok: false, message: "This order had expired, so your payment is being refunded automatically." });
               else resolve({ ok: false, message: out.notificationsSent === false ? "Payment failed. The email update could not be delivered. Contact hungryofficialx@gmail.com if you need help." : "Payment failed. You can retry below." });
@@ -1095,7 +1097,7 @@ function useRazorpayPay() {
   );
 }
 
-function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, onPaymentStarting }: { cart: CartLine[]; subtotal: number; ordering: boolean; closedMessage: string; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void }) {
+function Checkout({ cart, subtotal, ordering, closedMessage, canteenName, onAdd, onPlaced, onPaymentStarting }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteenName?: string; closedMessage: string; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void }) {
   const place = useServerFn(placeOrder);
   const quote = useServerFn(quoteOrder);
   const cfgFn = useServerFn(getPaymentConfig);
@@ -1177,7 +1179,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, on
     setBusy(true);
     try {
       const r = await place({ data: { lines, orderType, paymentMethod: method, couponCode: applied?.code ?? null, idempotencyKey: idemKey } });
-      const emailNotice = r.emailSent === false ? " The email update could not be delivered yet; contact hungryofficialx@gmail.com if you need help." : "";
+      const emailNotice = !r.payment && r.emailSent === false ? " The email update could not be delivered yet; contact hungryofficialx@gmail.com if you need help." : "";
       if (!r.payment) return onPlaced(r.orderId, `Order placed. Pay at the counter when you pick it up.${emailNotice}`);
       onPaymentStarting(r.orderId);
       const res = await pay(r.payment);
@@ -1192,6 +1194,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, onAdd, onPlaced, on
   return (
     <div className="px-5 pb-2">
       <p className="rd-sheet-title">Your cart</p>
+      {canteenName && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Store className="h-3.5 w-3.5 text-[var(--hz-rd-green-text)]" aria-hidden="true" />Ordering from <span data-no-translate className="font-semibold text-foreground">{canteenName}</span></p>}
       <div className="mt-5 space-y-3">
         {cart.map((l) => (
           <div key={l.item.id} className="rd-card flex items-center gap-3 p-3">

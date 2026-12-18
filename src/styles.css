@@ -2235,16 +2235,17 @@ html[data-theme="dark"] .hz-rd .rd-closed-note { background: #3a1714; color: #ff
 .hz-rd .rd-soldout { padding: .3rem .55rem; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); font-size: .62rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 
 /* Bottom navigation: floating black pill */
-.hz-rd .rd-nav { position: fixed; left: 50%; bottom: max(env(safe-area-inset-bottom), .9rem); z-index: 40; display: flex; align-items: center; gap: .4rem; padding: .4rem; border-radius: 999px; background: var(--hz-rd-nav); transform: translateX(-50%); box-shadow: 0 14px 34px rgb(0 0 0 / 28%); }
-.hz-rd .rd-nav button { position: relative; display: grid; place-items: center; width: 3.1rem; height: 3.1rem; border-radius: 999px; border: 1.5px solid var(--hz-rd-nav-ring); color: #fff; transition: background .2s ease, border-color .2s ease, transform .2s ease; }
-.hz-rd .rd-nav button:hover { border-color: #4a4a4a; }
-.hz-rd .rd-nav button[aria-current="page"] { border-color: var(--hz-rd-green); background: var(--hz-rd-green); box-shadow: 0 0 0 3px rgb(139 181 33 / 22%); }
-.hz-rd .rd-nav svg { width: 1.3rem; height: 1.3rem; }
+.hz-rd .rd-nav { position: fixed; left: 50%; bottom: max(env(safe-area-inset-bottom), .9rem); z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: .55rem; width: min(calc(100vw - 1.5rem), 23.5rem); padding: .5rem; border-radius: 999px; background: var(--hz-rd-nav); transform: translateX(-50%); box-shadow: 0 16px 36px rgb(0 0 0 / 30%); }
+.hz-rd .rd-nav button { position: relative; display: grid; flex: 1 1 0; place-items: center; max-width: 3.6rem; aspect-ratio: 1; border-radius: 999px; border: 0; background: #fff; color: #161616; transition: background .2s ease, color .2s ease, transform .2s ease; }
+.hz-rd .rd-nav button:hover { background: #f0f0f0; }
+.hz-rd .rd-nav button:active { transform: scale(.94); }
+.hz-rd .rd-nav button[aria-current="page"] { background: var(--hz-rd-green); color: #fff; box-shadow: 0 6px 16px rgb(139 181 33 / 40%); }
+.hz-rd .rd-nav svg { width: 1.35rem; height: 1.35rem; stroke-width: 1.8; }
 .hz-rd .rd-nav-badge { position: absolute; right: -.2rem; top: -.25rem; min-width: 1.15rem; height: 1.15rem; padding: 0 .25rem; border-radius: 999px; background: var(--hz-rd-heart); color: #fff; font-size: .6rem; font-weight: 700; line-height: 1.15rem; }
 .hz-rd .rd-nav button:focus-visible { outline: 3px solid color-mix(in oklab, var(--hz-rd-green) 60%, transparent); outline-offset: 2px; }
 
 /* Floating cart */
-.hz-rd .rd-cart-float { position: fixed; left: 50%; bottom: calc(max(env(safe-area-inset-bottom), .9rem) + 4.6rem); z-index: 40; display: flex; width: min(calc(100% - 2rem), 26rem); align-items: center; justify-content: space-between; gap: .75rem; padding: .55rem .6rem .55rem 1.1rem; border-radius: 999px; background: var(--hz-rd-green); color: #fff; transform: translateX(-50%); box-shadow: 0 14px 30px rgb(91 113 6 / 35%); }
+.hz-rd .rd-cart-float { position: fixed; left: 50%; bottom: calc(max(env(safe-area-inset-bottom), .9rem) + 5.3rem); z-index: 40; display: flex; width: min(calc(100% - 2rem), 26rem); align-items: center; justify-content: space-between; gap: .75rem; padding: .55rem .6rem .55rem 1.1rem; border-radius: 999px; background: var(--hz-rd-green); color: #fff; transform: translateX(-50%); box-shadow: 0 14px 30px rgb(91 113 6 / 35%); }
 .hz-rd .rd-cart-float .rd-cart-go { padding: .55rem 1rem; border-radius: 999px; background: #fff; color: #111; font-size: .8rem; font-weight: 600; }
 
 /* Bottom sheets */
@@ -2326,7 +2327,7 @@ html[data-theme="dark"] .hz-rd .rd-warn { background: #3a1714; color: #ffb4ab; }
 .hz-rd .hz-customer-template-banner > [data-testid="canteen-template-banner"] { border-radius: 1.25rem; border-color: var(--border); }
 
 /* Content spacing: leave room for the floating nav */
-.hz-rd .hz-customer-content { display: block; padding: 0 1.25rem calc(env(safe-area-inset-bottom) + 7rem); }
+.hz-rd .hz-customer-content { display: block; padding: 0 1.25rem calc(env(safe-area-inset-bottom) + 7.5rem); }
 .hz-rd .rd-stack > * + * { margin-top: 1.35rem; }
 @media (min-width: 640px) {
   .hz-rd .rd-header { padding-inline: 2rem; }

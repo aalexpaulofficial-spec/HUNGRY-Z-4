@@ -53,7 +53,7 @@ export async function openRazorpay(
     description: `Order ${p.orderNumber}`,
     prefill: { name: p.prefill.name, email: p.prefill.email },
     notes: { hungry_order_id: p.orderId },
-    theme: { color: "#d1121b" },
+    theme: { color: "#8bb521" },
     handler: h.onSuccess,
     modal: { ondismiss: h.onDismiss, confirm_close: true },
   });

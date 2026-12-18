@@ -1496,15 +1496,15 @@ export const placeOrder = createServerFn({ method: "POST" })
       try {
         const payment = await orders.checkoutParams(order);
         const email = await orders.sendPaymentPendingNotice(order.id);
-        return { orderId: order.id, payment, emailSent: email.sent, eventToken };
+        return { orderId: order.id, payment, emailSent: "skipped" in email ? undefined : email.sent, eventToken };
       } catch (e) {
         console.error("[placeOrder] could not create Razorpay order", e instanceof Error ? e.message : e);
         if (created) await db.rpc("hungry_release_order", { p_order: order.id, p_payment_status: "failed" });
         throw new Error("We couldn't start the payment and nothing was charged. Please try again or choose Pay at counter.");
       }
     }
-    const email = await orders.sendOrderConfirmation(order.id);
-    return { orderId: order.id, payment: null, emailSent: email.sent && email.ownerSent !== false, eventToken };
+    const email = await orders.sendOrderConfirmation(order.id, { essential: !!data.eventId });
+    return { orderId: order.id, payment: null, emailSent: email.skipped ? undefined : email.sent && email.ownerSent !== false, eventToken };
   });
 
 async function ownOrder(userId: string, orderId: string) {

@@ -36,7 +36,18 @@ async function canteenName(id: string) {
 }
 
 /* ---------------- Order confirmation (sent once, only for confirmed orders) ---------------- */
-export async function sendOrderConfirmation(orderId: string) {
+/**
+ * Routine per-order emails (order placed, payment pending, every status change) are off by
+ * default: customers follow orders in the app and through push / in-app notifications.
+ * Set HZ_ROUTINE_ORDER_EMAILS=on to restore them. Refund, payment-failure, account and
+ * event emails are unaffected.
+ */
+export function routineOrderEmailsEnabled() {
+  return (process.env["HZ_ROUTINE_ORDER_EMAILS"] ?? "").trim().toLowerCase() === "on";
+}
+
+export async function sendOrderConfirmation(orderId: string, opts: { essential?: boolean } = {}) {
+  if (!opts.essential && !routineOrderEmailsEnabled()) return { sent: false, ownerSent: false, skipped: true as const, reason: "in_app_only" };
   const { data: claimed } = await db
     .from("orders")
     .update({ confirmation_email_sent_at: new Date().toISOString() })
@@ -88,10 +99,11 @@ export async function sendOrderConfirmation(orderId: string) {
   }
   // Let a later retry (e.g. a repeated webhook) try again if delivery failed.
   if (!res.sent && claimed) await db.from("orders").update({ confirmation_email_sent_at: null }).eq("id", o.id);
-  return { ...res, ownerSent };
+  return { ...res, ownerSent, skipped: false as const };
 }
 
 export async function sendPaymentPendingNotice(orderId: string) {
+  if (!routineOrderEmailsEnabled()) return { sent: false, skipped: true as const, reason: "in_app_only" } as const;
   const order = await getOrder(orderId);
   if (!order || order.payment_method !== "razorpay" || order.payment_status !== "pending") return { sent: false, reason: "not_pending" };
   const who = await customer(order.user_id);
@@ -115,6 +127,8 @@ export async function sendPaymentPendingNotice(orderId: string) {
 }
 
 export async function sendOrderStatusUpdate(orderId: string, status: string) {
+  // Status changes reach the customer through the order screen and push / in-app notifications.
+  if (!routineOrderEmailsEnabled()) return { sent: true, skipped: true as const, results: [] as Awaited<ReturnType<typeof sendEmailOnce>>[] };
   const order = await getOrder(orderId);
   if (!order || order.status !== status) return { sent: false, results: [] as Awaited<ReturnType<typeof sendEmailOnce>>[] };
   const [who, canteen] = await Promise.all([
@@ -255,7 +269,7 @@ export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpa
   if (error) throw new Error(`Could not update order: ${error.message}`);
   if (result === "paid" || result === "already_paid") {
     const email = await sendOrderConfirmation(order.id);
-    return { state: "paid", orderId: order.id, emailSent: email.sent && email.ownerSent };
+    return { state: "paid", orderId: order.id, emailSent: email.skipped ? undefined : email.sent && email.ownerSent };
   }
   if (result === "order_cancelled") {
     // Paid after the order expired or was cancelled — return the money automatically.
