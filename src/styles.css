@@ -2557,3 +2557,22 @@ body.hz-rd-body [role="dialog"] header h2 { font-size: 1.05rem; font-weight: 600
 .hz-auth-rd .hz-auth-btn-google { display: flex; width: 100%; min-height: 3.2rem; align-items: center; justify-content: center; gap: .65rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--foreground); font-size: .92rem; font-weight: 500; box-shadow: var(--hz-rd-shadow); transition: transform .15s ease, border-color .15s ease; }
 .hz-auth-rd .hz-auth-btn-google:not(:disabled):hover { border-color: var(--hz-rd-green); }
 .hz-auth-rd .hz-auth-btn-google:not(:disabled):active { transform: scale(.98); }
+
+/* Orders tab cards (redesign) */
+.hz-rd .rd-order-card { display: flex; gap: .85rem; align-items: flex-start; padding: .85rem; transition: transform .15s ease, box-shadow .15s ease; }
+.hz-rd .rd-order-card:active { transform: scale(.99); }
+.hz-rd .rd-order-thumb { display: grid; place-items: center; flex: none; width: 4.25rem; height: 4.25rem; overflow: hidden; border-radius: 1rem; background: var(--hz-rd-green-tint); color: var(--hz-rd-green-text); }
+.hz-rd .rd-status { display: inline-flex; align-items: center; gap: .35rem; min-height: 1.6rem; padding: 0 .7rem; border-radius: 999px; font-size: .7rem; font-weight: 600; background: var(--hz-rd-green-tint); color: var(--hz-rd-green-text); }
+.hz-rd .rd-status::before { content: ""; width: .4rem; height: .4rem; border-radius: 999px; background: currentColor; }
+.hz-rd .rd-status[data-status="placed"], .hz-rd .rd-status[data-status="preparing"], .hz-rd .rd-status[data-status="pending_payment"] { background: #fff4e0; color: #b7680a; }
+.hz-rd .rd-status[data-status="cancelled"] { background: #ffe9e9; color: #d42424; }
+.hz-rd .rd-status[data-status="collected"] { background: var(--ink-soft); color: var(--muted-foreground); }
+html[data-theme="dark"] .hz-rd .rd-status[data-status="placed"], html[data-theme="dark"] .hz-rd .rd-status[data-status="preparing"], html[data-theme="dark"] .hz-rd .rd-status[data-status="pending_payment"] { background: rgb(247 162 27 / 14%); color: #f7b955; }
+html[data-theme="dark"] .hz-rd .rd-status[data-status="cancelled"] { background: rgb(255 45 45 / 14%); color: #ff7b7b; }
+
+/* Delete-account confirmation (redesign) */
+.hz-rd-portal .rd-delete-icon { display: inline-grid; place-items: center; width: 4rem; height: 4rem; border-radius: 999px; background: #ffe9e9; color: #e5372b; }
+html[data-theme="dark"] .hz-rd-portal .rd-delete-icon { background: rgb(229 55 43 / 16%); color: #ff6b61; }
+.hz-rd-portal .rd-btn-danger, .hz-rd .rd-btn-danger { display: flex; width: 100%; min-height: 3rem; align-items: center; justify-content: center; border-radius: 999px; background: #e5372b; color: #fff; font-size: .9rem; font-weight: 500; transition: transform .15s ease, opacity .15s ease; }
+.hz-rd-portal .rd-btn-danger:disabled, .hz-rd .rd-btn-danger:disabled { opacity: .6; }
+.hz-rd-portal .rd-btn-danger:not(:disabled):active { transform: scale(.98); }

@@ -75,19 +75,15 @@ describe("scanner camera and photo input", () => {
     );
   });
 
-  it("shows future scanner versions as coming soon", async () => {
+  it("shows only the live scanner version, without coming-soon plans", async () => {
     render(<ScannerTab />);
     await screen.findByRole("button", { name: /Scan Food/i });
-    expect(screen.getAllByText("COMING SOON")).toHaveLength(3);
+    expect(screen.queryAllByText("COMING SOON")).toHaveLength(0);
     expect(screen.getByText("HUNGRY AI SCAN")).toBeInTheDocument();
     expect(screen.getByText("AVAILABLE NOW")).toBeInTheDocument();
     expect(screen.getByText("AI-powered food recognition and nutrition analysis.")).toBeInTheDocument();
-    expect(screen.getByText("HUNGRYZ NUTRI")).toBeInTheDocument();
-    expect(screen.getByText("Your personal AI nutrition coach.")).toBeInTheDocument();
-    expect(screen.getByText("HUNGRYZ INSIGHT")).toBeInTheDocument();
-    expect(screen.getByText("Advanced AI-powered nutrition intelligence.")).toBeInTheDocument();
-    expect(screen.getByText(/Daily nutrition tracking/)).toBeInTheDocument();
-    expect(screen.getByText(/Multiple food recognition/)).toBeInTheDocument();
+    expect(screen.queryByText("HUNGRYZ NUTRI")).not.toBeInTheDocument();
+    expect(screen.queryByText("HUNGRYZ INSIGHT")).not.toBeInTheDocument();
   });
 
   it("opens a live preview, switches camera and captures food", async () => {

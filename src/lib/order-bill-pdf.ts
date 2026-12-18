@@ -20,6 +20,22 @@ const PAGE_WIDTH = 1240;
 const PAGE_HEIGHT = 1754;
 const MARGIN = 88;
 const encoder = new TextEncoder();
+const FONT = "Poppins, Arial, sans-serif";
+const GREEN = "#8bb521";
+const GREEN_DARK = "#4f6b0f";
+const GREEN_TINT = "#f3f9e3";
+const GREEN_LINE = "#d8eaa8";
+const HEADER_HEIGHT = 232;
+
+/** Rounded rectangle where the browser supports it; plain rectangle otherwise. */
+function fillRounded(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rounded = context as CanvasRenderingContext2D & { roundRect?: (x: number, y: number, w: number, h: number, r: number) => void; fill?: () => void };
+  if (typeof rounded.roundRect === "function" && typeof rounded.fill === "function") {
+    context.beginPath();
+    rounded.roundRect(x, y, w, h, r);
+    rounded.fill();
+  } else context.fillRect(x, y, w, h);
+}
 
 function bytes(text: string) {
   return encoder.encode(text);
@@ -69,38 +85,45 @@ function createCanvas(factory: () => HTMLCanvasElement) {
   if (!context) throw new Error("Canvas drawing is unavailable in this browser.");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-  context.fillStyle = "#d92332";
-  context.fillRect(0, 0, PAGE_WIDTH, 18);
+  context.fillStyle = GREEN;
+  context.fillRect(0, 0, PAGE_WIDTH, HEADER_HEIGHT);
   return { canvas, context };
 }
 
 function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolean, logo?: HTMLImageElement) {
-  if (logo) context.drawImage(logo, MARGIN, 48, 52, 52);
-  context.fillStyle = "#d92332";
-  context.font = "700 54px Arial, sans-serif";
-  context.fillText("HUNGRY Z", MARGIN + (logo ? 64 : 0), 100);
-  context.fillStyle = "#242424";
-  context.font = "700 32px Arial, sans-serif";
-  context.fillText(continuation ? "ORDER BILL - CONTINUED" : "ORDER BILL", MARGIN, 160);
-  context.fillStyle = "#666666";
-  context.font = "20px Arial, sans-serif";
-  context.fillText("SMART CAMPUS FOOD ORDERING", MARGIN, 196);
+  if (logo) {
+    context.fillStyle = "#ffffff";
+    fillRounded(context, MARGIN, 58, 96, 96, 48);
+    context.drawImage(logo, MARGIN + 12, 70, 72, 72);
+  }
+  const textX = MARGIN + (logo ? 120 : 0);
+  context.fillStyle = "#ffffff";
+  context.font = `700 52px ${FONT}`;
+  context.fillText("HUNGRY Z", textX, 116);
+  context.font = `600 17px ${FONT}`;
+  context.fillText("NO QUEUES. SAVE TIME. SAVE FOOD.", textX, 150);
+  context.textAlign = "right";
+  context.font = `700 30px ${FONT}`;
+  context.fillText(continuation ? "ORDER BILL - CONTINUED" : "ORDER BILL", PAGE_WIDTH - MARGIN, 108);
+  context.font = `17px ${FONT}`;
+  context.fillText("SMART CAMPUS FOOD ORDERING", PAGE_WIDTH - MARGIN, 142);
+  context.textAlign = "left";
 }
 
 function drawTableHeading(context: CanvasRenderingContext2D, y: number) {
-  context.fillStyle = "#171717";
-  context.fillRect(MARGIN, y - 36, PAGE_WIDTH - MARGIN * 2, 54);
-  context.fillStyle = "#ffffff";
-  context.font = "700 18px Arial, sans-serif";
+  context.fillStyle = GREEN_TINT;
+  fillRounded(context, MARGIN, y - 36, PAGE_WIDTH - MARGIN * 2, 54, 14);
+  context.fillStyle = GREEN_DARK;
+  context.font = `700 18px ${FONT}`;
   context.textAlign = "left";
-  context.fillText("ITEM", MARGIN + 14, y);
+  context.fillText("ITEM", MARGIN + 18, y);
   context.textAlign = "right";
   context.fillText("QTY", 820, y);
   context.fillText("UNIT PRICE", 1002, y);
-  context.fillText("AMOUNT", PAGE_WIDTH - MARGIN - 14, y);
+  context.fillText("AMOUNT", PAGE_WIDTH - MARGIN - 18, y);
   context.textAlign = "left";
   context.fillStyle = "#242424";
-  return y + 34;
+  return y + 40;
 }
 
 function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElement, logo?: HTMLImageElement) {
@@ -108,7 +131,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   let { canvas, context } = createCanvas(canvasFactory);
   pages.push(canvas);
   drawPageHeading(context, false, logo);
-  let y = 252;
+  let y = HEADER_HEIGHT + 74;
 
   const meta = [
     ["Order ID", order.orderNumber],
@@ -128,90 +151,113 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
     for (let column = 0; column < row.length; column++) {
       const [label, value] = row[column]!;
       const x = MARGIN + column * (metaColumnWidth + 32);
-      context.fillStyle = "#737373";
-      context.font = "18px Arial, sans-serif";
+      context.fillStyle = "#7a7a7a";
+      context.font = `17px ${FONT}`;
       context.fillText(label!, x, y);
-      context.fillStyle = "#171717";
-      context.font = "700 23px Arial, sans-serif";
+      context.fillStyle = "#1a1a1a";
+      context.font = `600 23px ${FONT}`;
       context.fillText(value!, x, y + 34, metaColumnWidth);
     }
     y += 88;
   }
 
-  context.strokeStyle = "#d6d6d6";
+  context.strokeStyle = GREEN_LINE;
   context.beginPath();
   context.moveTo(MARGIN, y - 10);
   context.lineTo(PAGE_WIDTH - MARGIN, y - 10);
   context.stroke();
   y += 42;
-  context.fillStyle = "#171717";
-  context.font = "700 25px Arial, sans-serif";
+  context.fillStyle = GREEN_DARK;
+  context.font = `700 24px ${FONT}`;
   context.fillText("FOOD ITEMS", MARGIN, y);
   y += 55;
   y = drawTableHeading(context, y);
 
   for (let index = 0; index < order.lines.length; index++) {
     const line = order.lines[index]!;
-    context.font = "22px Arial, sans-serif";
+    context.font = `22px ${FONT}`;
     const nameLines = wrapText(context, line.name, 600);
     const rowHeight = Math.max(54, nameLines.length * 30 + 24);
     if (y + rowHeight > PAGE_HEIGHT - 150) {
       ({ canvas, context } = createCanvas(canvasFactory));
       pages.push(canvas);
       drawPageHeading(context, true, logo);
-      y = drawTableHeading(context, 280);
+      y = drawTableHeading(context, HEADER_HEIGHT + 80);
     }
     if (index % 2 === 0) {
-      context.fillStyle = "#f5f5f5";
+      context.fillStyle = "#fafcf5";
       context.fillRect(MARGIN, y - 28, PAGE_WIDTH - MARGIN * 2, rowHeight);
     }
     context.fillStyle = "#242424";
     context.textAlign = "left";
     nameLines.forEach((nameLine, lineIndex) => context.fillText(nameLine, MARGIN + 14, y + lineIndex * 30, 600));
-    context.font = "21px Arial, sans-serif";
+    context.font = `21px ${FONT}`;
     context.textAlign = "right";
     context.fillText(String(line.qty), 820, y);
     context.fillText(formatRupees(line.price), 1002, y);
-    context.font = "700 21px Arial, sans-serif";
+    context.font = `600 21px ${FONT}`;
     context.fillText(formatRupees(line.price * line.qty), PAGE_WIDTH - MARGIN - 14, y);
     context.textAlign = "left";
     y += rowHeight;
   }
 
-  const totalsHeight = order.discount > 0 ? 196 : 152;
+  const totalsHeight = order.discount > 0 ? 260 : 216;
   if (y + totalsHeight > PAGE_HEIGHT - 150) {
     ({ canvas, context } = createCanvas(canvasFactory));
     pages.push(canvas);
     drawPageHeading(context, true, logo);
-    y = 280;
+    y = HEADER_HEIGHT + 60;
   }
   y += 30;
-  context.strokeStyle = "#d6d6d6";
+  context.strokeStyle = GREEN_LINE;
   context.beginPath();
   context.moveTo(PAGE_WIDTH - MARGIN - 440, y);
   context.lineTo(PAGE_WIDTH - MARGIN, y);
   context.stroke();
   y += 45;
   const drawTotal = (label: string, value: string, bold = false) => {
-    context.fillStyle = bold ? "#171717" : "#555555";
-    context.font = `${bold ? "700 " : ""}${bold ? 27 : 21}px Arial, sans-serif`;
+    if (bold) {
+      y += 34;
+      context.fillStyle = GREEN;
+      fillRounded(context, PAGE_WIDTH - MARGIN - 460, y - 44, 460, 68, 34);
+      context.fillStyle = "#ffffff";
+      context.font = `700 27px ${FONT}`;
+      context.textAlign = "left";
+      context.fillText(label, PAGE_WIDTH - MARGIN - 430, y);
+      context.textAlign = "right";
+      context.fillText(value, PAGE_WIDTH - MARGIN - 30, y);
+      context.textAlign = "left";
+      y += 60;
+      return;
+    }
+    context.fillStyle = "#555555";
+    context.font = `21px ${FONT}`;
     context.textAlign = "left";
     context.fillText(label, PAGE_WIDTH - MARGIN - 440, y);
     context.textAlign = "right";
     context.fillText(value, PAGE_WIDTH - MARGIN, y);
     context.textAlign = "left";
-    y += bold ? 48 : 38;
+    y += 38;
   };
   drawTotal("Subtotal", formatRupees(order.subtotal));
   if (order.discount > 0) drawTotal(order.couponCode ? `Discount (${order.couponCode})` : "Discount", `-${formatRupees(order.discount)}`);
+  drawTotal("Platform fee", formatRupees(0));
   drawTotal("TOTAL", formatRupees(order.total), true);
 
   for (let index = 0; index < pages.length; index++) {
     context = pages[index]!.getContext("2d")!;
-    context.fillStyle = "#777777";
-    context.font = "16px Arial, sans-serif";
+    context.strokeStyle = GREEN_LINE;
+    context.beginPath();
+    context.moveTo(MARGIN, PAGE_HEIGHT - 112);
+    context.lineTo(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 112);
+    context.stroke();
     context.textAlign = "center";
-    context.fillText(`HUNGRY Z - Order ${order.orderNumber} - Page ${index + 1} of ${pages.length}`, PAGE_WIDTH / 2, PAGE_HEIGHT - 44);
+    context.fillStyle = GREEN_DARK;
+    context.font = `600 18px ${FONT}`;
+    context.fillText("Thank you for ordering with HUNGRY Z  ·  hungryz.in", PAGE_WIDTH / 2, PAGE_HEIGHT - 72);
+    context.fillStyle = "#8a8a8a";
+    context.font = `15px ${FONT}`;
+    context.fillText(`Order ${order.orderNumber} - Page ${index + 1} of ${pages.length}`, PAGE_WIDTH / 2, PAGE_HEIGHT - 42);
     context.textAlign = "left";
   }
   return pages;

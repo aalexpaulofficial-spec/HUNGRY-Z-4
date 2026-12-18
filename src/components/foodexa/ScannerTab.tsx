@@ -178,7 +178,6 @@ export function ScannerTab({ userId }: { userId?: string }) {
       </div>}
     </section>}
 
-    <section className="flex flex-col gap-3"><h3 className="text-sm font-semibold tracking-[0.04em] text-[var(--hz-rd-green-text)]">COMING SOON</h3>{STUDENT_SCANNER_PLANS.filter((plan) => plan.status === "coming_soon").map((plan) => <article key={plan.version} className="scanner-card p-5 opacity-90"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">{plan.brand}</p><p className="mt-1 text-xs text-muted-foreground">Version {plan.version}</p></div><span className="scanner-pill"><Lock className="mr-1 inline h-3 w-3" />COMING SOON</span></div><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{plan.description}</p><ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">{plan.features.map((feature) => <li key={feature} className="before:mr-1 before:text-primary before:content-['·']">{feature}</li>)}</ul></article>)}</section>
 
   </div>;
 }

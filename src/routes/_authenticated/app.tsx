@@ -17,7 +17,6 @@ import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { ScannerTab } from "@/components/foodexa/ScannerTab";
 import { canUseHungryAi } from "@/lib/scanner";
 import { SocialThankYouDialog } from "@/components/foodexa/SocialThankYouDialog";
-import { OrderStatusBadge, orderStatusBorderClass } from "@/components/foodexa/OrderStatusBadge";
 import { VerifiedCanteenLabel } from "@/components/foodexa/VerifiedCanteenLabel";
 import {
   cancelPendingOrder,
@@ -626,7 +625,7 @@ function OrderingApp() {
           {tab === "events" && (profile.role === "faculty"
             ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
-          {tab === "orders" && <OrdersTab orders={orders} onOpen={(o) => setOpenOrderId(o.id)} />}
+          {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} />}
           {tab === "scan" && canUseHungryAi(profile.role) && <ScannerTab userId={profile.id} />}
           {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => setTab("orders")} />}
         </main>
@@ -1283,29 +1282,36 @@ function displayedCustomerOrderStatus(order: Order) {
   return order.status;
 }
 
-function OrdersTab({ orders, onOpen }: { orders: Order[]; onOpen: (o: Order) => void }) {
+function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]; onOpen: (o: Order) => void }) {
   const heading = <div className="mb-4"><h1 className="rd-page-title">Orders</h1><p className="rd-page-sub">Your orders, tracking and pickup QR codes will show up here.</p></div>;
   if (!orders.length) return <div>{heading}<Empty title="No orders yet" text="Your orders, tracking and pickup QR codes will show up here." /></div>;
   return (
     <div className="min-w-0">
       {heading}
       <div className="grid gap-3 lg:grid-cols-2">
-        {orders.map((o) => (
-          <button key={o.id} type="button" onClick={() => onOpen(o)} className={cn("rd-card w-full min-w-0 border-l-4 p-4 text-left transition hover:shadow-md sm:p-5", orderStatusBorderClass(displayedCustomerOrderStatus(o)))}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 truncate font-mono text-sm font-semibold">{o.order_number}</span>
-              <OrderTimePill order={o} />
-            </div>
-            <div className="mt-2 flex min-w-0 justify-start">
-              <OrderStatusBadge status={displayedCustomerOrderStatus(o)} />
-            </div>
-            <p data-no-translate className="mt-2 break-words text-sm leading-relaxed text-muted-foreground">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</p>
-            <p className="mt-3 flex min-w-0 flex-col items-start gap-1 border-t border-border pt-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-              <span className="rd-price text-base">₹{o.total}</span>
-              <span className="min-w-0 break-words text-xs leading-relaxed text-muted-foreground sm:text-right">{ORDER_TYPE_LABELS[o.order_type as OrderType] ?? "Dine In"} · {orderPaymentMethodLabel(o.payment_method)} · {orderPaymentStatusLabel(o.payment_status)}</span>
-            </p>
-          </button>
-        ))}
+        {orders.map((o) => {
+          const status = displayedCustomerOrderStatus(o);
+          const first = o.lines[0];
+          const photo = first ? menuItemForLine(menu, first.name) : null;
+          const itemCount = o.lines.reduce((sum, l) => sum + l.qty, 0);
+          return (
+            <button key={o.id} type="button" onClick={() => onOpen(o)} className="rd-card rd-order-card w-full min-w-0 text-left">
+              <span className="rd-order-thumb">{photo ? <FoodPhoto item={photo} className="h-full w-full object-cover" /> : <UtensilsCrossed className="h-6 w-6" aria-hidden="true" />}</span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-start justify-between gap-2">
+                  <span data-no-translate className="line-clamp-2 text-sm font-semibold leading-snug">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</span>
+                  <span className="rd-price shrink-0 text-base">₹{o.total}</span>
+                </span>
+                <span className="mt-1 block text-xs text-muted-foreground"><span data-no-translate>{o.order_number}</span> · {itemCount} {itemCount === 1 ? "item" : "items"} · {orderPaymentStatusLabel(o.payment_status)}</span>
+                <span className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <span className="rd-status" data-status={status}>{ORDER_LABELS[status] ?? status}</span>
+                  {status !== "collected" && status !== "cancelled" && <OrderTimePill order={o} />}
+                  <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -2000,13 +2006,16 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
         <button type="button" onClick={onSignOut} className="rd-btn-outline w-full"><LogOut className="h-4 w-4" /> Log out</button>
         {deleteStep === "idle" && <button type="button" onClick={() => { setMessage(""); setDeleteStep("confirm"); }} className="w-full py-2 text-center text-sm font-medium text-[#e5372b]"><Trash2 className="mr-1.5 inline h-4 w-4 align-[-3px]" aria-hidden="true" />Delete Account</button>}
         {(deleteStep === "confirm" || deleteStep === "sending") && (
-          <div className="rd-warn space-y-3" role="alertdialog" aria-labelledby="delete-account-title">
-            <p id="delete-account-title" className="text-sm font-semibold">Delete your HUNGRY Z account?</p>
-            <p className="text-xs">This sends a deletion request to HUNGRY Z Support. We’ll verify it and email you at {profile.email}. Records needed for payments, refunds or disputes may be kept as described in the Privacy Policy.</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={deleteStep === "sending"} onClick={() => void requestDeletion()} className="min-h-10 rounded-full bg-[#e5372b] px-5 text-xs font-semibold text-white disabled:opacity-60">{deleteStep === "sending" ? "Sending…" : "Send deletion request"}</button>
-              <button type="button" disabled={deleteStep === "sending"} onClick={() => setDeleteStep("idle")} className="rd-btn-outline min-h-10 px-5 text-xs">Cancel</button>
-            </div>
+          <div className="hz-rd-portal fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget && deleteStep !== "sending") setDeleteStep("idle"); }}>
+            <section role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" aria-describedby="delete-account-text" className="rd-dialog rd-delete-dialog relative my-auto w-full max-w-sm p-6 text-center">
+              <span className="rd-delete-icon" aria-hidden="true"><Trash2 className="h-7 w-7" /></span>
+              <h2 id="delete-account-title" className="mt-4 text-lg font-semibold">Delete your HUNGRY Z account?</h2>
+              <p id="delete-account-text" className="mt-2 text-sm leading-relaxed text-muted-foreground">This sends a deletion request to HUNGRY Z Support. We’ll verify it and email you at <span data-no-translate className="font-medium text-foreground">{profile.email}</span>. Records needed for payments, refunds or disputes may be kept as described in the Privacy Policy.</p>
+              <div className="mt-5 grid gap-2">
+                <button type="button" disabled={deleteStep === "sending"} onClick={() => void requestDeletion()} className="rd-btn-danger">{deleteStep === "sending" ? "Sending…" : "Send deletion request"}</button>
+                <button type="button" disabled={deleteStep === "sending"} onClick={() => setDeleteStep("idle")} className="rd-btn-outline w-full">Cancel</button>
+              </div>
+            </section>
           </div>
         )}
         {deleteStep === "sent" && <p className="rd-notice" role="status">Your account deletion request was sent to HUNGRY Z Support. We’ll email you once it is processed.</p>}
