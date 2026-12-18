@@ -22,13 +22,17 @@ function createSubmissionUuid() {
 type FeedbackDialogProps = {
   mode: "rate" | "student-report" | "canteen-report";
   onClose: () => void;
+  /** Optional: pre-fill the Order ID field (e.g. "Something wrong?" from an order). */
+  initialOrderId?: string;
+  /** Optional: pre-select the report category for student reports. */
+  initialCategory?: ReportCategory;
 };
 
-export function FeedbackDialog({ mode, onClose }: FeedbackDialogProps) {
+export function FeedbackDialog({ mode, onClose, initialOrderId = "", initialCategory }: FeedbackDialogProps) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
-  const [orderId, setOrderId] = useState("");
-  const [category, setCategory] = useState<ReportCategory>(mode === "canteen-report" ? "Order issue" : "Feedback");
+  const [orderId, setOrderId] = useState(initialOrderId);
+  const [category, setCategory] = useState<ReportCategory>(initialCategory ?? (mode === "canteen-report" ? "Order issue" : "Feedback"));
   const [error, setError] = useState("");
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);

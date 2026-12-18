@@ -133,11 +133,11 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
   }
 
   return <section className={`hz-published-events w-full min-w-0${audience === "faculty" ? " is-faculty" : ""}`} aria-label="Published faculty events">
-    <div className="hz-customer-section-heading"><p className="hz-customer-eyebrow">PARTICIPATE</p><h2 className="display">{audience === "faculty" ? "Published events" : "Faculty events"}</h2><p>{audience === "faculty" ? "Choose an event, verify its 7-digit access code, then create your participation token." : "Choose a published event and enter its access code to view details and generate a participation token."}</p></div>
+    <div className="hz-customer-section-heading"><p className="hz-customer-eyebrow">PARTICIPATE</p><h2 className="display rd-page-title">{audience === "faculty" ? "Published events" : "Faculty events"}</h2><p>{audience === "faculty" ? "Choose an event, verify its 7-digit access code, then create your participation token." : "Choose a published event and enter its access code to view details and generate a participation token."}</p></div>
     {loading && <p role="status" className="text-sm text-muted-foreground">Loading events…</p>}
     {loadingError && <p role="alert" className="rounded-2xl border border-primary/30 bg-primary/10 p-3 text-sm text-primary-bright">{loadingError}</p>}
     {!loading && !loadingError && events.length === 0 && <div className="hz-events-empty"><span><Ticket aria-hidden="true" /></span><div><h3>No published events yet</h3><p>{audience === "faculty" ? "When the canteen publishes an event, it will appear here. To organize one, use the Plan an event section below." : "New events from this canteen will appear here when they are published."}</p></div></div>}
-    {events.length > 0 && <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">{events.map((event) => <article key={event.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-5">
+    {events.length > 0 && <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">{events.map((event) => <article key={event.id} className="rd-event-card min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-5">
       {event.event_logo_url
         ? <EventLogoImage src={event.event_logo_url} alt={`${event.name} event image`} />
         : <div aria-hidden="true" className="grid aspect-[16/10] w-full place-items-center rounded-2xl border border-border bg-ink-soft text-primary"><Ticket className="h-8 w-8" /></div>}
@@ -154,8 +154,8 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
       <button type="button" onClick={() => { setSelected(event); setAccessCode(""); setError(""); }} aria-label={`View event ${formatFacultyEventSerial(event.serial_number)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">View Event</button>
     </article>)}</div>}
 
-    {selected && !opened && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/65 p-3 sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialogs(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="event-code-dialog-title" className="relative my-auto w-full max-w-md rounded-3xl border border-primary/30 bg-card p-5 sm:p-6">
+    {selected && !opened && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/45 p-3 backdrop-blur-[2px] sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialogs(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="event-code-dialog-title" className="rd-dialog relative my-auto w-full max-w-md p-5 sm:p-6">
         <button type="button" aria-label="Close event" onClick={closeDialogs} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border border-border text-muted-foreground"><X className="h-4 w-4" /></button>
         <div className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><Ticket className="h-6 w-6" /></div>
         <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-primary">{formatFacultyEventSerial(selected.serial_number)}</p>
@@ -170,8 +170,8 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
       </section>
     </div>}
 
-    {opened && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/65 p-3 sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialogs(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="event-dialog-title" className="relative my-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl border border-primary/30 bg-card p-5 sm:p-6">
+    {opened && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/45 p-3 backdrop-blur-[2px] sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialogs(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="event-dialog-title" className="rd-dialog relative my-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto p-5 sm:p-6">
         <button type="button" aria-label="Close event" onClick={closeDialogs} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border border-border text-muted-foreground"><X className="h-4 w-4" /></button>
         <div className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><Ticket className="h-6 w-6" /></div>
         {opened.event_logo_url && <EventLogoImage src={opened.event_logo_url} alt={`${opened.name} event logo`} className="mt-4" />}

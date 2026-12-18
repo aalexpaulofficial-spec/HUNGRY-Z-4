@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { QRCodeCanvas } from "qrcode.react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning } from "lucide-react";
+import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2 } from "lucide-react";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -35,6 +35,7 @@ import {
   reportPaymentFailure,
   requestRefund,
   resumePayment,
+  submitSupportRequest,
   verifyRazorpayPayment,
 } from "@/lib/hungry.functions";
 import {
@@ -82,7 +83,7 @@ export const Route = createFileRoute("/_authenticated/app")({
   component: OrderingApp,
 });
 
-type Profile = { id: string; full_name: string; role: string; registration_number: string | null; email: string; current_canteen_id: string | null; welcome_email_sent_at: string | null };
+type Profile = { id: string; full_name: string; role: string; registration_number: string | null; email: string; current_canteen_id: string | null; welcome_email_sent_at: string | null; created_at?: string | null };
 type Canteen = { id: string; name: string; university_name: string; campus_location: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: WeeklyHours; timezone: string };
 type CanteenTemplate = { canteen_id: string; banner_image_url: string | null; heading: string; description: string; banner_crop_x: number; banner_crop_y: number; banner_crop_zoom: number; updated_at?: string };
 type CartLine = { item: MenuItem; qty: number };
@@ -107,6 +108,7 @@ type Order = {
   order_type: string; created_at: string; prep_minutes: number; counter: string; status: string; canteen_id: string;
   bill_print_confirmed_at: string | null; bill_print_thank_you_seen_at: string | null; completion_workflow: string | null;
   food_received_confirmed_at: string | null; collection_thank_you_seen_at: string | null;
+  paid_at?: string | null;
 };
 type Refund = { id: string; order_id: string; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; admin_note: string | null; refund_reference: string | null; created_at: string };
 type Tab = "home" | "menu" | "events" | "orders" | "you" | "scan";
@@ -311,6 +313,8 @@ function OrderingApp() {
   }, [canteenId, getPublishedEventCount]);
 
   const userId = profile?.id;
+  useRedesignBodyScope();
+  const { favourites, toggleFavourite } = useFavourites(userId);
   const refreshOwnOrder = useCallback(async (orderId: string) => {
     if (!userId) throw new Error("Please sign in again to view this order.");
     const { order } = await getOwnOrder({ data: { orderId } });
@@ -587,7 +591,7 @@ function OrderingApp() {
           </div>
           <div className="rd-header-actions">
             <ThemeToggle />
-            <NotificationBell userId={profile.id} />
+            <span data-hz-notification-bell className="contents"><NotificationBell userId={profile.id} /></span>
           </div>
         </header>
 
@@ -608,13 +612,13 @@ function OrderingApp() {
               {!ordering && <p role="status" className="rd-closed-note">{closedNote}</p>}
             </div>
           )}
-          {browsing && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); }} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} />}
+          {browsing && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); }} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} />}
           {tab === "events" && (profile.role === "faculty"
             ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
           {tab === "orders" && <OrdersTab orders={orders} onOpen={(o) => setOpenOrderId(o.id)} />}
           {tab === "scan" && canUseHungryAi(profile.role) && <ScannerTab userId={profile.id} />}
-          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} />}
+          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => setTab("orders")} />}
         </main>
 
         {count > 0 && !checkout && (
@@ -638,7 +642,7 @@ function OrderingApp() {
       </div>
 
       <Sheet open={!!detail} onClose={() => setDetail(null)}>
-        {detail && <ItemDetail item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onAdd={(d) => add(detail, d)} />}
+        {detail && <ItemDetail item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onAdd={(d) => add(detail, d)} favourite={favourites.includes(detail.id)} onToggleFavourite={toggleFavourite} />}
       </Sheet>
       <Sheet open={checkout} onClose={() => setCheckout(false)}>
         <Checkout
@@ -661,7 +665,7 @@ function OrderingApp() {
         />
       </Sheet>
       <Sheet open={!!openOrderId} onClose={closeOrderDetails}>
-        {openOrder ? <OrderDetail order={openOrder} canteenName={openOrder.canteen_name ?? (openOrder.canteen_id === canteen.id ? canteen.name : "Canteen")} refund={refunds.find((r) => r.order_id === openOrder.id) ?? null} refundStatusReady={refundsLoadedFor === userId} notice={notice} onNotice={setNotice} onOrderUpdated={(updated) => {
+        {openOrder ? <OrderDetail order={openOrder} canteenName={openOrder.canteen_name ?? (openOrder.canteen_id === canteen.id ? canteen.name : "Canteen")} refund={refunds.find((r) => r.order_id === openOrder.id) ?? null} menu={menu} refundStatusReady={refundsLoadedFor === userId} notice={notice} onNotice={setNotice} onHome={() => { closeOrderDetails(); setTab("home"); }} onOrderUpdated={(updated) => {
           setOrders((current) => [updated, ...current.filter((existing) => existing.id !== updated.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50));
           setQrOrder(updated);
           if (userId && updated.status !== "pending_payment") clearPendingPaymentOrder(userId);
@@ -684,6 +688,44 @@ function OrderingApp() {
       <FoodReceivedConfirmationDialog order={foodReceiptQueue[0] ?? null} busy={foodReceiptBusy} error={foodReceiptError} onConfirm={() => void confirmCurrentPrintedOrderReceived()} />
       <SocialThankYouDialog open={foodReceiptQueue.length === 0 && thankYouQueue.length > 0} onClose={() => void acknowledgeCurrentThankYou()} />
     </div>
+  );
+}
+
+/** While the redesigned dashboard is open, give popups rendered into <body> (legal pages,
+ * notifications) the same design tokens. Removed again when the dashboard unmounts. */
+function useRedesignBodyScope() {
+  useEffect(() => {
+    document.body.classList.add("hz-rd", "hz-rd-body");
+    return () => document.body.classList.remove("hz-rd", "hz-rd-body");
+  }, []);
+}
+
+const favouritesKey = (userId: string) => `hungry:favourites:${userId}`;
+/** Favourite dishes, saved on this device only. */
+function useFavourites(userId: string | undefined) {
+  const [ids, setIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!userId) return setIds([]);
+    try {
+      const saved = JSON.parse(localStorage.getItem(favouritesKey(userId)) ?? "[]") as unknown;
+      setIds(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string").slice(0, 200) : []);
+    } catch { setIds([]); }
+  }, [userId]);
+  const toggle = useCallback((item: MenuItem) => {
+    setIds((current) => {
+      const next = current.includes(item.id) ? current.filter((id) => id !== item.id) : [item.id, ...current].slice(0, 200);
+      if (userId) { try { localStorage.setItem(favouritesKey(userId), JSON.stringify(next)); } catch { /* Optional. */ } }
+      return next;
+    });
+  }, [userId]);
+  return { favourites: ids, toggleFavourite: toggle };
+}
+
+function FavouriteButton({ item, active, onToggle, className }: { item: MenuItem; active: boolean; onToggle: (item: MenuItem) => void; className?: string }) {
+  return (
+    <button type="button" aria-pressed={active} aria-label={active ? `Remove ${item.name} from favourites` : `Add ${item.name} to favourites`} title={active ? "Remove from favourites" : "Add to favourites"} onClick={(event) => { event.stopPropagation(); onToggle(item); }} className={cn("rd-heart", className)}>
+      <Heart aria-hidden="true" className={cn("h-4 w-4", active && "fill-current")} />
+    </button>
   );
 }
 
@@ -837,13 +879,15 @@ function VegMark({ veg }: { veg: boolean }) {
   return <span role="img" aria-label={veg ? "Veg" : "Non-veg"} title={veg ? "Veg" : "Non-veg"} className={cn("rd-veg", !veg && "is-nonveg")} />;
 }
 
-export function FoodCard({ item, onOpen, onAdd }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void }) {
+export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
   return (
     <motion.div whileTap={{ scale: 0.985 }} className="rd-food group min-w-0 overflow-hidden">
-      <button type="button" onClick={() => onOpen(item)} className="rd-food-top">
-        <p data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</p>
-        <VegMark veg={item.veg} />
-      </button>
+      <div className="rd-food-top">
+        <button type="button" onClick={() => onOpen(item)} className="min-w-0 flex-1 text-left">
+          <p data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</p>
+        </button>
+        {onToggleFavourite ? <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} /> : <VegMark veg={item.veg} />}
+      </div>
       <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)} className="rd-food-img">
         <FoodPhoto item={item} />
         {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
@@ -851,7 +895,7 @@ export function FoodCard({ item, onOpen, onAdd }: { item: MenuItem; onOpen: (i: 
       {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mb-1 max-w-full break-words">{`Only ${item.stock} left`}</p>}
       <div className="rd-food-bottom min-w-0">
         <button type="button" onClick={() => onOpen(item)} className="min-w-0 text-left">
-          <span className="rd-meta"><Flame aria-hidden="true" />{item.prep_minutes} min</span>
+          <span className="rd-meta">{onToggleFavourite && <VegMark veg={item.veg} />}<Flame aria-hidden="true" />{item.prep_minutes} min</span>
           <span className="rd-price block">₹{item.price}</span>
         </button>
         {item.stock === 0 ? (
@@ -864,20 +908,23 @@ export function FoodCard({ item, onOpen, onAdd }: { item: MenuItem; onOpen: (i: 
   );
 }
 
+const FAVOURITES = "Favourites";
+
 function categoryThumb(menu: MenuItem[], category: string) {
   return menu.find((m) => m.category === category && foodImage(m.image));
 }
 
-export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCategory, onCategoryChange }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void; selectedCategory?: string; onCategoryChange?: (category: string) => void }) {
+export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void }) {
   const [q, setQ] = useState("");
   const [vegOnly, setVegOnly] = useState(false);
   const [localCategory, setLocalCategory] = useState("All");
-  const cats = useMemo(() => ["All", ...Array.from(new Set(menu.map((m) => m.category)))], [menu]);
+  const hasFavourites = menu.some((m) => favourites.includes(m.id));
+  const cats = useMemo(() => ["All", ...(hasFavourites ? [FAVOURITES] : []), ...Array.from(new Set(menu.map((m) => m.category)))], [menu, hasFavourites]);
   const requested = selectedCategory ?? localCategory;
   const cat = cats.includes(requested) ? requested : "All";
   const setCat = (c: string) => { setLocalCategory(c); onCategoryChange?.(c); };
   const query = q.trim().toLowerCase();
-  const list = useMemo(() => menu.filter((m) => (cat === "All" || m.category === cat) && (!vegOnly || m.veg) && (!query || m.name.toLowerCase().includes(query) || m.category.toLowerCase().includes(query))), [menu, cat, vegOnly, query]);
+  const list = useMemo(() => menu.filter((m) => (cat === "All" || (cat === FAVOURITES ? favourites.includes(m.id) : m.category === cat)) && (!vegOnly || m.veg) && (!query || m.name.toLowerCase().includes(query) || m.category.toLowerCase().includes(query))), [menu, cat, vegOnly, query, favourites]);
   const featured = menu.find((m) => m.tag && m.stock !== 0) ?? menu.find((m) => m.stock !== 0 && foodImage(m.image)) ?? null;
   const templateBanner = template ? <section aria-label={canteen.name}><div className="rd-section-head"><h2 data-no-translate>{canteen.name}</h2></div><div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={() => setCat("All")} /></div></section> : null;
 
@@ -911,9 +958,11 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
         <div className="rd-section-head"><h2>Categories</h2>{cat !== "All" && <button type="button" onClick={() => setCat("All")}>See all</button>}</div>
         <div className="rd-chips">
           {cats.map((c) => {
-            const thumb = c === "All" ? undefined : categoryThumb(menu, c);
+            const special = c === "All" || c === FAVOURITES;
+            const thumb = special ? undefined : categoryThumb(menu, c);
             return (
-              <button key={c} type="button" data-no-translate={c === "All" ? undefined : true} aria-pressed={cat === c} onClick={() => setCat(c)} className={cn("rd-chip", (c === "All" || !thumb) && "is-plain")}>
+              <button key={c} type="button" data-no-translate={special ? undefined : true} aria-pressed={cat === c} onClick={() => setCat(c)} className={cn("rd-chip", (special || !thumb) && "is-plain")}>
+                {c === FAVOURITES && <Heart aria-hidden="true" className="h-3.5 w-3.5 fill-current text-[var(--hz-rd-heart)]" />}
                 {thumb && <img src={foodImage(thumb.image)} alt="" loading="lazy" />}
                 {c}
               </button>
@@ -924,10 +973,10 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
 
       <section aria-label="Dishes">
         <div className="rd-section-head">
-          <h2 data-no-translate={cat === "All" ? undefined : true}>{cat === "All" ? "On the menu" : cat}</h2>
+          <h2 data-no-translate={cat === "All" || cat === FAVOURITES ? undefined : true}>{cat === "All" ? "On the menu" : cat}</h2>
           <span>{list.length} {list.length === 1 ? "dish" : "dishes"}</span>
         </div>
-        {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+        {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
       </section>
 
       {templateBanner}
@@ -935,10 +984,11 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
   );
 }
 
-function ItemDetail({ item, qty, onAdd }: { item: MenuItem; qty: number; onAdd: (d: number) => void }) {
+function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; qty: number; onAdd: (d: number) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
   return (
     <div className="px-5 pb-2">
       <p className="rd-sheet-title">Details</p>
+      {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} className="rd-heart-detail" />}
       <div className="rd-detail-img mt-4"><FoodPhoto item={item} /></div>
       <div className="mt-5 flex items-start justify-between gap-4">
         <h3 data-no-translate className="rd-detail-title min-w-0 break-words">{item.name}</h3>
@@ -1231,7 +1281,7 @@ function OrdersTab({ orders, onOpen }: { orders: Order[]; onOpen: (o: Order) => 
           <button key={o.id} type="button" onClick={() => onOpen(o)} className={cn("rd-card w-full min-w-0 border-l-4 p-4 text-left transition hover:shadow-md sm:p-5", orderStatusBorderClass(displayedCustomerOrderStatus(o)))}>
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0 truncate font-mono text-sm font-semibold">{o.order_number}</span>
-              <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{o.prep_minutes} min</span>
+              <OrderTimePill order={o} />
             </div>
             <div className="mt-2 flex min-w-0 justify-start">
               <OrderStatusBadge status={displayedCustomerOrderStatus(o)} />
@@ -1248,21 +1298,30 @@ function OrdersTab({ orders, onOpen }: { orders: Order[]; onOpen: (o: Order) => 
   );
 }
 
+function OrderTimePill({ order }: { order: Order }) {
+  const counting = ["placed", "preparing"].includes(order.status) && displayedCustomerOrderStatus(order) !== "collected";
+  const now = useNowTicker(counting);
+  if (!counting) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{order.prep_minutes} min</span>;
+  const remaining = orderReadyAt(order) - now;
+  return <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" />{remaining > 0 ? formatCountdown(remaining) : "Almost ready"}</span>;
+}
+
 function FoodReceivedConfirmationDialog({ order, busy, error, onConfirm }: { order: Order | null; busy: boolean; error: string; onConfirm: () => void }) {
   const [notReceived, setNotReceived] = useState(false);
   useEffect(() => setNotReceived(false), [order?.id]);
   if (!order) return null;
 
   return (
-    <div className="fixed inset-0 z-[105] grid place-items-center overflow-y-auto bg-black/75 p-4 backdrop-blur-sm">
-      <section role="dialog" aria-modal="true" aria-labelledby="food-received-title" className="glass-red relative my-auto w-full max-w-md rounded-[2rem] p-6 text-center shadow-[var(--shadow-cinema)] sm:p-9">
-        <h2 id="food-received-title" className="display mt-3 text-2xl leading-tight">DID YOU RECEIVE YOUR FOOD?</h2>
+    <div className="fixed inset-0 z-[105] grid place-items-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px]">
+      <section role="dialog" aria-modal="true" aria-labelledby="food-received-title" className="rd-dialog relative my-auto w-full max-w-md p-6 text-center sm:p-8">
+        <span className="rd-success-badge" aria-hidden="true"><PackageCheck className="h-9 w-9" /></span>
+        <h2 id="food-received-title" className="mt-5 text-xl font-semibold leading-tight">Did you receive your food?</h2>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">Please confirm whether you have collected your food. If you haven't received it, please visit the canteen counter and share your order ID and pickup code with the canteen staff.</p>
-        {notReceived && <p role="status" className="mt-4 rounded-2xl border border-primary/30 bg-primary/10 p-3 text-left text-sm text-foreground">Please visit {order.counter || "the canteen counter"} and share Order ID <strong className="font-mono">{order.order_number}</strong> and pickup code <strong className="font-mono">{order.pickup_code}</strong> with the staff. You can confirm receipt here later.</p>}
+        {notReceived && <p role="status" className="rd-notice mt-4 text-left">Please visit {order.counter || "the canteen counter"} and share Order ID <strong className="font-mono">{order.order_number}</strong> and pickup code <strong className="font-mono">{order.pickup_code}</strong> with the staff. You can confirm receipt here later.</p>}
         {error && <p role="alert" className="mt-4 rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-300">{error}</p>}
         <div className="mt-6 grid gap-3">
-          <button type="button" disabled={busy} onClick={onConfirm} className="min-h-12 rounded-full bg-primary px-5 py-3 text-sm font-bold text-primary-foreground disabled:opacity-60">{busy ? "SAVING…" : "YES, RECEIVED"}</button>
-          <button type="button" onClick={() => setNotReceived(true)} className="min-h-12 rounded-full border border-border px-5 py-3 text-sm font-bold text-foreground transition hover:border-primary/50">NOT RECEIVED</button>
+          <button type="button" disabled={busy} onClick={onConfirm} className="rd-btn w-full disabled:opacity-60">{busy ? "Saving…" : "Yes, received"}</button>
+          <button type="button" onClick={() => setNotReceived(true)} className="rd-btn-outline w-full">Not received</button>
         </div>
       </section>
     </div>
@@ -1271,6 +1330,7 @@ function FoodReceivedConfirmationDialog({ order, busy, error, onConfirm }: { ord
 
 function QrOrderPage({ orderId, order, message }: { orderId: string; order: Order | null; message: string }) {
   const navigate = useNavigate();
+  useRedesignBodyScope();
   const [currentOrder, setCurrentOrder] = useState(order);
   const [refund, setRefund] = useState<Refund | null>(null);
   const [refundStatusReady, setRefundStatusReady] = useState(false);
@@ -1323,7 +1383,7 @@ function QrOrderPage({ orderId, order, message }: { orderId: string; order: Orde
         </header>
         <div className="rd-card overflow-hidden">
           {currentOrder ? (
-            <OrderDetail order={currentOrder} canteenName={currentOrder.canteen_name ?? "Canteen"} refund={refund} refundStatusReady={refundStatusReady} notice={notice} onNotice={setNotice} onOrderUpdated={setCurrentOrder} />
+            <OrderDetail order={currentOrder} canteenName={currentOrder.canteen_name ?? "Canteen"} refund={refund} refundStatusReady={refundStatusReady} notice={notice} onNotice={setNotice} onOrderUpdated={setCurrentOrder} onHome={() => navigate({ to: "/app", replace: true })} />
           ) : (
             <p className="p-8 text-center text-sm text-muted-foreground" role="status">{message || "Loading secure order details…"}</p>
           )}
@@ -1333,7 +1393,168 @@ function QrOrderPage({ orderId, order, message }: { orderId: string; order: Orde
   );
 }
 
-function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, onNotice, onOrderUpdated }: { order: Order; canteenName: string; refund: Refund | null; refundStatusReady: boolean; notice: string; onNotice: (m: string) => void; onOrderUpdated?: (order: Order) => void }) {
+/** Preparation deadline from the existing timing data: the kitchen estimate (prep_minutes)
+ * counted from verified payment (paid_at) or, for pay-at-counter orders, from placement.
+ * Derived from server timestamps, so the countdown survives closing or refreshing the app. */
+function orderReadyAt(order: Order) {
+  const start = Date.parse(order.paid_at ?? order.created_at);
+  return (Number.isFinite(start) ? start : Date.now()) + Math.max(1, Number(order.prep_minutes) || 0) * 60_000;
+}
+
+function useNowTicker(active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+function formatCountdown(ms: number) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  return `${String(minutes).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function menuItemForLine(menu: MenuItem[], name: string) {
+  const key = name.trim().toLowerCase();
+  return menu.find((item) => item.name.trim().toLowerCase() === key) ?? null;
+}
+
+function OrderCountdown({ order }: { order: Order }) {
+  const ready = order.status === "ready";
+  const readyAt = orderReadyAt(order);
+  const now = useNowTicker(!ready);
+  const totalMs = Math.max(1, Number(order.prep_minutes) || 1) * 60_000;
+  const remaining = readyAt - now;
+  const overdue = !ready && remaining <= 0;
+  const progress = ready || overdue ? 1 : Math.min(1, Math.max(0, 1 - remaining / totalMs));
+  const radius = 84;
+  const circumference = 2 * Math.PI * radius;
+  const readyTime = new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(readyAt));
+
+  return (
+    <section className="rd-countdown" aria-label="Preparation countdown">
+      <div className="rd-countdown-ring">
+        <svg viewBox="0 0 200 200" aria-hidden="true">
+          <circle cx="100" cy="100" r={radius} className="rd-countdown-track" />
+          <circle cx="100" cy="100" r={radius} className={cn("rd-countdown-bar", ready && "is-ready", overdue && "is-waiting")} strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} />
+        </svg>
+        <div className="rd-countdown-center" role="timer" aria-live="off">
+          {ready ? (
+            <><Check className="h-9 w-9 text-[var(--hz-rd-green-text)]" aria-hidden="true" /><span className="rd-countdown-label">Ready</span></>
+          ) : (
+            <><span className="rd-countdown-time">{formatCountdown(remaining)}</span><span className="rd-countdown-label">{overdue ? "Almost ready" : "Time left"}</span></>
+          )}
+        </div>
+      </div>
+      <p className="rd-countdown-status">
+        <span className={cn("rd-status", ready ? "is-open" : "is-busy")}>{ready ? "Ready for pickup" : order.status === "preparing" ? "Being prepared" : "Order received"}</span>
+      </p>
+      {ready ? (
+        <p className="rd-countdown-note">Your food is ready. Collect it from <strong data-no-translate>{order.counter || "the canteen counter"}</strong> and show your pickup code.</p>
+      ) : overdue ? (
+        <p className="rd-countdown-note" role="status">The kitchen is finishing your order. Please wait — we’ll notify you as soon as it is marked ready.</p>
+      ) : (
+        <p className="rd-countdown-note">Estimated ready by <strong>{readyTime}</strong> IST. We’ll notify you when the kitchen marks it ready.</p>
+      )}
+    </section>
+  );
+}
+
+function OrderItemsList({ order, menu }: { order: Order; menu: MenuItem[] }) {
+  return (
+    <div className="rd-order-items">
+      {order.lines.map((line, index) => {
+        const item = menuItemForLine(menu, line.name);
+        return (
+          <div key={index} className="rd-order-item">
+            <span className="rd-order-item-img">
+              {item ? <FoodPhoto item={item} className="h-full w-full object-cover" /> : <UtensilsCrossed className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+            </span>
+            <span className="min-w-0 flex-1" data-no-translate>
+              <span className="block break-words text-sm font-medium text-foreground">{line.name}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{line.qty} &times; &#8377;{line.price}</span>
+            </span>
+            <span className="shrink-0 text-sm font-semibold text-foreground">&#8377;{line.qty * line.price}</span>
+          </div>
+        );
+      })}
+      <div className="space-y-1.5 border-t border-border pt-3 text-sm">
+        <div className="flex justify-between gap-3 text-muted-foreground"><span>Subtotal</span><span className="shrink-0">&#8377;{order.subtotal}</span></div>
+        {order.discount > 0 && <div className="flex justify-between gap-3 text-muted-foreground"><span className="min-w-0 break-words">Coupon {order.coupon_code}</span><span className="shrink-0">-&#8377;{order.discount}</span></div>}
+        <div className="flex justify-between gap-3 pt-1 text-base font-semibold text-foreground"><span>Total</span><span className="rd-price shrink-0 text-base">&#8377;{order.total}</span></div>
+      </div>
+    </div>
+  );
+}
+
+function createSupportSubmissionId() {
+  if (typeof window.crypto?.randomUUID === "function") return window.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  window.crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+const ratingStorageKey = (orderId: string) => `hungry:order-rated:${orderId}`;
+
+function OrderExperienceRating({ order, onFeedback }: { order: Order; onFeedback: () => void }) {
+  const send = useServerFn(submitSupportRequest);
+  const submissionId = useRef<string | null>(null);
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState(() => {
+    try { return localStorage.getItem(ratingStorageKey(order.id)) === "1"; } catch { return false; }
+  });
+
+  async function submit() {
+    if (!rating || sending) return;
+    setSending(true);
+    setError("");
+    submissionId.current ??= createSupportSubmissionId();
+    try {
+      await send({ data: { submissionId: submissionId.current, category: "Rate Us", rating, orderId: order.order_number, description: comment.trim().length >= 3 ? comment.trim() : `${rating}-star food experience rating for order ${order.order_number}.` } });
+      setSent(true);
+      try { localStorage.setItem(ratingStorageKey(order.id), "1"); } catch { /* Optional. */ }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send your rating. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  if (sent) return <div className="rd-notice text-center text-sm" role="status"><p className="font-semibold">Thanks for rating your meal!</p><p className="mt-1 text-xs text-muted-foreground">Your feedback helps the canteen serve you better.</p></div>;
+
+  return (
+    <section className="rd-card p-4 text-center sm:p-5" aria-labelledby="food-experience-title">
+      <h3 id="food-experience-title" className="text-base font-semibold">How was your food experience?</h3>
+      <div className="mt-3 flex justify-center gap-1.5" role="radiogroup" aria-label="Rate your food">
+        {[1, 2, 3, 4, 5].map((value) => (
+          <button key={value} type="button" role="radio" aria-checked={rating === value} aria-label={`${value} star${value > 1 ? "s" : ""}`} onClick={() => setRating(value)} className="rd-star-btn">
+            <Star className={cn("h-8 w-8 transition", value <= rating ? "fill-[var(--hz-rd-star)] text-[var(--hz-rd-star)]" : "text-muted-foreground/50")} />
+          </button>
+        ))}
+      </div>
+      {rating > 0 && (
+        <div className="mt-4 space-y-3 text-left">
+          <textarea value={comment} onChange={(e) => setComment(e.target.value.slice(0, 500))} rows={2} placeholder="Tell us more (optional)" aria-label="Rating comment" className="rd-input min-h-[4.5rem] w-full resize-none py-3" />
+          {error && <p role="alert" className="text-xs text-red-600 dark:text-red-300">{error}</p>}
+          <button type="button" disabled={sending} onClick={() => void submit()} className="rd-btn w-full disabled:opacity-60">{sending ? "Sending…" : "Submit rating"}</button>
+        </div>
+      )}
+      <button type="button" onClick={onFeedback} className="mt-3 text-xs font-medium text-primary-bright underline">Share detailed feedback</button>
+    </section>
+  );
+}
+
+function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady, notice, onNotice, onOrderUpdated, onHome }: { order: Order; canteenName: string; menu?: MenuItem[]; refund: Refund | null; refundStatusReady: boolean; notice: string; onNotice: (m: string) => void; onOrderUpdated?: (order: Order) => void; onHome?: () => void }) {
   const resume = useServerFn(resumePayment);
   const reloadOrder = useServerFn(getOwnOrderDetails);
   const cancel = useServerFn(cancelPendingOrder);
@@ -1342,9 +1563,13 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
   const [busy, setBusy] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [support, setSupport] = useState<null | { mode: "student-report"; category: "Order issue" | "Feedback" }>(null);
   const trackingStatus = displayedCustomerOrderStatus(order);
-  const step = ORDER_STATUSES.indexOf(trackingStatus as (typeof ORDER_STATUSES)[number]);
   const awaiting = order.status === "pending_payment";
+  const cancelled = order.status === "cancelled";
+  const collected = trackingStatus === "collected";
+  const paidOnline = order.payment_method === "razorpay" && order.payment_status === "paid";
+  const itemCount = order.lines.reduce((sum, line) => sum + line.qty, 0);
   const placedAt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(order.created_at));
 
   async function downloadBill() {
@@ -1389,30 +1614,117 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
     return result.message;
   }
 
-  return (
-    <div className="px-5 pb-2 pt-1">
-      <p className="rd-sheet-title">Order Details</p>
-      <div className="mt-4 flex items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">Order ID</p>
-          <p className="mt-1 truncate font-mono text-2xl font-semibold sm:text-3xl">{order.order_number}</p>
-        </div>
-        <span className="rd-pill mb-1 shrink-0 px-3 py-1.5 text-xs">
-          <Clock className="h-3.5 w-3.5" />
-          {order.prep_minutes} min
-        </span>
-      </div>
-      <p className="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground"><span>{ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In"}</span><span aria-hidden="true">·</span><span>{orderPaymentMethodLabel(order.payment_method)}</span><span aria-hidden="true">·</span><span>{orderPaymentStatusLabel(order.payment_status)}</span></p>
-      <dl className="rd-soft mt-4 grid grid-cols-1 gap-x-4 gap-y-3 p-4 text-xs sm:grid-cols-2">
-        <div className="min-w-0"><dt className="text-muted-foreground">Customer</dt><dd className="mt-1 break-words font-semibold text-foreground">{order.customer_name}</dd></div>
-        <div className="min-w-0"><dt className="text-muted-foreground">Canteen</dt><dd className="mt-1 break-words font-semibold text-foreground">{canteenName}</dd></div>
-        <div className="min-w-0"><dt className="text-muted-foreground">Order status</dt><dd className="mt-1 break-words font-semibold capitalize text-foreground"><OrderStatusBadge status={trackingStatus} className="max-w-full text-left normal-case tracking-normal" /></dd></div>
-        <div className="min-w-0"><dt className="text-muted-foreground">Date and time</dt><dd className="mt-1 break-words font-semibold text-foreground">{placedAt} IST</dd></div>
-      </dl>
-      {notice && order.status !== "cancelled" && <p className="rd-notice mt-4" role="status">{notice}</p>}
+  const summary = (
+    <dl className="rd-order-summary">
+      <div><dt>{paidOnline ? "Amount paid" : "Amount"}</dt><dd className="rd-price">&#8377;{order.total}</dd></div>
+      <div><dt>Items</dt><dd>{itemCount} {itemCount === 1 ? "item" : "items"}</dd></div>
+      <div><dt>Order ID</dt><dd className="font-mono" data-no-translate>{order.order_number}</dd></div>
+      <div><dt>Canteen</dt><dd data-no-translate>{canteenName}</dd></div>
+    </dl>
+  );
 
+  const actions = (
+    <div className="grid gap-2.5">
+      <button type="button" onClick={() => void downloadBill()} className="rd-btn-outline w-full"><Download className="h-4 w-4" />View Invoice</button>
+      {!collected && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} className="rd-btn-outline w-full"><MessageSquareWarning className="h-4 w-4" />Something Wrong?</button>}
+      {onHome && <button type="button" onClick={onHome} className="rd-btn w-full"><Home className="h-4 w-4" />Back to Home</button>}
+    </div>
+  );
+
+  const refundPanel = (
+    <>
+      {refund && !cancelled && (
+        <div className="rd-notice text-sm">
+          <p className="font-semibold text-primary-bright">{REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
+          {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. A cancellation does not automatically qualify for a refund. We’ll email you when its status changes.</p>}
+          {refund.status === "processing" && <p className="mt-2 text-xs text-muted-foreground">Your refund has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates.</p>}
+          {refund.status === "processed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay has confirmed your refund to the original payment method. Your bank may take additional time to show the credit.</p>}
+          {refund.status === "failed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay could not initiate this refund automatically. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID.</p>}
+          {refund.refund_reference && <p className="mt-2 break-all text-xs text-muted-foreground">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
+          {refund.status === "rejected" && <p className="mt-2 text-xs text-muted-foreground">This request was not approved. Cancellation does not automatically qualify for a refund.</p>}
+          {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground">{refund.admin_note}</p>}
+        </div>
+      )}
+      {!refund && canRequestRefund(order) && (
+        refundOpen ? (
+          <div className="space-y-3">
+            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rounded-2xl border border-input bg-card px-4 py-3 text-sm outline-none focus:border-primary" />
+            <div className="flex gap-2">
+              <button disabled={busy || reason.trim().length < 3} onClick={() => run(async () => { const result = await askRefund({ data: { orderId: order.id, reason } }); setRefundOpen(false); return result.emailSent ? "Refund requested. Confirmation email sent." : "Refund request saved, but the confirmation email could not be delivered. Please check your email settings or contact support."; })} className="rd-btn min-h-10 px-5 text-xs">Send request</button>
+              <button onClick={() => setRefundOpen(false)} className="rd-btn-outline min-h-10 px-5 text-xs">Back</button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => setRefundOpen(true)} className="w-full py-1 text-center text-xs font-medium text-muted-foreground underline">Request a refund</button>
+        )
+      )}
+    </>
+  );
+
+  const supportDialog = support && <FeedbackDialog mode={support.mode} initialCategory={support.category} initialOrderId={order.order_number} onClose={() => setSupport(null)} />;
+  const noticeBox = notice && !cancelled && <p className="rd-notice" role="status">{notice}</p>;
+
+  if (!awaiting && !cancelled) {
+    return (
+      <div className="space-y-5 px-5 pb-2 pt-6">
+        <div className="text-center">
+          <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 260, damping: 16 }} className={cn("rd-success-badge", collected && "is-meal")} aria-hidden="true">
+            {collected ? <UtensilsCrossed className="h-9 w-9" /> : (
+              <svg viewBox="0 0 52 52" className="h-10 w-10"><motion.path d="M14 27 l8 8 l16 -18" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.25, duration: 0.45, ease: "easeOut" }} /></svg>
+            )}
+          </motion.span>
+          <h2 className="mt-4 text-2xl font-semibold tracking-tight">{collected ? "Enjoy your meal!" : "Order Confirmed!"}</h2>
+          <p className="mx-auto mt-1.5 max-w-sm text-sm text-muted-foreground">
+            {collected ? "Your order has been collected. Thank you for using HUNGRY Z." : paidOnline ? "Payment successful. Your food is on its way to being prepared." : order.payment_method === "razorpay" ? "Your order is placed. We’re confirming your payment with Razorpay." : "Your order is placed. Please pay at the counter when you collect your food."}
+          </p>
+        </div>
+        {noticeBox}
+        {summary}
+        {!collected && <OrderCountdown order={order} />}
+        {collected && <OrderExperienceRating order={order} onFeedback={() => setSupport({ mode: "student-report", category: "Feedback" })} />}
+        {!collected && (
+          <div className="rd-promo w-full flex-col items-center p-4 text-center sm:p-5">
+            <p className="text-xs text-white/85">Pickup code</p>
+            <p className="mt-1 text-3xl font-semibold tracking-[0.3em]">{order.pickup_code}</p>
+            <p className="mt-2 mb-4 flex flex-wrap justify-center gap-x-1 text-center text-xs text-white/85"><span>Show this code or QR at</span> <span data-no-translate>{order.counter || "the canteen counter"}</span></p>
+            <div className="w-fit max-w-full rounded-2xl bg-white p-2">
+              <QRCodeCanvas value={createOrderQrUrl(window.location.origin, order.id)} size={512} level="M" bgColor="#ffffff" fgColor="#050505" marginSize={4} title="Scan to view secure HUNGRY Z order details" className="block aspect-square h-auto w-32 max-w-full object-contain sm:w-36" />
+            </div>
+          </div>
+        )}
+        <div className="rd-soft p-4">
+          <p className="mb-3 text-sm font-semibold text-foreground">Your items</p>
+          <OrderItemsList order={order} menu={menu} />
+        </div>
+        {!collected && (
+          <div className="rd-card p-4 text-xs leading-relaxed text-muted-foreground">
+            <p className="mb-1.5 text-sm font-semibold text-foreground">Pickup instructions</p>
+            <ul className="list-disc space-y-1 pl-4">
+              <li>Go to <span data-no-translate>{order.counter || "the canteen counter"}</span> when your order is ready.</li>
+              <li>Show your pickup code or QR to the canteen staff.</li>
+              {!paidOnline && <li>Pay &#8377;{order.total} at the counter before collecting.</li>}
+              <li>{ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In"} · {orderPaymentMethodLabel(order.payment_method)} · {orderPaymentStatusLabel(order.payment_status)} · {placedAt} IST</li>
+            </ul>
+          </div>
+        )}
+        {refundPanel}
+        {actions}
+        {supportDialog}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 px-5 pb-2 pt-1">
+      <p className="rd-sheet-title">Order Details</p>
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">Order ID</p>
+        <p className="mt-1 truncate font-mono text-2xl font-semibold sm:text-3xl">{order.order_number}</p>
+        <p className="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground"><span data-no-translate>{canteenName}</span><span aria-hidden="true">·</span><span>{placedAt} IST</span><span aria-hidden="true">·</span><span>{orderPaymentStatusLabel(order.payment_status)}</span></p>
+      </div>
+      {noticeBox}
       {awaiting ? (
-        <div className="rd-card mt-6 border-[1.5px] border-primary p-4">
+        <div className="rd-card border-[1.5px] border-primary p-4">
           <p className="text-sm font-semibold">{order.payment_status === "failed" ? "Your last payment attempt failed." : "This order is waiting for payment."}</p>
           <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 30 minutes.</p>
           <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
@@ -1421,8 +1733,8 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
             <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
           </div>
         </div>
-      ) : order.status === "cancelled" ? (
-        <div className="rd-warn mt-6 text-sm">
+      ) : (
+        <div className="rd-warn text-sm">
           <p className="font-semibold">This order was cancelled.</p>
           {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
             <div className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
@@ -1437,127 +1749,196 @@ function OrderDetail({ order, canteenName, refund, refundStatusReady, notice, on
             </div>
           )}
         </div>
-      ) : (
-        <div className="rd-track mt-6">
-          {ORDER_STATUSES.map((s, i) => (
-            <div key={s} className={cn("rd-track-step", i <= step && "is-done", i === step && "is-current")}>
-              <span className="rd-track-dot">{i < step || (s === "collected" && i === step) ? <Check className="h-3.5 w-3.5" /> : i + 1}</span>
-              <span className={cn(i <= step ? "font-semibold" : "text-muted-foreground")}>{ORDER_LABELS[s]}</span>
-            </div>
-          ))}
-        </div>
       )}
-
-      <div className="rd-soft mt-5 space-y-3 p-4 text-sm">
-        <p className="font-semibold text-foreground">Food items</p>
-        {order.lines.map((line, index) => (
-          <div key={index} className="flex min-w-0 items-start justify-between gap-3">
-            <span className="min-w-0 break-words" data-no-translate>
-              <span className="block font-medium text-foreground">{line.name}</span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">{line.qty} &times; &#8377;{line.price} each</span>
-            </span>
-            <span className="shrink-0 font-medium text-foreground">&#8377;{line.qty * line.price}</span>
-          </div>
-        ))}
-        <div className="space-y-2 border-t border-border pt-3">
-          <div className="flex justify-between gap-3 text-muted-foreground"><span>Subtotal</span><span className="shrink-0">&#8377;{order.subtotal}</span></div>
-          {order.discount > 0 && <div className="flex justify-between gap-3 text-muted-foreground"><span className="min-w-0 break-words">Coupon {order.coupon_code}</span><span className="shrink-0">-&#8377;{order.discount}</span></div>}
-          <div className="flex justify-between gap-3 pt-1 text-base font-semibold text-foreground"><span>Total</span><span className="rd-price shrink-0 text-base">&#8377;{order.total}</span></div>
-        </div>
+      <div className="rd-soft p-4">
+        <p className="mb-3 text-sm font-semibold text-foreground">Food items</p>
+        <OrderItemsList order={order} menu={menu} />
       </div>
-
-      {!awaiting && order.status !== "cancelled" && (
-        <div className="rd-promo mt-7 w-full flex-col items-center p-4 text-center sm:p-5">
-          <p className="text-xs text-white/85">Pickup code</p>
-          <p className="mt-1 text-3xl font-semibold tracking-[0.3em]">{order.pickup_code}</p>
-          <p className="mt-2 mb-4 flex flex-wrap justify-center gap-x-1 text-center text-xs text-white/85"><span>Show at</span> <span data-no-translate>{order.counter}</span><span aria-hidden="true">·</span><span>ready in ~{order.prep_minutes} min</span></p>
-          <div className="w-fit max-w-full rounded-2xl bg-white p-2">
-            <QRCodeCanvas value={createOrderQrUrl(window.location.origin, order.id)} size={512} level="M" bgColor="#ffffff" fgColor="#050505" marginSize={4} title="Scan to view secure HUNGRY Z order details" className="block aspect-square h-auto w-32 max-w-full object-contain sm:w-36 md:w-40" />
-          </div>
-        </div>
-      )}
-      <button type="button" onClick={downloadBill} className="rd-btn-outline mt-5 w-full"><Download className="h-4 w-4" />Download Bill</button>
-
-      {refund && order.status !== "cancelled" && (
-        <div className="rd-notice mt-5 text-sm">
-          <p className="font-semibold text-primary-bright">{REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
-          {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. A cancellation does not automatically qualify for a refund. We’ll email you when its status changes.</p>}
-          {refund.status === "processing" && <p className="mt-2 text-xs text-muted-foreground">Your refund has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates.</p>}
-          {refund.status === "processed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay has confirmed your refund to the original payment method. Your bank may take additional time to show the credit.</p>}
-          {refund.status === "failed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay could not initiate this refund automatically. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID.</p>}
-          {refund.refund_reference && <p className="mt-2 break-all text-xs text-muted-foreground">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
-          {refund.status === "rejected" && <p className="mt-2 text-xs text-muted-foreground">This request was not approved. Cancellation does not automatically qualify for a refund.</p>}
-          {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground">{refund.admin_note}</p>}
-        </div>
-      )}
-
-
-      {!refund && canRequestRefund(order) && (
-        refundOpen ? (
-          <div className="mt-6 space-y-3">
-            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rounded-2xl border border-input bg-card px-4 py-3 text-sm outline-none focus:border-primary" />
-            <div className="flex gap-2">
-              <button disabled={busy || reason.trim().length < 3} onClick={() => run(async () => { const result = await askRefund({ data: { orderId: order.id, reason } }); setRefundOpen(false); return result.emailSent ? "Refund requested. Confirmation email sent." : "Refund request saved, but the confirmation email could not be delivered. Please check your email settings or contact support."; })} className="rd-btn min-h-10 px-5 text-xs">Send request</button>
-              <button onClick={() => setRefundOpen(false)} className="rd-btn-outline min-h-10 px-5 text-xs">Back</button>
-            </div>
-          </div>
-        ) : (
-          <button onClick={() => setRefundOpen(true)} className="rd-btn-outline mt-4 w-full text-muted-foreground">Request a refund</button>
-        )
-      )}
+      {actions}
+      {supportDialog}
     </div>
   );
 }
 
 
-function YouTab({ profile, canteen, onSwitch, onSignOut }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void }) {
-  const [feedbackMode, setFeedbackMode] = useState<"rate" | "student-report" | null>(null);
-  const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(null);
-  const links = [
-    { key: "privacy", label: "Privacy Policy", hint: "", Icon: ShieldCheck, onClick: () => setLegalPage("privacy") },
-    { key: "terms", label: "Terms & Conditions", hint: "", Icon: FileText, onClick: () => setLegalPage("terms") },
-    { key: "rate", label: "Rate Us", hint: "Share a rating and comments", Icon: Star, onClick: () => setFeedbackMode("rate") },
-    { key: "report", label: "Feedback & Report", hint: "Order, payment or account help", Icon: MessageSquareWarning, onClick: () => setFeedbackMode("student-report") },
-  ] as const;
+const HUNGRY_SUPPORT_EMAIL = "hungryofficialx@gmail.com";
+const HUNGRY_SITE_URL = "https://hungryz.in";
+const HUNGRY_APP_VERSION = "1.0.0";
+const cancellationRefundPolicy = {
+  title: "Cancellation & Refund Policy",
+  intro: "How order cancellations and refunds work on HUNGRY Z. This is the cancellations and refunds section of the HUNGRY Z Terms & Conditions.",
+  sections: termsConditions.sections.filter((section) => /cancellation|refund/i.test(section.title)),
+};
+const aboutHungryZ = {
+  title: "About HUNGRY Z",
+  intro: "HUNGRY Z is a smart campus food ordering platform. No queues. Save time. Save food.",
+  sections: [
+    { title: "What HUNGRY Z does", paragraphs: ["Students, faculty and guests can view the live menu of a participating campus canteen, place an order, pay online through Razorpay or at the counter, follow the preparation countdown and collect their food with a pickup code or QR — without waiting in a queue.", "Faculty can request and manage canteen-supported campus events, and students can request participation tokens for published events. HUNGRY AI offers an informational food scan."] },
+    { title: "Verified canteens", paragraphs: ["Canteens are reviewed and approved before they can accept orders. Each canteen manages its own menu, prices, preparation times, availability and order fulfilment."] },
+    { title: "Contact", paragraphs: [`For account, order, payment, refund, event or operational help, email ${HUNGRY_SUPPORT_EMAIL}. Website: hungryz.in.`] },
+  ],
+};
+
+function openNotificationsPanel() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  const bell = document.querySelector<HTMLButtonElement>("[data-hz-notification-bell] button[aria-expanded]");
+  if (bell && bell.getAttribute("aria-expanded") !== "true") bell.click();
+}
+
+function YouRow({ Icon, label, hint, onClick, href, danger }: { Icon: typeof User; label: string; hint?: string; onClick?: () => void; href?: string; danger?: boolean }) {
+  const body = (
+    <>
+      <span className={cn("rd-you-icon", danger && "is-danger")}><Icon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" /></span>
+      <span className="min-w-0 flex-1">
+        <span className={cn("block text-sm font-medium", danger && "text-[#e5372b]")}>{label}</span>
+        {hint && <span className="block break-words text-xs font-normal text-muted-foreground">{hint}</span>}
+      </span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </>
+  );
+  return href
+    ? <a href={href} className="rd-you-row">{body}</a>
+    : <button type="button" onClick={onClick} className="rd-you-row">{body}</button>;
+}
+
+function YouSection({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <h1 className="rd-page-title">You</h1>
-      <div className="rd-promo flex-col items-start gap-1 p-5 sm:p-6">
-        <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-2xl font-semibold text-[var(--primary-deep)]">{profile.full_name.trim()[0]?.toUpperCase()}</div>
-        <p data-no-translate className="mt-3 min-w-0 break-words text-xl font-medium">{profile.full_name}</p>
-        <p className="text-sm capitalize text-white/90">{profile.role}{profile.registration_number && <> · <span data-no-translate>{profile.registration_number}</span></>}</p>
-        <p className="break-all text-sm text-white/85">{profile.email}</p>
+    <section className="space-y-2" aria-label={title}>
+      <div className="px-1">
+        <h2 className="rd-label">{title}</h2>
+        <p className="text-xs text-muted-foreground">{subtitle}</p>
       </div>
-      <div className="rd-card p-5 text-sm">
+      <div className="rd-card rd-you-list">{children}</div>
+    </section>
+  );
+}
+
+function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void; onOrders: () => void }) {
+  const send = useServerFn(submitSupportRequest);
+  const [feedback, setFeedback] = useState<null | { mode: "rate" | "student-report"; category?: "Feedback" | "Report an issue" }>(null);
+  const [legalPage, setLegalPage] = useState<null | "privacy" | "terms" | "refunds" | "about">(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [deleteStep, setDeleteStep] = useState<"idle" | "confirm" | "sending" | "sent">("idle");
+  const [message, setMessage] = useState("");
+  const deleteSubmissionId = useRef<string | null>(null);
+  const memberSince = profile.created_at ? new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(profile.created_at)) : null;
+  const roleLabel = profile.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : "";
+  const legalDocument = legalPage === "privacy" ? privacyPolicy : legalPage === "terms" ? termsConditions : legalPage === "refunds" ? cancellationRefundPolicy : legalPage === "about" ? aboutHungryZ : null;
+  const correctionMail = `mailto:${HUNGRY_SUPPORT_EMAIL}?subject=${encodeURIComponent("HUNGRY Z profile correction request")}`;
+
+  async function share() {
+    const data = { title: "HUNGRY Z", text: "Order campus canteen food on HUNGRY Z — no queues, save time, save food.", url: HUNGRY_SITE_URL };
+    try {
+      if (typeof navigator.share === "function") { await navigator.share(data); return; }
+      await navigator.clipboard.writeText(HUNGRY_SITE_URL);
+      setMessage("Link copied: hungryz.in");
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      setMessage("Share this link with your friends: hungryz.in");
+    }
+  }
+
+  async function requestDeletion() {
+    setDeleteStep("sending");
+    setMessage("");
+    deleteSubmissionId.current ??= createSupportSubmissionId();
+    try {
+      await send({ data: { submissionId: deleteSubmissionId.current, category: "Other", description: `Account deletion request: please delete my HUNGRY Z account and personal data. Account email: ${profile.email}. Name: ${profile.full_name}.` } });
+      setDeleteStep("sent");
+    } catch (e) {
+      setDeleteStep("confirm");
+      setMessage(e instanceof Error ? e.message : "Could not send the deletion request. Please try again.");
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <h1 className="rd-page-title">You</h1>
+
+      <section className="rd-card p-5" aria-label="Profile">
+        <div className="flex items-center gap-4">
+          <span className="rd-you-avatar" aria-hidden="true">{profile.full_name.trim()[0]?.toUpperCase()}</span>
+          <div className="min-w-0 flex-1">
+            <p data-no-translate className="break-words text-lg font-semibold leading-tight">{profile.full_name}</p>
+            <p className="mt-0.5 break-all text-xs text-muted-foreground">{profile.email}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {roleLabel && <span className="rd-pill">{roleLabel}</span>}
+              {profile.registration_number && <span className="rd-pill" data-no-translate>{profile.registration_number}</span>}
+            </div>
+          </div>
+        </div>
+        {memberSince && <p className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">Member since <span className="font-medium text-foreground">{memberSince}</span></p>}
+      </section>
+
+      <section className="rd-card p-5 text-sm" aria-label="Current canteen">
         <p className="text-xs text-muted-foreground">Current canteen</p>
         <p data-no-translate className="mt-1 font-semibold">{canteen.name}</p>
         <p className="text-xs text-muted-foreground">{canteen.university_name} · {canteen.campus_location}</p>
         <VerifiedCanteenLabel />
-      </div>
-      <button type="button" onClick={onSwitch} className="rd-option group p-4">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition group-hover:rotate-180"><Repeat className="h-5 w-5" /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">Switch Campus / Canteen</span>
-          <span className="block text-xs font-normal text-muted-foreground">Enter another approved code to open its live menu</span>
-        </span>
-        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </button>
-      <section className="rd-card p-5" aria-label="Student support and legal information">
-        <h2 className="rd-label">Help &amp; Legal</h2>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {links.map(({ key, label, hint, Icon, onClick }) => (
-            <button key={key} type="button" onClick={onClick} className="rd-option">
-              <span className="rd-canteen-pin"><Icon className="h-4 w-4" /></span>
-              <span className="min-w-0 flex-1">{label}{hint && <span className="block text-xs font-normal text-muted-foreground">{hint}</span>}</span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        <p className="mt-3 text-[11px] text-muted-foreground">Payment support: <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a>. Include your Order ID and payment reference if money was deducted but the order is not confirmed.</p>
       </section>
-      <button type="button" onClick={onSignOut} className="rd-btn-outline w-full"><LogOut className="h-4 w-4" /> Log out</button>
-      {feedbackMode && <FeedbackDialog mode={feedbackMode} onClose={() => setFeedbackMode(null)} />}
-      {legalPage && <LegalDialog legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
+
+      {message && <p className="rd-notice" role="status">{message}</p>}
+
+      <YouSection title="Account" subtitle="Your details, orders and alerts">
+        <YouRow Icon={User} label="Personal Details" hint="Name, email, register number and role" onClick={() => setDetailsOpen((open) => !open)} />
+        {detailsOpen && (
+          <dl className="rd-you-details">
+            <div><dt>Full name</dt><dd data-no-translate>{profile.full_name}</dd></div>
+            <div><dt>Email</dt><dd className="break-all">{profile.email}</dd></div>
+            <div><dt>Register number</dt><dd data-no-translate>{profile.registration_number || "—"}</dd></div>
+            <div><dt>Role</dt><dd>{roleLabel}</dd></div>
+            {memberSince && <div><dt>Member since</dt><dd>{memberSince}</dd></div>}
+            <p className="col-span-full text-xs text-muted-foreground">Need a correction? <a href={correctionMail} className="font-medium text-primary-bright underline">Email HUNGRY Z Support</a> from your account email.</p>
+          </dl>
+        )}
+        <YouRow Icon={Receipt} label="Your Orders" hint="Track current orders and view past ones" onClick={onOrders} />
+        <YouRow Icon={Bell} label="Notifications" hint="Order updates and push alerts" onClick={openNotificationsPanel} />
+        <YouRow Icon={Repeat} label="Switch Canteen" hint="Enter another approved canteen code" onClick={onSwitch} />
+      </YouSection>
+
+      <YouSection title="Help & Support" subtitle="We’re here to help with orders and payments">
+        <YouRow Icon={Mail} label="Email Us" hint={HUNGRY_SUPPORT_EMAIL} href={`mailto:${HUNGRY_SUPPORT_EMAIL}`} />
+        <YouRow Icon={MessageSquareWarning} label="Report an Issue" hint="Order, payment or account problems" onClick={() => setFeedback({ mode: "student-report", category: "Report an issue" })} />
+      </YouSection>
+
+      <YouSection title="HUNGRY Z" subtitle="Share, rate and learn more">
+        <YouRow Icon={Share2} label="Share with Friends" hint="hungryz.in" onClick={() => void share()} />
+        <YouRow Icon={Star} label="Rate HUNGRY Z" hint="Share a rating and comments" onClick={() => setFeedback({ mode: "rate" })} />
+        <YouRow Icon={MessageSquare} label="Feedback" hint="Tell us what to improve" onClick={() => setFeedback({ mode: "student-report", category: "Feedback" })} />
+        <YouRow Icon={Info} label="About HUNGRY Z" hint="Smart campus food ordering" onClick={() => setLegalPage("about")} />
+      </YouSection>
+
+      <YouSection title="Legal" subtitle="Policies that apply to your account">
+        <YouRow Icon={ShieldCheck} label="Privacy Policy" onClick={() => setLegalPage("privacy")} />
+        <YouRow Icon={FileText} label="Terms & Conditions" onClick={() => setLegalPage("terms")} />
+        <YouRow Icon={RotateCcw} label="Cancellation & Refund Policy" onClick={() => setLegalPage("refunds")} />
+      </YouSection>
+
+      <div className="space-y-3">
+        <button type="button" onClick={onSignOut} className="rd-btn-outline w-full"><LogOut className="h-4 w-4" /> Log out</button>
+        {deleteStep === "idle" && <button type="button" onClick={() => { setMessage(""); setDeleteStep("confirm"); }} className="w-full py-2 text-center text-sm font-medium text-[#e5372b]"><Trash2 className="mr-1.5 inline h-4 w-4 align-[-3px]" aria-hidden="true" />Delete Account</button>}
+        {(deleteStep === "confirm" || deleteStep === "sending") && (
+          <div className="rd-warn space-y-3" role="alertdialog" aria-labelledby="delete-account-title">
+            <p id="delete-account-title" className="text-sm font-semibold">Delete your HUNGRY Z account?</p>
+            <p className="text-xs">This sends a deletion request to HUNGRY Z Support. We’ll verify it and email you at {profile.email}. Records needed for payments, refunds or disputes may be kept as described in the Privacy Policy.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={deleteStep === "sending"} onClick={() => void requestDeletion()} className="min-h-10 rounded-full bg-[#e5372b] px-5 text-xs font-semibold text-white disabled:opacity-60">{deleteStep === "sending" ? "Sending…" : "Send deletion request"}</button>
+              <button type="button" disabled={deleteStep === "sending"} onClick={() => setDeleteStep("idle")} className="rd-btn-outline min-h-10 px-5 text-xs">Cancel</button>
+            </div>
+          </div>
+        )}
+        {deleteStep === "sent" && <p className="rd-notice" role="status">Your account deletion request was sent to HUNGRY Z Support. We’ll email you once it is processed.</p>}
+      </div>
+
+      <footer className="flex flex-col items-center gap-1.5 pb-2 pt-2 text-center">
+        <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="h-10 w-10 rounded-full object-contain" />
+        <p className="text-sm font-semibold tracking-wide">HUNGRY Z</p>
+        <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--hz-rd-green-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
+        <p className="text-[11px] text-muted-foreground">Version {HUNGRY_APP_VERSION}</p>
+      </footer>
+
+      {feedback && <FeedbackDialog mode={feedback.mode} initialCategory={feedback.category} onClose={() => setFeedback(null)} />}
+      {legalDocument && <LegalDialog legalDocument={legalDocument} onClose={() => setLegalPage(null)} />}
     </div>
   );
 }

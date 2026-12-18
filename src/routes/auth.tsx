@@ -9,8 +9,9 @@ import { useServerFn } from "@tanstack/react-start";
 import { ensureWelcomeEmail, sendRegistrationConfirmation } from "@/lib/hungry.functions";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
-import { Eye, EyeOff } from "lucide-react";
-import { useBackNavigationEnabled } from "@/lib/back-nav";
+import { ChevronLeft, Eye, EyeOff } from "lucide-react";
+import heroFood from "@/assets/food-burger.jpg";
+import { useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
 import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
@@ -31,21 +32,22 @@ export const Route = createFileRoute("/auth")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png" }],
+    links: [{ rel: "preconnect", href: "https://fonts.googleapis.com" }, { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" }, { rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png" }],
   }),
   component: AuthPage,
 });
 
 const field =
-  "w-full rounded-2xl border border-input bg-ink-soft px-4 py-3.5 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]";
+  "w-full rounded-full border border-input bg-card px-5 py-3.5 text-sm text-foreground placeholder:text-muted-foreground/70 outline-none transition focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_20%,transparent)]";
 
 function AuthPage() {
   const { mode: initial, orderId } = Route.useSearch();
-  const [mode, setMode] = useState<"login" | "signup">(initial ?? "signup");
+  const [mode, setMode] = useState<"welcome" | "login" | "signup">(initial ?? "welcome");
   const [language, setLanguage] = useState<"en" | "hi" | "kn">("en");
   const standaloneApp = !useBackNavigationEnabled();
   const navigate = useNavigate();
   const t = (value: string) => translateDashboardText(value, language);
+  useBackStep(mode !== "welcome", () => setMode("welcome"));
 
   useEffect(() => {
     setLanguage(readStoredDashboardLanguage());
@@ -55,7 +57,7 @@ function AuthPage() {
   }, []);
 
   useEffect(() => {
-    setMode(initial ?? "signup");
+    setMode(initial ?? "welcome");
   }, [initial]);
 
   useEffect(() => {
@@ -71,52 +73,56 @@ function AuthPage() {
 
   if (!backendConfigured) return <SetupNotice />;
 
-  const brand = (
-    <div className="flex items-center justify-center gap-2.5">
-      <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-8 w-8 rounded-lg object-contain" />
-      <span className="display text-[15px] tracking-[0.3em]">HUNGRY?</span>
-    </div>
-  );
+  const welcome = mode === "welcome";
+  const homeLink = standaloneApp
+    ? <span className="hz-auth-brand" aria-label="HUNGRY Z"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></span>
+    : <a href="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></a>;
 
   return (
-    <div className="hz-auth-page grain relative min-h-screen overflow-x-hidden bg-background px-4 py-10">
-      <ThemeToggle className="absolute right-4 top-4 z-20 sm:right-6 sm:top-6" />
-      <div className="ember anim-pulse-glow pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2" />
-      <div className="relative mx-auto w-full max-w-md">
-        {standaloneApp ? (
-          <div aria-label="HUNGRY?" className="mb-8 flex flex-col items-center gap-2">{brand}<p className="text-center text-xs tracking-wide text-muted-foreground">No Queues. Save Time. Save Food.</p></div>
-        ) : (
-          <a href="/" className="mb-8 flex flex-col items-center gap-2">{brand}<p className="text-center text-xs tracking-wide text-muted-foreground">No Queues. Save Time. Save Food.</p></a>
-        )}
-
-        <div className="hz-auth-panel glass-red anim-rise rounded-[2rem] p-6 sm:p-8">
-          <div className="mb-6 grid grid-cols-2 rounded-full bg-ink p-1">
-            {(["signup", "login"] as const).map((m) => (
-              <button
-                key={m}
-                onClick={() => setMode(m)}
-                className={cn(
-                  "rounded-full py-2.5 text-sm font-semibold transition",
-                  mode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {m === "signup" ? t("Create Account") : t("Login")}
-              </button>
-            ))}
+    <div className={cn("hz-auth-rd min-h-screen overflow-x-hidden", welcome && "is-welcome")}>
+      <div className="hz-auth-shell">
+        <section className="hz-auth-hero" aria-label="HUNGRY Z">
+          <div className="hz-auth-hero-bar">
+            {!standaloneApp ? <span aria-hidden="true" className="h-11 w-11" /> : welcome ? homeLink : <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="hz-auth-round"><ChevronLeft className="h-5 w-5" /></button>}
+            <ThemeToggle className="hz-auth-round" />
           </div>
+          <h1 className="hz-auth-headline">{t("Food That Feels")}<br />{t("Just Right…")}</h1>
+          <div className="hz-auth-art">
+            <img src={heroFood} alt="" />
+            <span className="hz-auth-tag is-left">{t("No Queues")}</span>
+            <span className="hz-auth-tag is-right">{t("Save Food")}</span>
+          </div>
+        </section>
+
+        <div className="hz-auth-body">
           <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={mode}
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12 }}
-              transition={{ duration: 0.25 }}
-            >
-              {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} />}
+            <motion.div key={mode} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }}>
+              {welcome ? (
+                <div className="text-center">
+                  <h2 className="hz-auth-title">{t("Welcome Back")}</h2>
+                  <p className="hz-auth-sub">{t("Good to see you again. Order from your campus canteen without waiting in line.")}</p>
+                  <div className="mt-7 grid gap-3">
+                    <button type="button" onClick={() => setMode("signup")} className="hz-auth-btn">{t("Sign Up")}</button>
+                    <button type="button" onClick={() => setMode("login")} className="hz-auth-btn-outline">{t("Log in")}</button>
+                  </div>
+                  <p className="hz-auth-switch">{t("New here?")} <button type="button" onClick={() => setMode("signup")}>{t("Create an account")}</button></p>
+                  <p className="mt-6 text-[11px] font-semibold tracking-[0.14em] text-[var(--hz-rd-green-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
+                </div>
+              ) : (
+                <>
+                  <h2 className="hz-auth-title text-center">{mode === "login" ? t("Welcome Back") : t("Create Account")}</h2>
+                  <p className="hz-auth-sub mb-6 text-center">{mode === "login" ? t("Log in to order from your campus canteen.") : t("Join HUNGRY Z as a student, faculty member or guest.")}</p>
+                  {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} />}
+                  <p className="hz-auth-switch">
+                    {mode === "login"
+                      ? <>{t("New here?")} <button type="button" onClick={() => setMode("signup")}>{t("Sign Up")}</button></>
+                      : <>{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Log in")}</button></>}
+                  </p>
+                </>
+              )}
             </motion.div>
           </AnimatePresence>
         </div>
-
       </div>
     </div>
   );
@@ -204,7 +210,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
   if (sent)
     return (
       <div className="py-6 text-center">
-        <div className="display text-2xl">Account created</div>
+        <div className="text-2xl font-semibold">Account created</div>
         {sent.confirmationSent === true ? (
           <p role="status" className="mt-3 text-sm text-muted-foreground">
             Thank you for registering with HUNGRY Z! A confirmation email has been sent to your registered email address. Please check your Inbox. If you cannot find it, kindly check your Spam or Junk folder.
@@ -227,7 +233,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <div>
-        <label className="mb-2 block text-xs font-medium uppercase tracking-widest text-muted-foreground">{t("I am a")}</label>
+        <label className="mb-2 block text-sm font-medium text-foreground">{t("I am a")}</label>
         <div className="grid grid-cols-3 gap-2">
           {roles.map((r) => (
             <button
@@ -235,8 +241,8 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
               key={r}
               onClick={() => setRole(r)}
               className={cn(
-                "rounded-2xl border py-3 text-sm font-semibold capitalize transition",
-                role === r ? "border-primary bg-primary/15 text-foreground" : "border-input text-muted-foreground hover:border-primary/50",
+                "rounded-full border py-2.5 text-sm font-medium capitalize transition",
+                role === r ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card text-muted-foreground hover:border-primary/50",
               )}
             >
               {t(r)}
@@ -270,7 +276,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
         <ErrorText msg={errors.password} />
       </div>
       {formError && <p className="text-sm text-primary-bright">{t(formError)}</p>}
-      <button disabled={busy || !acceptedTerms} className="w-full rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground transition hover:shadow-[0_0_40px_-6px_var(--primary-bright)] disabled:opacity-60">
+      <button disabled={busy || !acceptedTerms} className="hz-auth-btn disabled:opacity-60">
           {busy ? t("Creating account…") : t("Create Account")}
       </button>
       <label className="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground">
@@ -338,7 +344,7 @@ export function LoginForm({ orderId, language }: { orderId?: string; language: "
         <ErrorText msg={errors.password} />
       </div>
       {formError && <p className="text-sm text-primary-bright">{t(formError)}</p>}
-      <button disabled={busy} className="w-full rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground transition hover:shadow-[0_0_40px_-6px_var(--primary-bright)] disabled:opacity-60">
+      <button disabled={busy} className="hz-auth-btn disabled:opacity-60">
         {busy ? t("Logging in…") : t("Login")}
       </button>
       <button type="button" onClick={() => setResetOpen(true)} className="-mt-1 block w-full text-center text-xs text-muted-foreground underline decoration-primary/50 underline-offset-4 transition hover:text-primary-bright">
@@ -378,10 +384,10 @@ function ForgotPasswordDialog({ initialEmail, onClose }: { initialEmail: string;
   }
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" className="glass-red relative w-full max-w-sm rounded-3xl border border-primary/30 p-6 shadow-[0_24px_80px_-20px_rgba(220,20,40,0.55)]">
+    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" className="relative w-full max-w-sm rounded-[1.75rem] border border-border bg-card p-6 shadow-[0_24px_60px_rgb(17_17_17/18%)]">
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full text-xl text-muted-foreground transition hover:bg-primary/10 hover:text-foreground">×</button>
-        <h2 id="forgot-password-title" className="display pr-8 text-lg">Reset your password</h2>
+        <h2 id="forgot-password-title" className="pr-8 text-lg font-semibold">Reset your password</h2>
         {sent ? <p role="status" className="mt-4 text-sm leading-relaxed text-foreground">If an account exists for that email, we’ve sent a password reset link.</p> : (
           <form onSubmit={submit} className="mt-4 space-y-4">
             <label htmlFor="reset-email" className="block text-sm text-muted-foreground">Enter your registered email address.</label>
