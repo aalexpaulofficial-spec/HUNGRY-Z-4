@@ -1257,6 +1257,64 @@ export const completeGoogleProfile = createServerFn({ method: "POST" })
     return { ok: true, alreadyComplete: false };
   });
 
+/**
+ * Self-service account deletion for students, faculty and guests.
+ * Orders, payments and refunds have no foreign key to auth.users, so they are kept (with the
+ * customer name removed) for accounting and disputes. Deleting the auth user cascades to the
+ * profile, notifications, push subscriptions, preferences and scanner usage. Faculty events and
+ * event tokens also cascade, so deletion is refused while any of them is still active.
+ */
+export const deleteOwnAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ confirm: z.literal("DELETE") }).parse(input))
+  .handler(async ({ context }) => {
+    const db = await admin();
+    const userId = context.userId;
+    const [{ data: profile }, { data: owned }, { data: isAdmin }] = await Promise.all([
+      db.from("profiles").select("id,full_name,email,role").eq("id", userId).maybeSingle(),
+      db.from("canteens").select("id").eq("owner_user_id", userId).limit(1),
+      db.rpc("has_role", { _user_id: userId, _role: "admin" }),
+    ]);
+    if (!profile || !["student", "faculty", "guest"].includes(profile.role) || owned?.length || isAdmin) {
+      throw new Error("This account can't be deleted from here. Contact hungryofficialx@gmail.com.");
+    }
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const loose = db as unknown as { from: (table: string) => any };
+    const [activeOrders, openRefunds, upcomingEvents, liveTokens, pendingTokenRequests] = await Promise.all([
+      db.from("orders").select("id", { count: "exact", head: true }).eq("user_id", userId).in("status", ["pending_payment", "placed", "preparing", "ready"]),
+      db.from("refunds").select("id", { count: "exact", head: true }).eq("user_id", userId).in("status", ["requested", "processing"]),
+      loose.from("faculty_events").select("id", { count: "exact", head: true }).eq("faculty_user_id", userId).is("archived_at", null).gte("event_date", today),
+      loose.from("faculty_event_tokens").select("id", { count: "exact", head: true }).eq("customer_id", userId).eq("status", "issued"),
+      loose.from("faculty_event_token_requests").select("id", { count: "exact", head: true }).eq("requester_user_id", userId).eq("status", "pending"),
+    ]);
+    const checks = [activeOrders, openRefunds, upcomingEvents, liveTokens, pendingTokenRequests] as { count: number | null; error: unknown }[];
+    if (checks.some((c) => c.error)) throw new Error("We couldn't check your account right now. Please try again.");
+    if ((activeOrders.count ?? 0) > 0) throw new Error("You have an order in progress. Please collect or cancel it before deleting your account.");
+    if ((openRefunds.count ?? 0) > 0) throw new Error("A refund is still being processed. Please wait for it to finish before deleting your account.");
+    if ((upcomingEvents.count ?? 0) > 0) throw new Error("You have an upcoming faculty event. Please complete or cancel it with the canteen before deleting your account.");
+    if ((liveTokens.count ?? 0) + (pendingTokenRequests.count ?? 0) > 0) throw new Error("You have an unused event token or a pending token request. Please use or cancel it before deleting your account.");
+
+    // Keep order history for accounting and disputes, without the customer's name.
+    const { error: anonError } = await db.from("orders").update({ customer_name: "Deleted account" }).eq("user_id", userId);
+    if (anonError) throw new Error("We couldn't delete your account right now. Please try again.");
+
+    const { accountDeletedEmail, ADMIN_ALERT_EMAIL } = await import("@/lib/email-templates");
+    const { sendEmail } = await import("@/lib/mailer.server");
+    await sendEmail("account_deleted", profile.email, accountDeletedEmail({ name: profile.full_name }), `account-deleted:${userId}`).catch(() => null);
+
+    const { error: deleteError } = await db.auth.admin.deleteUser(userId);
+    if (deleteError) {
+      console.error("[deleteOwnAccount] auth delete failed", deleteError.message);
+      throw new Error("We couldn't delete your account right now. Please try again or contact hungryofficialx@gmail.com.");
+    }
+    await sendEmail("support_request", ADMIN_ALERT_EMAIL, {
+      subject: `Account deleted: ${profile.role}`,
+      text: `A ${profile.role} account (user ${userId}) was deleted by its owner on ${new Date().toISOString()}. Order and payment records were kept with the customer name removed.`,
+      html: `<p>A <b>${profile.role}</b> account (user <code>${userId}</code>) was deleted by its owner on ${new Date().toISOString()}.</p><p>Order and payment records were kept with the customer name removed.</p>`,
+    }, `account-deleted-admin:${userId}`).catch(() => null);
+    return { ok: true };
+  });
+
 export const sendRegistrationConfirmation = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ userId: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {

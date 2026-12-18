@@ -23,7 +23,8 @@ export type EmailKind =
   | "refund_rejected"
   | "admin_refund_update"
   | "canteen_approved"
-  | "canteen_rejected";
+  | "canteen_rejected"
+  | "account_deleted";
 
 export type EmailContent = { subject: string; text: string; html: string };
 
@@ -150,6 +151,18 @@ export function supportRequestEmail(d: { senderName: string; senderEmail: string
   const title = d.category === "Rate Us" ? `HUNGRY Z rating - ${d.rating ?? ""}/5` : `HUNGRY Z support - ${d.category}`;
   const details = `<p>Submitted: ${esc(d.submittedAt)}<br/>Name: ${esc(d.senderName)}<br/>Email: ${esc(d.senderEmail)}<br/>Role: ${esc(d.role)}<br/>Canteen: ${esc(d.canteen || "N/A")}<br/>Order ID: ${esc(d.orderId || "N/A")}${d.rating ? `<br/>Rating: ${esc(d.rating)}/5` : ""}</p><p>${esc(d.description).replaceAll("\n", "<br/>")}</p>`;
   return { subject: title, text: `${title}\nSubmitted: ${d.submittedAt}\nName: ${d.senderName}\nEmail: ${d.senderEmail}\nRole: ${d.role}\nCanteen: ${d.canteen || "N/A"}\nOrder ID: ${d.orderId || "N/A"}${d.rating ? `\nRating: ${d.rating}/5` : ""}\n\n${d.description}`, html: wrap(title, details) };
+}
+
+/** Security notice after a customer deletes their own account. */
+export function accountDeletedEmail(d: { name: string }): EmailContent {
+  return {
+    subject: "Your HUNGRY Z account has been deleted",
+    text: `Hi ${d.name},\n\nYour HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.\n\nOrder, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our Privacy Policy.\n\nIf you did not request this, contact ${ADMIN_ALERT_EMAIL} immediately.\n\n— Team HUNGRY Z`,
+    html: wrap(
+      "Your account has been deleted",
+      `<p>Hi ${esc(d.name)}, your HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.</p><p>Order, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our <a href="${HUNGRY_Z_SITE_URL}/privacy">Privacy Policy</a>.</p><p>If you did not request this, contact <a href="mailto:${ADMIN_ALERT_EMAIL}">${ADMIN_ALERT_EMAIL}</a> immediately.</p>`,
+    ),
+  };
 }
 
 export function supportConfirmationEmail(d: { senderName: string; category: string; submittedAt: string; orderId: string }): EmailContent {

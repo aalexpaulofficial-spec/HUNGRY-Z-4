@@ -36,6 +36,7 @@ import {
   requestRefund,
   resumePayment,
   sendRegistrationConfirmation,
+  deleteOwnAccount,
   submitSupportRequest,
   verifyRazorpayPayment,
 } from "@/lib/hungry.functions";
@@ -1907,8 +1908,8 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
   const [legalPage, setLegalPage] = useState<null | "privacy" | "terms" | "refunds" | "about">(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState<"idle" | "confirm" | "sending" | "sent">("idle");
+  const removeAccount = useServerFn(deleteOwnAccount);
   const [message, setMessage] = useState("");
-  const deleteSubmissionId = useRef<string | null>(null);
   const memberSince = profile.created_at ? new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(profile.created_at)) : null;
   const roleLabel = profile.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : "";
   const legalDocument = legalPage === "privacy" ? privacyPolicy : legalPage === "terms" ? termsConditions : legalPage === "refunds" ? cancellationRefundPolicy : legalPage === "about" ? aboutHungryZ : null;
@@ -1929,13 +1930,14 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
   async function requestDeletion() {
     setDeleteStep("sending");
     setMessage("");
-    deleteSubmissionId.current ??= createSupportSubmissionId();
     try {
-      await send({ data: { submissionId: deleteSubmissionId.current, category: "Other", description: `Account deletion request: please delete my HUNGRY Z account and personal data. Account email: ${profile.email}. Name: ${profile.full_name}.` } });
+      await removeAccount({ data: { confirm: "DELETE" } });
       setDeleteStep("sent");
+      await supabase.auth.signOut().catch(() => null);
+      window.location.replace("/auth");
     } catch (e) {
       setDeleteStep("confirm");
-      setMessage(e instanceof Error ? e.message : "Could not send the deletion request. Please try again.");
+      setMessage(e instanceof Error ? e.message : "Could not delete your account. Please try again.");
     }
   }
 
@@ -2010,15 +2012,16 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
             <section role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" aria-describedby="delete-account-text" className="rd-dialog rd-delete-dialog relative my-auto w-full max-w-sm p-6 text-center">
               <span className="rd-delete-icon" aria-hidden="true"><Trash2 className="h-7 w-7" /></span>
               <h2 id="delete-account-title" className="mt-4 text-lg font-semibold">Delete your HUNGRY Z account?</h2>
-              <p id="delete-account-text" className="mt-2 text-sm leading-relaxed text-muted-foreground">This sends a deletion request to HUNGRY Z Support. We’ll verify it and email you at <span data-no-translate className="font-medium text-foreground">{profile.email}</span>. Records needed for payments, refunds or disputes may be kept as described in the Privacy Policy.</p>
+              <p id="delete-account-text" className="mt-2 text-sm leading-relaxed text-muted-foreground">Your login, profile, notifications and saved settings for <span data-no-translate className="font-medium text-foreground">{profile.email}</span> will be permanently deleted right away. This can’t be undone. Past order and payment records stay with the canteen without your name, as described in the Privacy Policy.</p>
+              {message && <p className="mt-3 rounded-xl bg-[#fdecea] px-3 py-2 text-left text-sm text-[#b42318]" role="alert">{message}</p>}
               <div className="mt-5 grid gap-2">
-                <button type="button" disabled={deleteStep === "sending"} onClick={() => void requestDeletion()} className="rd-btn-danger">{deleteStep === "sending" ? "Sending…" : "Send deletion request"}</button>
+                <button type="button" disabled={deleteStep === "sending"} onClick={() => void requestDeletion()} className="rd-btn-danger">{deleteStep === "sending" ? "Deleting…" : "Delete permanently"}</button>
                 <button type="button" disabled={deleteStep === "sending"} onClick={() => setDeleteStep("idle")} className="rd-btn-outline w-full">Cancel</button>
               </div>
             </section>
           </div>
         )}
-        {deleteStep === "sent" && <p className="rd-notice" role="status">Your account deletion request was sent to HUNGRY Z Support. We’ll email you once it is processed.</p>}
+        {deleteStep === "sent" && <p className="rd-notice" role="status">Your account has been deleted. Signing you out…</p>}
       </div>
 
       <footer className="flex flex-col items-center gap-1.5 pb-2 pt-2 text-center">
