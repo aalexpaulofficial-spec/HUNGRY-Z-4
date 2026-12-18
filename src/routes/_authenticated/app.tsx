@@ -27,6 +27,7 @@ import {
   ensureWelcomeEmail,
   getOwnOrderDetails,
   getPaymentConfig,
+  completeGoogleProfile,
   joinCanteenByCode,
   joinPublicCanteen,
   listPublicCanteens,
@@ -35,6 +36,7 @@ import {
   reportPaymentFailure,
   requestRefund,
   resumePayment,
+  sendRegistrationConfirmation,
   submitSupportRequest,
   verifyRazorpayPayment,
 } from "@/lib/hungry.functions";
@@ -140,6 +142,8 @@ function OrderingApp() {
   const navigate = useNavigate();
   const { orderId: qrOrderId, eventId: notificationEventId } = Route.useSearch();
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  // A new Google sign-in has no profile yet (Google sends no role or registration number).
+  const [googleSetup, setGoogleSetup] = useState<null | { fullName: string }>(null);
   const [profileLoadError, setProfileLoadError] = useState("");
   const [canteen, setCanteen] = useState<Canteen | null>(null);
   const [menuLoadedFor, setMenuLoadedFor] = useState<string | null>(null);
@@ -213,6 +217,10 @@ function OrderingApp() {
         if (adminError || ownerError) throw adminError ?? ownerError;
         if (isAdmin) return navigate({ to: "/admin", replace: true });
         if (owned?.length) return navigate({ to: "/canteen", replace: true });
+        const sessionUser = s.session?.user;
+        const meta = (sessionUser?.user_metadata ?? {}) as Record<string, unknown>;
+        const viaGoogle = (sessionUser?.identities ?? []).some((identity) => identity.provider === "google") || sessionUser?.app_metadata?.provider === "google";
+        setGoogleSetup(viaGoogle && !String(meta["role"] ?? "").trim() ? { fullName: String(meta["full_name"] ?? meta["name"] ?? "").trim().slice(0, 100) } : null);
         setProfile(null);
         return;
       }
@@ -548,6 +556,8 @@ function OrderingApp() {
     </div>
   );
   if (profile === undefined) return <GlobalLoadingScreen tone="student" />;
+  if (profile === null && googleSetup)
+    return <CompleteGoogleProfile initialName={googleSetup.fullName} onDone={() => { setGoogleSetup(null); setProfile(undefined); void loadProfile(); }} onSignOut={signOut} />;
   if (profile === null)
     return (
       <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5">
@@ -1813,6 +1823,75 @@ function YouSection({ title, subtitle, children }: { title: string; subtitle: st
       </div>
       <div className="rd-card rd-you-list">{children}</div>
     </section>
+  );
+}
+
+/** One-time setup for a new Google sign-in: role, registration number and consent. */
+function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName: string; onDone: () => void; onSignOut: () => void }) {
+  const complete = useServerFn(completeGoogleProfile);
+  const confirmRegistration = useServerFn(sendRegistrationConfirmation);
+  const [role, setRole] = useState<"student" | "faculty" | "guest">("student");
+  const [fullName, setFullName] = useState(initialName);
+  const [registrationNumber, setRegistrationNumber] = useState("");
+  const [accepted, setAccepted] = useState(false);
+  const [legalPage, setLegalPage] = useState<null | "privacy" | "terms">(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useRedesignBodyScope();
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (fullName.trim().length < 2) return setError("Enter your full name");
+    if (role !== "guest" && !registrationNumber.trim()) return setError("Registration number is required for students and faculty");
+    if (!accepted) return setError("Please agree to the Privacy Policy and Terms & Conditions.");
+    setBusy(true);
+    try {
+      await complete({ data: { role, fullName: fullName.trim(), registrationNumber: registrationNumber.trim(), acceptedTerms: true } });
+      const { data } = await supabase.auth.getSession();
+      if (data.session?.user.id) void confirmRegistration({ data: { userId: data.session.user.id } }).catch(() => {});
+      onDone();
+    } catch (err) {
+      setBusy(false);
+      setError(err instanceof Error ? err.message : "We couldn't save your profile. Please try again.");
+    }
+  }
+
+  return (
+    <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5 py-8" style={{ fontFamily: "Poppins, var(--font-sans, system-ui), sans-serif" }}>
+      <form onSubmit={submit} className="rd-card w-full max-w-md space-y-4 p-6" noValidate>
+        <div className="text-center">
+          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="mx-auto mb-3 h-14 w-14 rounded-full object-contain" />
+          <h1 className="text-xl font-semibold">Complete your profile</h1>
+          <p className="mt-1 text-sm text-muted-foreground">One quick step before you start ordering.</p>
+        </div>
+        <div>
+          <p className="mb-2 text-sm font-medium">I am a</p>
+          <div className="grid grid-cols-3 gap-2">
+            {(["student", "faculty", "guest"] as const).map((r) => (
+              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r} className={cn("min-h-[2.6rem] rounded-full border text-sm font-medium transition", role === r ? "border-transparent bg-[var(--hz-rd-green)] text-white" : "border-[var(--border)] text-muted-foreground")}>
+                {r === "student" ? "Student" : r === "faculty" ? "Faculty" : "Guest"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <input value={fullName} onChange={(e) => setFullName(e.target.value.slice(0, 100))} placeholder="Full name" aria-label="Full name" autoComplete="name" className="rd-input" />
+        {role !== "guest" && <input value={registrationNumber} onChange={(e) => setRegistrationNumber(e.target.value.slice(0, 40))} placeholder="Registration number" aria-label="Registration number" className="rd-input" />}
+        <label className="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.currentTarget.checked)} className="mt-1 h-4 w-4 accent-[var(--hz-rd-green)]" />
+          <span>
+            I agree to the{" "}
+            <button type="button" onClick={() => setLegalPage("privacy")} className="text-[var(--hz-rd-green-text)] underline underline-offset-2">Privacy Policy</button>
+            {" and "}
+            <button type="button" onClick={() => setLegalPage("terms")} className="text-[var(--hz-rd-green-text)] underline underline-offset-2">Terms &amp; Conditions</button>.
+          </span>
+        </label>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <button type="submit" disabled={busy || !accepted} className="rd-btn w-full disabled:opacity-60">{busy ? "Saving…" : "Continue"}</button>
+        <button type="button" onClick={onSignOut} className="block w-full text-center text-xs text-muted-foreground underline underline-offset-4">Use a different account</button>
+      </form>
+      {legalPage && <LegalDialog design="user" legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
+    </div>
   );
 }
 

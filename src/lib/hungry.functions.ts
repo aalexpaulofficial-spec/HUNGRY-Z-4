@@ -1203,6 +1203,60 @@ export const ensureWelcomeEmail = createServerFn({ method: "POST" })
   });
 
 /** Sends a registration receipt only for a persisted student, faculty, or guest account. */
+/** Same Privacy Policy / Terms version the sign-up trigger records. */
+const CUSTOMER_TERMS_VERSION = "2026-11-19-ai-15-order";
+
+/**
+ * One-time profile for a customer who signed up with Google. Google does not send a role or
+ * registration number, so the auth.users trigger creates no profile. This applies the same
+ * rules as public.handle_new_user and records the same consent fields.
+ */
+export const completeGoogleProfile = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({
+      role: z.enum(["student", "faculty", "guest"]),
+      fullName: z.string().trim().min(2).max(100),
+      registrationNumber: z.string().trim().max(40).optional().default(""),
+      acceptedTerms: z.literal(true),
+    }).refine((v) => v.role === "guest" || v.registrationNumber.length > 0, { path: ["registrationNumber"], message: "Registration number is required for students and faculty" }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: authResult, error: authError } = await db.auth.admin.getUserById(context.userId);
+    const user = authResult?.user;
+    if (authError || !user?.email) throw new Error("We couldn't verify your account. Please sign in again.");
+    const viaGoogle = (user.identities ?? []).some((identity) => identity.provider === "google");
+    const metaRole = String((user.user_metadata as Record<string, unknown> | null)?.["role"] ?? "").trim();
+    if (!viaGoogle || metaRole) throw new Error("This account can't be set up here.");
+    const [{ data: existing }, { data: owned }, { data: isAdmin }] = await Promise.all([
+      db.from("profiles").select("id").eq("id", user.id).maybeSingle(),
+      db.from("canteens").select("id").eq("owner_user_id", user.id).limit(1),
+      db.rpc("has_role", { _user_id: user.id, _role: "admin" }),
+    ]);
+    if (existing) return { ok: true, alreadyComplete: true };
+    if (owned?.length || isAdmin) throw new Error("This account can't be set up here.");
+    const now = new Date().toISOString();
+    const row = {
+      id: user.id,
+      role: data.role,
+      full_name: data.fullName,
+      registration_number: data.registrationNumber || null,
+      email: user.email,
+      privacy_accepted_at: now,
+      privacy_version: CUSTOMER_TERMS_VERSION,
+      terms_accepted_at: now,
+      terms_version: CUSTOMER_TERMS_VERSION,
+    };
+    const { error } = await db.from("profiles").insert(row as never);
+    if (error) {
+      if (error.code === "23505") return { ok: true, alreadyComplete: true };
+      console.error("[completeGoogleProfile] insert failed", error.code);
+      throw new Error("We couldn't save your profile. Please try again.");
+    }
+    return { ok: true, alreadyComplete: false };
+  });
+
 export const sendRegistrationConfirmation = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ userId: z.string().uuid() }).parse(input))
   .handler(async ({ data }) => {
