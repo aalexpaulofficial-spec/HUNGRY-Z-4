@@ -71,14 +71,24 @@ export function shouldAutoRefundCanteenCancellation(o: { payment_method: string;
 }
 
 /**
- * Kitchen status flow. The canteen approves ("preparing") or cancels a new order; the
- * database switches it to "ready" when the preparation countdown ends; the canteen then
- * marks it collected. There is no manual "ready" step.
+ * Canteen order flow. The countdown starts automatically when an order is paid/placed and the
+ * database switches it to "ready" (time to collect) when the countdown ends. Staff only ever
+ * mark an order collected, or cancel it before collection. Printing never changes status.
  */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
-  placed: ["preparing", "cancelled"],
-  ready: ["collected"],
+  placed: ["collected", "cancelled"],
+  preparing: ["collected", "cancelled"],
+  ready: ["collected", "cancelled"],
 };
+
+export type OrderLane = "new" | "awaiting" | "completed";
+
+/** Online orders board columns: New → Awaiting Collection (bill printed) → Completed. */
+export function orderLane(o: { status: string; bill_print_confirmed_at?: string | null; completion_workflow?: string | null; food_received_confirmed_at?: string | null }): OrderLane {
+  if (o.status === "collected" || o.status === "cancelled") return "completed";
+  if (o.completion_workflow === "printed" && o.food_received_confirmed_at) return "completed";
+  return o.bill_print_confirmed_at ? "awaiting" : "new";
+}
 
 /** Minutes the canteen can add when an approved order is running late. */
 export const ORDER_DELAY_STEPS = [5, 10, 15] as const;

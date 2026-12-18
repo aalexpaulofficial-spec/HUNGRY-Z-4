@@ -21,9 +21,10 @@ describe("order & payment rules", () => {
     expect(canRequestRefund({ payment_method: "counter", payment_status: "paid", status: "placed" })).toBe(false);
     expect(canRequestRefund({ payment_method: "razorpay", payment_status: "pending", status: "pending_payment" })).toBe(false);
   });
-  it("kitchens can only cancel before preparation starts", () => {
+  it("kitchens can cancel any order until it is collected", () => {
     expect(canOwnerMove("placed", "cancelled")).toBe(true);
-    expect(canOwnerMove("preparing", "cancelled")).toBe(false);
+    expect(canOwnerMove("ready", "cancelled")).toBe(true);
+    expect(canOwnerMove("collected", "cancelled")).toBe(false);
     expect(canOwnerMove("pending_payment", "preparing")).toBe(false);
     expect(canOwnerMove("ready", "collected")).toBe(true);
   });

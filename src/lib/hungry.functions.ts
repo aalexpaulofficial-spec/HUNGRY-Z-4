@@ -1722,7 +1722,7 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
     z.object({
       orderId: z.string().uuid(),
-      status: z.enum(["preparing", "collected", "cancelled"]),
+      status: z.enum(["collected", "cancelled"]),
       counterPaymentConfirmed: z.boolean().optional().default(false),
     }).parse(input),
   )
@@ -1733,7 +1733,6 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
     if (!o) throw new Error("Order not found");
     const { data: c } = await db.from("canteens").select("owner_user_id, name").eq("id", o.canteen_id).maybeSingle();
     if (!c || c.owner_user_id !== context.userId) throw new Error("Forbidden");
-    if (o.completion_workflow === "printed" && data.status !== "cancelled") throw new Error("This order uses customer-confirmed printed collection; it cannot enter the manual preparation workflow.");
     if (!canOwnerMove(o.status, data.status)) throw new Error("That status change isn't allowed.");
 
     if (data.status === "cancelled") {

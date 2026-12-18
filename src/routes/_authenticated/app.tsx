@@ -1,7 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { QRCodeCanvas } from "qrcode.react";
 import { useServerFn } from "@tanstack/react-start";
 import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2 } from "lucide-react";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
@@ -64,7 +63,6 @@ import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
 import { describeTodayHours, formatCanteenTime, nextScheduledOpening, type WeeklyHours } from "@/lib/canteen-availability";
 import { FacultyEventSections } from "@/components/foodexa/FacultyEventSections";
 import { StudentEventsTab } from "@/components/foodexa/StudentEventsTab";
-import { createOrderQrUrl } from "@/lib/order-qr";
 import { z } from "zod";
 
 export const Route = createFileRoute("/_authenticated/app")({
@@ -391,21 +389,11 @@ function OrderingApp() {
         return [...current, ...pending.filter((order) => !queued.has(order.id))];
       });
     };
-    const queueFoodReceipt = (candidates: Order[]) => {
-      if (!canReceiveThankYou) return;
-      const pending = candidates.filter((order) => order.completion_workflow === "printed" && order.bill_print_confirmed_at && !order.food_received_confirmed_at && order.status !== "cancelled");
-      if (!pending.length) return;
-      setFoodReceiptQueue((current) => {
-        const queued = new Set(current.map((order) => order.id));
-        return [...current, ...pending.filter((order) => !queued.has(order.id))];
-      });
-    };
     const load = async () => {
       const { data } = await supabase.from("orders").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
       if (!active) return;
       const nextOrders = (data as unknown as Order[]) ?? [];
       queueThankYou(nextOrders);
-      queueFoodReceipt(nextOrders);
       setOrders(nextOrders);
     };
     const loadRefunds = async () => {
@@ -425,7 +413,6 @@ function OrderingApp() {
         if (!changedId) return;
         if (payload.eventType === "UPDATE" && changed.user_id === userId) {
           queueThankYou([changed]);
-          queueFoodReceipt([changed]);
         }
         if (payload.eventType === "DELETE") {
           setOrders((current) => current.filter((order) => order.id !== changedId));
@@ -1091,7 +1078,7 @@ function useRazorpayPay() {
             try {
               const out = await verify({ data: { razorpayOrderId: r.razorpay_order_id, razorpayPaymentId: r.razorpay_payment_id, signature: r.razorpay_signature } });
               // A verified payment is always reported as a success; email delivery never blocks or clouds it.
-              if (out.state === "paid") resolve({ ok: true, message: "Payment successful. Waiting for the canteen to approve your order." });
+              if (out.state === "paid") resolve({ ok: true, message: "Payment successful. Order received — your countdown has started." });
               else if (out.state === "processing") resolve({ ok: false, message: "Payment is processing. We'll confirm your order as soon as Razorpay does." });
               else if (out.state === "refunding") resolve({ ok: false, message: "This order had expired, so your payment is being refunded automatically." });
               else resolve({ ok: false, message: out.notificationsSent === false ? "Payment failed. The email update could not be delivered. Contact hungryofficialx@gmail.com if you need help." : "Payment failed. You can retry below." });
@@ -1104,7 +1091,7 @@ function useRazorpayPay() {
               if (!paymentId) return { ok: false, message: failedPaymentMessage(reason) };
               try {
                 const out = await reportFail({ data: { razorpayOrderId: p.razorpayOrderId, razorpayPaymentId: paymentId } });
-                if (out.state === "paid") return { ok: true, message: "Payment was confirmed by Razorpay. Waiting for the canteen to approve your order." };
+                if (out.state === "paid") return { ok: true, message: "Payment was confirmed by Razorpay. Order received — your countdown has started." };
                 if (out.state === "processing") return { ok: false, message: "Payment is processing. We will confirm it as soon as Razorpay does." };
                 return { ok: false, message: failedPaymentMessage(out.failureReason ?? reason) };
               } catch {
@@ -1302,13 +1289,15 @@ function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
 
 function displayedCustomerOrderStatus(order: Order) {
   if (order.status === "cancelled") return "cancelled";
-  if (order.completion_workflow === "printed" && order.bill_print_confirmed_at) return "collected";
+  // Only the canteen's Mark Collected completes an order. Older printed-bill orders that the
+  // customer already confirmed stay completed.
+  if (order.completion_workflow === "printed" && order.food_received_confirmed_at) return "collected";
   return order.status;
 }
 
 function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]; onOpen: (o: Order) => void }) {
-  const heading = <div className="mb-4"><h1 className="rd-page-title">Orders</h1><p className="rd-page-sub">Your orders, tracking and pickup QR codes will show up here.</p></div>;
-  if (!orders.length) return <div>{heading}<Empty title="No orders yet" text="Your orders, tracking and pickup QR codes will show up here." /></div>;
+  const heading = <div className="mb-4"><h1 className="rd-page-title">Orders</h1><p className="rd-page-sub">Your orders, countdowns and pickup codes will show up here.</p></div>;
+  if (!orders.length) return <div>{heading}<Empty title="No orders yet" text="Your orders, countdowns and pickup codes will show up here." /></div>;
   return (
     <div className="min-w-0">
       {heading}
@@ -1341,12 +1330,20 @@ function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]
   );
 }
 
+function customerCountdownEnd(order: Order) {
+  // Server timestamps only: the countdown start is set by the database when the order is paid/placed.
+  const end = orderCountdownEnd(order);
+  if (end !== null) return end;
+  const start = Date.parse(order.paid_at ?? order.created_at);
+  return (Number.isFinite(start) ? start : Date.now()) + (Math.max(1, Number(order.prep_minutes) || 0) + Math.max(0, Number(order.prep_delay_minutes) || 0)) * 60_000;
+}
+
 function OrderTimePill({ order }: { order: Order }) {
-  const end = order.status === "preparing" && displayedCustomerOrderStatus(order) !== "collected" ? orderCountdownEnd(order) : null;
-  const now = useNowTicker(end !== null);
-  if (order.status === "placed" && displayedCustomerOrderStatus(order) !== "collected") return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Awaiting approval</span>;
-  if (end === null) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{order.prep_minutes} min</span>;
-  const remaining = end - now;
+  const counting = (order.status === "placed" || order.status === "preparing") && displayedCustomerOrderStatus(order) !== "collected";
+  const now = useNowTicker(counting);
+  if (order.status === "ready") return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Collect now</span>;
+  if (!counting) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{order.prep_minutes} min</span>;
+  const remaining = customerCountdownEnd(order) - now;
   return <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" />{remaining > 0 ? formatCountdown(remaining) : "Collect now"}</span>;
 }
 
@@ -1461,54 +1458,51 @@ function menuItemForLine(menu: MenuItem[], name: string) {
 
 function OrderCountdown({ order }: { order: Order }) {
   const syncDue = useServerFn(syncDueOrders);
-  const awaiting = order.status === "placed";
-  const end = order.status === "preparing" ? orderCountdownEnd(order) : null;
-  const now = useNowTicker(end !== null);
+  const counting = order.status === "placed" || order.status === "preparing";
+  const end = customerCountdownEnd(order);
+  const now = useNowTicker(counting);
   const totalMs = (Math.max(1, Number(order.prep_minutes) || 1) + Math.max(0, Number(order.prep_delay_minutes) || 0)) * 60_000;
-  const remaining = end === null ? totalMs : end - now;
-  const timeUp = order.status === "ready" || (end !== null && remaining <= 0);
-  const progress = timeUp ? 1 : end === null ? 0 : Math.min(1, Math.max(0, 1 - remaining / totalMs));
+  const remaining = end - now;
+  const timeUp = order.status === "ready" || (counting && remaining <= 0);
+  const progress = timeUp ? 1 : Math.min(1, Math.max(0, 1 - remaining / totalMs));
   const delayed = Math.max(0, Number(order.prep_delay_minutes) || 0);
   const radius = 84;
   const circumference = 2 * Math.PI * radius;
-  const readyTime = end === null ? "" : new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(end));
+  const readyTime = new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(end));
   const counter = order.counter || "the counter";
 
-  // The moment the countdown ends, ask the server to mark it ready (this also sends the pickup
-  // notification). A database job does the same every minute if the app is closed.
+  // The moment the countdown ends, ask the server to switch the order to "time to collect" (which
+  // sends the pickup notification). A database job does the same every minute if the app is closed.
   const asked = useRef(false);
   useEffect(() => {
-    if (order.status !== "preparing" || !timeUp || asked.current) return;
+    if (!counting || !timeUp || asked.current) return;
     asked.current = true;
     void syncDue().catch(() => null);
-  }, [order.status, timeUp, syncDue]);
+  }, [counting, timeUp, syncDue]);
 
   return (
-    <section className="rd-countdown" aria-label="Preparation countdown" data-state={awaiting ? "awaiting" : timeUp ? "ready" : "preparing"}>
+    <section className="rd-countdown" aria-label="Preparation countdown" data-state={timeUp ? "ready" : "preparing"}>
       <div className="rd-countdown-ring">
         <svg viewBox="0 0 200 200" aria-hidden="true">
           <circle cx="100" cy="100" r={radius} className="rd-countdown-track" />
-          <circle cx="100" cy="100" r={radius} className={cn("rd-countdown-bar", timeUp && "is-ready", awaiting && "is-awaiting")} strokeDasharray={circumference} strokeDashoffset={awaiting ? circumference * 0.78 : circumference * (1 - progress)} />
+          <circle cx="100" cy="100" r={radius} className={cn("rd-countdown-bar", timeUp && "is-ready")} strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} />
         </svg>
         <div className="rd-countdown-center" role="timer" aria-live="off">
           {timeUp ? (
             <><span className="rd-countdown-done" aria-hidden="true"><Check className="h-8 w-8" strokeWidth={3} /></span><span className="rd-countdown-label">Ready</span></>
-          ) : awaiting ? (
-            <><span className="rd-countdown-wait" aria-hidden="true"><Clock className="h-7 w-7" /></span><span className="rd-countdown-label">Awaiting approval</span></>
           ) : (
             <><span className="rd-countdown-time">{formatCountdown(remaining)}</span><span className="rd-countdown-label">Time left</span></>
           )}
         </div>
       </div>
-      <p className="rd-countdown-status">
-        <span className={cn("rd-status", timeUp ? "is-open" : "is-busy")}>{timeUp ? "Ready for pickup" : awaiting ? "Waiting for canteen approval" : "Being prepared"}</span>
-      </p>
       {timeUp ? (
-        <p className="rd-countdown-note" role="status">Please collect your order from <strong data-no-translate>{counter}</strong> and show your pickup code.</p>
-      ) : awaiting ? (
-        <p className="rd-countdown-note">The canteen has received your order. Your countdown starts as soon as they approve it — we’ll notify you.</p>
+        <>
+          <p className="rd-countdown-headline" role="status">Time to Collect Your Order</p>
+          <p className="rd-countdown-note">Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.</p>
+        </>
       ) : (
         <>
+          <p className="rd-countdown-status"><span className="rd-status is-busy">Preparing your food</span></p>
           <p className="rd-countdown-note">Ready by about <strong>{readyTime}</strong> IST. We’ll notify you when it’s time to collect.</p>
           {delayed > 0 && <p className="rd-countdown-delay" role="status">The canteen added {delayed} min — your food needs a little more time.</p>}
         </>
@@ -1726,9 +1720,9 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
               <svg viewBox="0 0 52 52" className="h-10 w-10"><motion.path d="M14 27 l8 8 l16 -18" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.25, duration: 0.45, ease: "easeOut" }} /></svg>
             )}
           </motion.span>
-          <h2 className="mt-4 text-2xl font-semibold tracking-tight">{collected ? "Enjoy your meal!" : "Order Confirmed!"}</h2>
+          <h2 className="mt-4 text-2xl font-semibold tracking-tight">{collected ? "Order Completed!" : "Order Received!"}</h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-muted-foreground">
-            {collected ? "Your order has been collected. Thank you for using HUNGRY Z." : paidOnline ? "Payment successful. Waiting for the canteen to approve your order." : order.payment_method === "razorpay" ? "Your order is placed. We’re confirming your payment with Razorpay." : "Your order is placed. Please pay at the counter when you collect your food."}
+            {collected ? "Your order has been collected. Thank you for using HUNGRY Z." : paidOnline ? "Payment successful. Your food is being prepared — the countdown has started." : order.payment_method === "razorpay" ? "Your order is placed. We’re confirming your payment with Razorpay." : "Your order is placed. Please pay at the counter when you collect your food."}
           </p>
         </div>
         {noticeBox}
@@ -1739,10 +1733,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           <div className="rd-promo w-full flex-col items-center p-4 text-center sm:p-5">
             <p className="text-xs text-white/85">Pickup code</p>
             <p className="mt-1 text-3xl font-semibold tracking-[0.3em]">{order.pickup_code}</p>
-            <p className="mt-2 mb-4 flex flex-wrap justify-center gap-x-1 text-center text-xs text-white/85"><span>Show this code or QR at</span> <span data-no-translate>{order.counter || "the canteen counter"}</span></p>
-            <div className="w-fit max-w-full rounded-2xl bg-white p-2">
-              <QRCodeCanvas value={createOrderQrUrl(window.location.origin, order.id)} size={512} level="M" bgColor="#ffffff" fgColor="#050505" marginSize={4} title="Scan to view secure HUNGRY Z order details" className="block aspect-square h-auto w-32 max-w-full object-contain sm:w-36" />
-            </div>
+            <p className="mt-2 flex flex-wrap justify-center gap-x-1 text-center text-xs text-white/85"><span>Show this code at</span> <span data-no-translate>{order.counter || "the canteen counter"}</span></p>
           </div>
         )}
         <div className="rd-soft p-4">
@@ -1753,8 +1744,8 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           <div className="rd-card p-4 text-xs leading-relaxed text-muted-foreground">
             <p className="mb-1.5 text-sm font-semibold text-foreground">Pickup instructions</p>
             <ul className="list-disc space-y-1 pl-4">
-              <li>Go to <span data-no-translate>{order.counter || "the canteen counter"}</span> when your order is ready.</li>
-              <li>Show your pickup code or QR to the canteen staff.</li>
+              <li>Go to <span data-no-translate>{order.counter || "the canteen counter"}</span> when the countdown ends — we’ll notify you.</li>
+              <li>Show your pickup code to the canteen staff.</li>
               {!paidOnline && <li>Pay &#8377;{order.total} at the counter before collecting.</li>}
               <li>{ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In"} · {orderPaymentMethodLabel(order.payment_method)} · {orderPaymentStatusLabel(order.payment_status)} · {placedAt} IST</li>
             </ul>
