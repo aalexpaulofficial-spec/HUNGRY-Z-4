@@ -9,14 +9,13 @@ import {
   useRouterState,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { BackProvider, BackButton } from "../lib/back-nav";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { isInstalledMobileStudentApp, isStandaloneApp, isStudentPwaInstalled, markAppInstalled } from "../lib/pwa-install";
+import { isInstalledMobileStudentApp, isStandaloneApp, markAppInstalled } from "../lib/pwa-install";
 import { GlobalLoadingScreen } from "../components/foodexa/GlobalLoadingScreen";
-import { hasCompletedStudentIntro, MobileAppIntro } from "../components/foodexa/MobileAppIntro";
 
 function NotFoundComponent() {
   return (
@@ -123,7 +122,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
-        <script>{`try { var hungryPath = location.pathname; var hungryCanteenApp = /^\\/canteen(?:\\/|$)/.test(hungryPath); var hungryInstallPage = hungryPath === "/install/canteen"; var hungryCanteenLaunch = hungryCanteenApp && new URLSearchParams(location.search).get("hungry_app") === "canteen"; var hungryStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; var hungryThemeKey = hungryCanteenApp ? "hungry-canteen-theme" : "hungry-theme"; if (hungryInstallPage) { document.documentElement.dataset.theme = "dark"; localStorage.setItem("hungry-theme", "dark"); } else if (hungryCanteenLaunch || (hungryStandalone && hungryCanteenApp)) { document.documentElement.dataset.theme = "light"; localStorage.setItem("hungry-canteen-theme", "light"); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#ffffff"); } else { var hungryTheme = localStorage.getItem(hungryThemeKey); if (hungryTheme === "light" || hungryTheme === "dark") document.documentElement.dataset.theme = hungryTheme; else if (/^\\/(?:app|canteen)(?:\\/|$)/.test(hungryPath)) document.documentElement.dataset.theme = "light"; } } catch {}`}</script>
+        <script>{`try { var hungryPath = location.pathname; var hungryCanteenApp = /^\\/canteen(?:\\/|$)/.test(hungryPath); var hungryInstallPage = hungryPath === "/install/canteen"; var hungryCanteenLaunch = hungryCanteenApp && new URLSearchParams(location.search).get("hungry_app") === "canteen"; var hungryStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; var hungryThemeKey = hungryCanteenApp ? "hungry-canteen-theme" : "hungry-theme"; if (hungryInstallPage) { document.documentElement.dataset.theme = "dark"; localStorage.setItem("hungry-theme", "dark"); } else if (hungryCanteenLaunch || (hungryStandalone && hungryCanteenApp)) { document.documentElement.dataset.theme = "light"; localStorage.setItem("hungry-canteen-theme", "light"); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#ffffff"); } else { var hungryTheme = localStorage.getItem(hungryThemeKey); if (hungryTheme === "light" || hungryTheme === "dark") document.documentElement.dataset.theme = hungryTheme; else if (/^\\/(?:app|canteen|auth|reset-password)(?:\\/|$)/.test(hungryPath)) document.documentElement.dataset.theme = "light"; } } catch {}`}</script>
         {/* Capture Chrome's one-shot install event before the hydrated app bundle loads. */}
         <script src="/pwa-install-capture.js" />
       </head>
@@ -146,8 +145,6 @@ function FullSiteRootComponent() {
   const { pathname, searchStr } = useLocation();
   const routerLoading = useRouterState({ select: (state) => state.isLoading });
   const [showRouteLoader, setShowRouteLoader] = useState(false);
-  const [showStudentIntro, setShowStudentIntro] = useState(false);
-  const studentIntroDismissedRef = useRef(false);
   const appFromUrl = new URLSearchParams(searchStr).get("hungry_app");
   const hasAppLaunchMarker = appFromUrl === "student" || appFromUrl === "canteen";
   const [standaloneApp, setStandaloneApp] = useState(false);
@@ -197,40 +194,10 @@ function FullSiteRootComponent() {
         document.documentElement.dataset.theme = "light";
         try { window.localStorage.setItem("hungry-canteen-theme", "light"); } catch { /* Use the boot-time white theme if storage is unavailable. */ }
       }
-      const themeColor = app === "student" ? "#e60012" : "#ffffff";
+      const themeColor = app === "student" ? "#8bb521" : "#ffffff";
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor);
     }
   }, [appFromUrl, hasAppLaunchMarker]);
-
-  useEffect(() => {
-    const studentPwaLaunch = appFromUrl === "student" || (pathname === "/auth" && isStudentPwaInstalled());
-    if (
-      pathname === "/auth" &&
-      studentPwaLaunch &&
-      isInstalledMobileStudentApp() &&
-      !studentIntroDismissedRef.current &&
-      !hasCompletedStudentIntro()
-    ) {
-      setShowStudentIntro(true);
-    }
-  }, [appFromUrl, pathname]);
-
-  useEffect(() => {
-    const replayIntroAfterLogout = () => {
-      studentIntroDismissedRef.current = false;
-      if (isInstalledMobileStudentApp()) setShowStudentIntro(true);
-    };
-    const returnToStudentIntro = () => {
-      studentIntroDismissedRef.current = false;
-      if (isInstalledMobileStudentApp()) setShowStudentIntro(true);
-    };
-    window.addEventListener("hungry:student-intro:reset", replayIntroAfterLogout);
-    window.addEventListener("hungry:student-intro:return", returnToStudentIntro);
-    return () => {
-      window.removeEventListener("hungry:student-intro:reset", replayIntroAfterLogout);
-      window.removeEventListener("hungry:student-intro:return", returnToStudentIntro);
-    };
-  }, []);
 
   useEffect(() => {
     if (!routerLoading) {
@@ -248,10 +215,6 @@ function FullSiteRootComponent() {
         {pathname !== "/canteen" && <BackButton />}
         <Outlet />
         <GlobalLoadingScreen overlay tone={loadingTone} visible={showRouteLoader} />
-        {showStudentIntro && <MobileAppIntro onContinue={() => {
-          studentIntroDismissedRef.current = true;
-          setShowStudentIntro(false);
-        }} />}
       </BackProvider>
     </QueryClientProvider>
   );

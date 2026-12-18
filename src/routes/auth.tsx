@@ -290,7 +290,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
       </label>
       {!acceptedTerms && <p className="-mt-2 text-xs text-muted-foreground">Please agree to continue.</p>}
       <ErrorText msg={errors.acceptedTerms} />
-      {legalPage && <LegalDialog legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
+      {legalPage && <LegalDialog design="user" legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
     </form>
   );
 }

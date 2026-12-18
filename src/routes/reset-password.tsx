@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, KeyRound } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -11,11 +11,12 @@ export const Route = createFileRoute("/reset-password")({
       { title: "Reset your password — HUNGRY Z" },
       { name: "robots", content: "noindex,nofollow" },
     ],
+    links: [{ rel: "preconnect", href: "https://fonts.googleapis.com" }, { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" }],
   }),
   component: ResetPasswordPage,
 });
 
-const inputClass = "w-full rounded-2xl border border-input bg-ink-soft px-4 py-3.5 text-sm text-foreground outline-none transition focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_25%,transparent)]";
+const inputClass = "w-full rounded-full border border-input bg-card px-5 py-3.5 text-sm text-foreground outline-none transition focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_20%,transparent)]";
 
 export function ResetPasswordPage() {
   const navigate = useNavigate();
@@ -130,15 +131,18 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <main className="hz-auth-page grain relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-10">
-      <ThemeToggle className="absolute right-4 top-4 z-20 sm:right-6 sm:top-6" />
-      <div className="ember anim-pulse-glow pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2" />
-      <section className="hz-auth-panel glass-red anim-rise relative w-full max-w-md rounded-[2rem] p-6 sm:p-8">
-        <Link to="/" className="mb-8 flex items-center justify-center gap-2.5">
-          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-8 w-8 rounded-lg object-contain" />
-          <span className="display text-[15px] tracking-[0.3em]">HUNGRY Z</span>
-        </Link>
-        <h1 className="display text-center text-2xl">Set a new password</h1>
+    <main className="hz-auth-rd min-h-screen overflow-x-hidden">
+      <div className="hz-auth-shell">
+      <section className="hz-auth-hero" aria-label="HUNGRY Z">
+        <div className="hz-auth-hero-bar">
+          <Link to="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></Link>
+          <ThemeToggle className="hz-auth-round" />
+        </div>
+        <span className="hz-auth-lock" aria-hidden="true"><KeyRound className="h-10 w-10" /></span>
+      </section>
+      <section className="hz-auth-body">
+        <h1 className="hz-auth-title text-center">Set a new password</h1>
+        <p className="hz-auth-sub text-center">Choose a new password with at least 8 characters.</p>
         {!ready ? <p role="status" className="mt-5 text-center text-sm text-muted-foreground">Checking your secure reset link…</p> : hasSession ? (
           <form onSubmit={submit} className="mt-6 space-y-4">
             <label className="block space-y-2 text-sm text-muted-foreground">
@@ -160,12 +164,13 @@ export function ResetPasswordPage() {
               </div>
             </label>
             {error && <p role="alert" className="text-sm text-primary-bright">{error}</p>}
-            {message && <p role="status" className="text-sm text-emerald-500">{message}</p>}
-            {!message && <button disabled={busy} className="w-full rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground disabled:opacity-60">{busy ? "Updating…" : "Update Password"}</button>}
+            {message && <p role="status" className="rounded-2xl bg-[var(--hz-rd-green-tint)] p-3 text-sm text-foreground">{message}</p>}
+            {!message && <button disabled={busy} className="hz-auth-btn disabled:opacity-60">{busy ? "Updating…" : "Update Password"}</button>}
           </form>
         ) : <p role="alert" className="mt-5 text-center text-sm leading-relaxed text-muted-foreground">{error || "This reset link is invalid, expired, or has already been used. Request a new password reset email from the login page."}</p>}
-        {ready && <p className="mt-5 text-center text-sm text-muted-foreground"><Link to="/auth" search={{ mode: "login" }} className="text-primary-bright underline underline-offset-2">Return to Login</Link></p>}
+        {ready && <p className="mt-5 text-center text-sm text-muted-foreground"><Link to="/auth" search={{ mode: "login" }} className="font-semibold text-[var(--hz-rd-green-text)]">Return to Login</Link></p>}
       </section>
+      </div>
     </main>
   );
 }

@@ -26,9 +26,11 @@ type FeedbackDialogProps = {
   initialOrderId?: string;
   /** Optional: pre-select the report category for student reports. */
   initialCategory?: ReportCategory;
+  /** "user" renders the Student/Faculty/Guest dashboard look. */
+  design?: "default" | "user";
 };
 
-export function FeedbackDialog({ mode, onClose, initialOrderId = "", initialCategory }: FeedbackDialogProps) {
+export function FeedbackDialog({ mode, onClose, initialOrderId = "", initialCategory, design = "default" }: FeedbackDialogProps) {
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState("");
   const [orderId, setOrderId] = useState(initialOrderId);
@@ -81,7 +83,7 @@ export function FeedbackDialog({ mode, onClose, initialOrderId = "", initialCate
     }
   }
 
-  return <div className="fixed inset-0 z-[90] grid place-items-center overflow-y-auto bg-background/85 px-4 py-6 backdrop-blur-md" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !sending) close(); }}>
+  return <div className={`${design === "user" ? "hz-rd-portal rd-feedback " : ""}fixed inset-0 z-[90] grid place-items-center overflow-y-auto bg-background/85 px-4 py-6 backdrop-blur-md`} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !sending) close(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="feedback-dialog-title" className="glass-red max-h-[calc(100dvh-3rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-[2rem] p-6 shadow-[var(--shadow-cinema)] sm:p-8">
       <div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-bold uppercase tracking-[0.3em] text-primary-bright">HUNGRY Z SUPPORT</p><h2 id="feedback-dialog-title" className="display mt-2 text-2xl">{title}</h2></div><button ref={closeButton} type="button" onClick={close} aria-label="Close" className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button></div>
       {sent ? <div className="mt-6 space-y-4 text-sm"><p>Your request was emailed to <a className="font-semibold text-primary-bright underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.</p>{confirmationWarning && <p role="status" className="text-xs text-amber-300">We could not send your confirmation email. Your support request was delivered.</p>}<p className="text-xs text-muted-foreground">For payment issues, include your Order ID and payment reference in any follow-up. Never email passwords, OTPs or full card details.</p><button type="button" onClick={close} className="rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground">Done</button></div> : <form onSubmit={submit} className="mt-5 space-y-4">

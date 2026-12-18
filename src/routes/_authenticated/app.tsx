@@ -1661,7 +1661,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
     </>
   );
 
-  const supportDialog = support && <FeedbackDialog mode={support.mode} initialCategory={support.category} initialOrderId={order.order_number} onClose={() => setSupport(null)} />;
+  const supportDialog = support && <FeedbackDialog design="user" mode={support.mode} initialCategory={support.category} initialOrderId={order.order_number} onClose={() => setSupport(null)} />;
   const noticeBox = notice && !cancelled && <p className="rd-notice" role="status">{notice}</p>;
 
   if (!awaiting && !cancelled) {
@@ -1937,8 +1937,8 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
         <p className="text-[11px] text-muted-foreground">Version {HUNGRY_APP_VERSION}</p>
       </footer>
 
-      {feedback && <FeedbackDialog mode={feedback.mode} initialCategory={feedback.category} onClose={() => setFeedback(null)} />}
-      {legalDocument && <LegalDialog legalDocument={legalDocument} onClose={() => setLegalPage(null)} />}
+      {feedback && <FeedbackDialog design="user" mode={feedback.mode} initialCategory={feedback.category} onClose={() => setFeedback(null)} />}
+      {legalDocument && <LegalDialog design="user" legalDocument={legalDocument} onClose={() => setLegalPage(null)} />}
     </div>
   );
 }

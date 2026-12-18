@@ -122,29 +122,34 @@ export function ScannerTab({ userId }: { userId?: string }) {
   if (!access.ok) return <div className="scanner-card p-6 text-center text-sm text-muted-foreground">{access.message}</div>;
   const livePlan = STUDENT_SCANNER_PLANS.find((plan) => plan.status === "live")!;
   return <div className="scanner-shell mx-auto flex w-full max-w-3xl flex-col gap-5 pb-6">
-    <section className="scanner-card relative overflow-hidden p-5 sm:p-7">
-      <div className="flex flex-wrap items-center justify-between gap-2"><span className="scanner-pill scanner-pill-accent">{livePlan.brand}</span><span className="scanner-pill"><span>Version {livePlan.version}</span><span aria-hidden="true"> · </span><span>AVAILABLE NOW</span></span></div>
-      <h2 className="mt-7 text-center text-2xl font-semibold tracking-tight sm:text-3xl">Scan Any Food,<br /><span className="text-primary">Know Its Nutrition</span></h2>
-      <p className="mx-auto mt-2 max-w-sm text-center text-sm text-muted-foreground">{livePlan.description}</p>
-      <div className="mx-auto mt-3 max-w-2xl rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 text-center text-xs leading-relaxed text-foreground">
-        <p>Available to Students, Faculty and Guests with eligible completed food orders.</p>
-        <p className="mt-1">Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p>
+    <section className="ai-hero" aria-label="HUNGRY AI">
+      <div className="ai-hero-copy">
+        <div className="flex flex-wrap items-center gap-1.5"><span className="ai-chip">{livePlan.brand}</span><span className="ai-chip is-ghost"><span>Version {livePlan.version}</span><span aria-hidden="true"> · </span><span>AVAILABLE NOW</span></span></div>
+        <h2 className="ai-hero-title">Scan Any Food,<br /><span>Know Its Nutrition</span></h2>
+        <p className="ai-hero-sub">{livePlan.description}</p>
       </div>
-      <p className="mx-auto mt-3 flex max-w-2xl flex-wrap justify-center gap-x-1 text-center text-xs leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">Features:</span>{livePlan.features.map((feature, index) => <span key={feature}>{index > 0 && <span aria-hidden="true"> · </span>}{feature}</span>)}</p>
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="HUNGRY AI usage">
+      <span className="ai-hero-art" aria-hidden="true"><ScanLine className="h-10 w-10" /><Sparkles className="ai-hero-spark h-5 w-5" /></span>
+    </section>
+
+    <section className="scanner-card p-5 sm:p-6">
+      <div className="flex items-end justify-between gap-3"><div><h3 className="text-base font-semibold">Your AI usage</h3><p className="mt-0.5 text-xs text-muted-foreground">Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p></div><Sparkles className="h-5 w-5 shrink-0 text-[var(--hz-rd-green-text)]" aria-hidden="true" /></div>
+      <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4" aria-label="HUNGRY AI usage">
         <UsageMetric label="Completed orders" value={access.completed_orders} />
         <UsageMetric label="Total AI usages" value={access.total_usages} />
         <UsageMetric label="Used usages" value={access.used_usages} />
         <UsageMetric label="Usages remaining" value={access.remaining_usages} highlight />
       </div>
-      <p className="mt-3 text-center text-xs font-medium text-muted-foreground">Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p>
-      {access.remaining_usages > 0 && !preview && !cameraOpen && <div className="mx-auto mt-6 grid w-full max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="ai-progress mt-4" aria-hidden="true"><span style={{ width: `${((access.completed_orders % SCANNER_ORDERS_PER_USAGE) / SCANNER_ORDERS_PER_USAGE) * 100}%` }} /></div>
+      <p className="mt-1.5 text-[11px] text-muted-foreground">{access.completed_orders % SCANNER_ORDERS_PER_USAGE}/{SCANNER_ORDERS_PER_USAGE}</p>
+      <p className="rd-ai-note mt-3">Available to Students, Faculty and Guests with eligible completed food orders.</p>
+      <div className="mt-4"><p className="text-sm font-semibold">Features:</p><ul className="mt-2 flex flex-wrap gap-1.5">{livePlan.features.map((feature) => <li key={feature} className="ai-feature">{feature}</li>)}</ul></div>
+      {access.remaining_usages > 0 && !preview && !cameraOpen && <div className="mt-5 grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
         <button type="button" onClick={() => void openCamera()} className="scanner-action scanner-action-primary scanner-start"><Camera className="h-5 w-5" /><span><b>Scan Food</b><small>Capture with camera</small></span></button>
         <button type="button" onClick={() => uploadRef.current?.click()} className="scanner-action scanner-start"><ImageUp className="h-5 w-5" /><span><b>Upload Image</b><small>Choose from Gallery</small></span></button>
         <input ref={uploadRef} type="file" accept="image/*" className="hidden" aria-label="Upload food photo from gallery" onChange={(e) => void onFile(e.target.files?.[0])} />
         <input ref={cameraFallbackRef} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Open device camera" onChange={(e) => void onFile(e.target.files?.[0])} />
       </div>}
-      {access.remaining_usages < 1 && !preview && !cameraOpen && <p className="mx-auto mt-5 max-w-md rounded-2xl border border-primary/30 bg-primary/5 p-4 text-center text-sm font-semibold text-foreground">Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p>}
+      {access.remaining_usages < 1 && !preview && !cameraOpen && <p className="rd-ai-locked mt-5"><Lock className="mr-1.5 inline h-4 w-4 align-[-3px]" aria-hidden="true" />Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p>}
     </section>
 
     {cameraOpen && <section className="scanner-card overflow-hidden">
@@ -173,7 +178,7 @@ export function ScannerTab({ userId }: { userId?: string }) {
       </div>}
     </section>}
 
-    <section className="flex flex-col gap-3"><h3 className="text-xs font-semibold tracking-[0.2em] text-muted-foreground">COMING SOON</h3>{STUDENT_SCANNER_PLANS.filter((plan) => plan.status === "coming_soon").map((plan) => <article key={plan.version} className="scanner-card p-5 opacity-90"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">{plan.brand}</p><p className="mt-1 text-xs text-muted-foreground">Version {plan.version}</p></div><span className="scanner-pill"><Lock className="mr-1 inline h-3 w-3" />COMING SOON</span></div><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{plan.description}</p><ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">{plan.features.map((feature) => <li key={feature} className="before:mr-1 before:text-primary before:content-['·']">{feature}</li>)}</ul></article>)}</section>
+    <section className="flex flex-col gap-3"><h3 className="text-sm font-semibold tracking-[0.04em] text-[var(--hz-rd-green-text)]">COMING SOON</h3>{STUDENT_SCANNER_PLANS.filter((plan) => plan.status === "coming_soon").map((plan) => <article key={plan.version} className="scanner-card p-5 opacity-90"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-sm font-semibold">{plan.brand}</p><p className="mt-1 text-xs text-muted-foreground">Version {plan.version}</p></div><span className="scanner-pill"><Lock className="mr-1 inline h-3 w-3" />COMING SOON</span></div><p className="mt-3 text-sm leading-relaxed text-muted-foreground">{plan.description}</p><ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">{plan.features.map((feature) => <li key={feature} className="before:mr-1 before:text-primary before:content-['·']">{feature}</li>)}</ul></article>)}</section>
 
   </div>;
 }
@@ -191,5 +196,5 @@ function ScanResult({ scan, foodInput, setFoodInput, portionInput, setPortionInp
 }
 
 function UsageMetric({ label, value, highlight = false }: { label: string; value: number; highlight?: boolean }) {
-  return <div className={cn("rounded-xl bg-ink-soft px-2 py-2 text-center", highlight && "border border-primary/35")}><p className="text-base font-bold tabular-nums text-foreground">{value}</p><p className="text-[10px] leading-tight text-muted-foreground">{label}</p></div>;
+  return <div className={cn("ai-metric", highlight && "is-highlight")}><p className="ai-metric-value tabular-nums">{value}</p><p className="ai-metric-label">{label}</p></div>;
 }
