@@ -70,12 +70,26 @@ export function shouldAutoRefundCanteenCancellation(o: { payment_method: string;
   return o.payment_method === "razorpay" && o.payment_status === "paid";
 }
 
-/** Kitchen status flow; cancelling is only possible before preparation starts. */
+/**
+ * Kitchen status flow. The canteen approves ("preparing") or cancels a new order; the
+ * database switches it to "ready" when the preparation countdown ends; the canteen then
+ * marks it collected. There is no manual "ready" step.
+ */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
   placed: ["preparing", "cancelled"],
-  preparing: ["ready"],
   ready: ["collected"],
 };
+
+/** Minutes the canteen can add when an approved order is running late. */
+export const ORDER_DELAY_STEPS = [5, 10, 15] as const;
+
+/** When an approved order's countdown ends, or null while it is still awaiting approval. */
+export function orderCountdownEnd(o: { status: string; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null }): number | null {
+  if (!o.preparing_started_at) return null;
+  const start = Date.parse(o.preparing_started_at);
+  if (!Number.isFinite(start)) return null;
+  return start + (Math.max(1, Number(o.prep_minutes) || 0) + Math.max(0, Number(o.prep_delay_minutes) || 0)) * 60_000;
+}
 
 export function canOwnerMove(from: string, to: string): boolean {
   return (OWNER_TRANSITIONS[from] ?? []).includes(to);

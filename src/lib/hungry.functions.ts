@@ -1722,7 +1722,7 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
     z.object({
       orderId: z.string().uuid(),
-      status: z.enum(["preparing", "ready", "collected", "cancelled"]),
+      status: z.enum(["preparing", "collected", "cancelled"]),
       counterPaymentConfirmed: z.boolean().optional().default(false),
     }).parse(input),
   )
@@ -1784,6 +1784,36 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
     if (!updated) throw new Error("This order was just updated. Refresh and try again.");
     const notifications = await orders.sendOrderStatusUpdate(o.id, data.status);
     return { ok: true, refund: false, notificationsSent: notifications.sent };
+  });
+
+/** Adds minutes to an approved order that is running late and tells the customer once. */
+export const ownerDelayOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), minutes: z.union([z.literal(5), z.literal(10), z.literal(15)]) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: total, error } = await (db.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: number | null; error: { message: string } | null }>)("hungry_delay_order", { p_order: data.orderId, p_owner: context.userId, p_minutes: data.minutes });
+    if (error) {
+      if (error.message.includes("not_preparing")) throw new Error("Only approved orders that are being prepared can be delayed.");
+      if (error.message.includes("delay_limit")) throw new Error("This order has already been delayed by the maximum of 60 minutes.");
+      if (error.message.includes("not_canteen_owner")) throw new Error("Forbidden");
+      throw new Error("Could not add the delay. Please try again.");
+    }
+    return { ok: true, delayMinutes: total ?? 0 };
+  });
+
+/**
+ * Switches orders whose preparation countdown has ended to "ready" right away, instead of
+ * waiting for the once-a-minute database job. Safe to call repeatedly from any signed-in user:
+ * it only moves orders whose time is really up.
+ */
+export const syncDueOrders = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const db = await admin();
+    const { data, error } = await (db.rpc as unknown as (fn: string) => Promise<{ data: number | null; error: { message: string } | null }>)("hungry_mark_due_orders_ready");
+    if (error) return { ok: false, updated: 0 };
+    return { ok: true, updated: data ?? 0 };
   });
 
 export const ownerRecordConfirmedBillPrint = createServerFn({ method: "POST" })

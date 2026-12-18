@@ -93,7 +93,7 @@ export type MenuItem = {
 export const ORDER_STATUSES = ["placed", "preparing", "ready", "collected"] as const;
 export const ORDER_LABELS: Record<string, string> = {
   pending_payment: "Awaiting payment",
-  placed: "Placed",
+  placed: "Order received",
   preparing: "Preparing",
   ready: "Ready for pickup",
   collected: "Collected",

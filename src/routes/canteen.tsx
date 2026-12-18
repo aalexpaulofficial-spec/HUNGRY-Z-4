@@ -5,14 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
 import { z } from "zod";
-import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, Image as ImageIcon, ChartNoAxesCombined, CircleHelp, Store, ArrowUpRight, Clock3, ChevronLeft, ChevronRight, LockKeyhole, Copy, UserRound, CreditCard, Maximize2, Minimize2 } from "lucide-react";
+import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, Image as ImageIcon, ChartNoAxesCombined, CircleHelp, Store, ArrowUpRight, Clock3, ChevronLeft, ChevronRight, LockKeyhole, Copy, UserRound, CreditCard, Maximize2, Minimize2, Check, Timer } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenTemplatePreview } from "@/components/foodexa/CanteenTemplatePreview";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { OrderStatusBadge, orderStatusBorderClass } from "@/components/foodexa/OrderStatusBadge";
 import { DEFAULT_BANNER_CROP, normalizeBannerCrop } from "@/lib/banner-crop";
-import { createCanteenBannerUpload, createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability } from "@/lib/hungry.functions";
-import { ORDER_TYPE_LABELS, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
+import { createCanteenBannerUpload, createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, syncDueOrders } from "@/lib/hungry.functions";
+import { ORDER_DELAY_STEPS, ORDER_TYPE_LABELS, orderCountdownEnd, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
 import { cn } from "@/lib/utils";
@@ -212,7 +212,7 @@ function CanteenPage() {
   );
 }
 
-type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null };
+type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null };
 
 function isPrintedOrderComplete(order: Order) {
   return order.status !== "cancelled" && order.completion_workflow === "printed" && Boolean(order.food_received_confirmed_at);
@@ -222,6 +222,36 @@ function CanteenOrderStatusBadge({ order, className }: { order: Order; className
   if (order.completion_workflow !== "printed" || order.status === "cancelled") return <OrderStatusBadge status={order.status} className={className} />;
   const completed = isPrintedOrderComplete(order);
   return <OrderStatusBadge status={completed ? "collected" : order.status} label={completed ? "COMPLETED · BILL PRINTED" : "BILL PRINTED · AWAITING RECEIPT"} className={className} />;
+}
+
+/** Live preparation countdown for an approved order, with quick delay buttons. */
+function KitchenCountdown({ order, busy, onDelay }: { order: Order; busy: boolean; onDelay: (minutes: 5 | 10 | 15) => void }) {
+  const end = orderCountdownEnd(order);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const remaining = end === null ? null : Math.max(0, end - now);
+  const total = Math.max(0, Math.ceil((remaining ?? 0) / 1000));
+  const label = remaining === null ? "Starting…" : remaining === 0 ? "Time's up" : `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  const delayed = Number(order.prep_delay_minutes) || 0;
+  return (
+    <section className="hz-kitchen-countdown" aria-label="Preparation countdown">
+      <div className="hz-kitchen-countdown-head">
+        <Timer aria-hidden="true" />
+        <div>
+          <small>{remaining === 0 ? "Marking ready for pickup…" : "Ready for pickup in"}</small>
+          <strong role="timer" aria-live="off">{label}</strong>
+        </div>
+      </div>
+      {delayed > 0 && <p className="hz-kitchen-countdown-delay">Delayed by {delayed} min · customer notified</p>}
+      <div className="hz-kitchen-countdown-actions" role="group" aria-label="Running late? Add time">
+        <span>Running late?</span>
+        {ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" disabled={busy || remaining === 0 || delayed >= 60} onClick={() => onDelay(minutes)}>+{minutes} min</button>)}
+      </div>
+    </section>
+  );
 }
 
 function OrderTypeBadge({ orderType }: { orderType: string }) {
@@ -467,7 +497,7 @@ function normalizeCanteenTemplate(value: Partial<CanteenTemplate> | null | undef
   };
 }
 const uid = () => Math.random().toString(36).slice(2);
-const NEXT: Record<string, string | undefined> = { placed: "preparing", preparing: "ready", ready: "collected" };
+const NEXT: Record<string, string | undefined> = { placed: "preparing", ready: "collected" };
 const BANNER_IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
 export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificationEventId, onSignOut, language, onLanguageChange }: { canteen: Canteen; ownerUserId: string; notificationOrderId?: string; notificationEventId?: string; onSignOut: () => void; language: "en" | "hi" | "kn"; onLanguageChange: (language: "en" | "hi" | "kn") => void }) {
   const [tab, setTab] = useSessionState<"overview" | "menu" | "orders" | "pos" | "template" | "analytics" | "events" | "settings">(`hungry-canteen-dashboard-tab-v2-${canteen.id}`, "overview");
@@ -557,6 +587,20 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const prepareMenuImageUpload = useServerFn(createCanteenMenuImageUpload);
   const prepareBannerImageUpload = useServerFn(createCanteenBannerUpload);
   const move = useServerFn(ownerUpdateOrderStatus);
+  const delay = useServerFn(ownerDelayOrder);
+  const syncDue = useServerFn(syncDueOrders);
+  // When an approved order's countdown ends, switch it to "ready" straight away (the database
+  // job also does this every minute, so the customer is notified even if this tab is closed).
+  const nextDueAt = orders.reduce<number | null>((soonest, order) => {
+    if (order.status !== "preparing" || order.completion_workflow === "printed") return soonest;
+    const end = orderCountdownEnd(order);
+    return end !== null && (soonest === null || end < soonest) ? end : soonest;
+  }, null);
+  useEffect(() => {
+    if (nextDueAt === null) return;
+    const timer = window.setTimeout(() => { void syncDue().catch(() => null); }, Math.max(1500, nextDueAt - Date.now() + 1500));
+    return () => window.clearTimeout(timer);
+  }, [nextDueAt, syncDue]);
   const recordConfirmedPrint = useServerFn(ownerRecordConfirmedBillPrint);
   const saveAvailability = useServerFn(saveCanteenAvailability);
   const todayStart = new Date();
@@ -908,7 +952,21 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     return () => URL.revokeObjectURL(previewUrl);
   }, [templateImage]);
 
-  async function setStatus(o: Order, status: "preparing" | "ready" | "collected" | "cancelled") {
+  async function delayOrder(o: Order, minutes: 5 | 10 | 15) {
+    setBusyOrder(o.id);
+    setOrderMsg("");
+    try {
+      const r = await delay({ data: { orderId: o.id, minutes } });
+      setOrders((current) => current.map((order) => order.id === o.id ? { ...order, prep_delay_minutes: r.delayMinutes } : order));
+      setOrderMsg(`${o.order_number}: added ${minutes} minutes. The customer has been told.`);
+    } catch (e) {
+      setOrderMsg(e instanceof Error ? e.message : "Could not add the delay.");
+    } finally {
+      setBusyOrder(null);
+    }
+  }
+
+  async function setStatus(o: Order, status: "preparing" | "collected" | "cancelled") {
     if (status === "cancelled" && !window.confirm(o.payment_method === "razorpay" && o.payment_status === "paid" ? `Cancel ${o.order_number}? The customer will be refunded ₹${o.total} automatically.` : `Cancel ${o.order_number}?`)) return;
     setBusyOrder(o.id);
     setOrderMsg("");
@@ -1355,7 +1413,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             <div className="hz-orders-summary" aria-label="Order totals by status">
               {([
                 ["Total Orders", orderStatusCounts.all, ShoppingBag],
-                ["To Prepare", orderStatusCounts.placed, Clock3],
+                ["Order Received", orderStatusCounts.placed, Clock3],
                 ["Preparing", orderStatusCounts.preparing, UtensilsCrossed],
                 ["Ready for Pickup", orderStatusCounts.ready, Receipt],
                 ["Completed", orderStatusCounts.completed, CalendarDays],
@@ -1365,7 +1423,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             <div className="hz-orders-toolbar">
               <div className="hz-orders-filters" role="group" aria-label="Filter online orders">
                 {(["all", "placed", "preparing", "ready", "completed", "cancelled"] as const).map((filter) => {
-                  const labels = { all: "All Orders", placed: "To Prepare", preparing: "Preparing", ready: "Ready", completed: "Completed", cancelled: "Cancelled" };
+                  const labels = { all: "All Orders", placed: "Order Received", preparing: "Preparing", ready: "Ready", completed: "Completed", cancelled: "Cancelled" };
                   return <button key={filter} type="button" aria-pressed={orderStatusFilter === filter} onClick={() => { setOrderStatusFilter(filter); setSelectedOrderId(null); }} className={cn("hz-orders-filter", orderStatusFilter === filter && "is-active")}>{labels[filter]} <span>{orderStatusCounts[filter]}</span></button>;
                 })}
               </div>
@@ -1413,9 +1471,11 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
                   <section className="hz-order-details-food"><h3><UtensilsCrossed aria-hidden="true" /> Food Items ({selectedOrder.lines.length})</h3>{selectedOrder.lines.map((line, index) => <div key={`${line.name}-${index}`}><span>{line.name} ×{line.qty}</span><small>₹{line.price} each <strong>₹{(line.price * line.qty).toLocaleString("en-IN")}</strong></small></div>)}</section>
                   <div className="hz-order-details-total"><span>Total Amount</span><strong>₹{selectedOrder.total.toLocaleString("en-IN")}</strong></div>
                   {selectedOrder.completion_workflow === "printed" && <p className="hz-order-details-notice">{selectedOrder.food_received_confirmed_at ? "Customer confirmed that food was received." : "Bill printed. Waiting for customer to confirm food receipt."}</p>}
+                  {selectedOrder.status === "preparing" && selectedOrder.completion_workflow !== "printed" && <KitchenCountdown order={selectedOrder} busy={busyOrder === selectedOrder.id} onDelay={(minutes) => void delayOrder(selectedOrder, minutes)} />}
+                  {selectedOrder.status === "placed" && selectedOrder.completion_workflow !== "printed" && <p className="hz-order-details-notice">New order. Approve it to start the {Math.max(1, Number(selectedOrder.prep_minutes) || 1)}-minute preparation countdown. The customer is told automatically when it is ready.</p>}
                   <div className="hz-order-details-actions">
                     {selectedOrder.status !== "cancelled" && selectedOrder.completion_workflow !== "manual" && (selectedOrder.bill_print_confirmed_at ? <><button type="button" disabled className="hz-order-detail-action is-primary"><Printer aria-hidden="true" /> BILL PRINTED</button><button type="button" disabled={printing || busyOrder === selectedOrder.id} onClick={() => { if (window.confirm(`Authorized reprint for ${selectedOrder.order_number}? This will not create another print record or customer notification.`)) void startReceiptPrint({ kind: "order", order: selectedOrder }); }} className="hz-order-detail-action"><Printer aria-hidden="true" /> Reprint Bill</button></> : <button type="button" disabled={printing || busyOrder === selectedOrder.id} onClick={() => void startReceiptPrint({ kind: "order", order: selectedOrder })} className="hz-order-detail-action is-primary"><Printer aria-hidden="true" /> Print Bill</button>)}
-                    {NEXT[selectedOrder.status] && selectedOrder.completion_workflow !== "printed" && <button type="button" disabled={busyOrder === selectedOrder.id} onClick={() => setStatus(selectedOrder, NEXT[selectedOrder.status] as "preparing" | "ready" | "collected")} className="hz-order-detail-action">{selectedOrder.status === "placed" ? "Start Preparing" : selectedOrder.status === "ready" && selectedOrder.payment_method === "counter" ? "Mark Paid & Collected" : `Mark ${ORDER_LABELS[NEXT[selectedOrder.status]!]}`}</button>}
+                    {NEXT[selectedOrder.status] && selectedOrder.completion_workflow !== "printed" && <button type="button" disabled={busyOrder === selectedOrder.id} onClick={() => setStatus(selectedOrder, NEXT[selectedOrder.status] as "preparing" | "collected")} className={cn("hz-order-detail-action", selectedOrder.status === "placed" && "is-primary")}>{selectedOrder.status === "placed" ? <><Check aria-hidden="true" /> Approve Order</> : selectedOrder.status === "ready" && selectedOrder.payment_method === "counter" ? "Mark Paid & Collected" : `Mark ${ORDER_LABELS[NEXT[selectedOrder.status]!]}`}</button>}
                     {selectedOrder.status === "placed" && <button type="button" disabled={busyOrder === selectedOrder.id} onClick={() => setStatus(selectedOrder, "cancelled")} className="hz-order-detail-action is-danger"><X aria-hidden="true" /> Cancel Order</button>}
                   </div>
                 </aside>}
