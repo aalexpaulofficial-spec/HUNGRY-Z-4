@@ -11,6 +11,7 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
       throw error;
     }
     console.error(error);
+    await import("./integrations/sentry/server").then(({ captureServerError }) => captureServerError(error, "api")).catch(() => null);
     return new Response(renderErrorPage(), {
       status: 500,
       headers: { "content-type": "text/html; charset=utf-8" },

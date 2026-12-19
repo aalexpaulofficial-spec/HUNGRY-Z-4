@@ -152,6 +152,11 @@ function FullSiteRootComponent() {
   const loadingTone = studentAppContext ? "student" : pathname === "/canteen" || pathname.startsWith("/canteen/") ? "canteen" : "website";
 
   useEffect(() => {
+    // Error + performance monitoring (no-op unless VITE_SENTRY_DSN is set).
+    void import("../integrations/sentry/client").then(({ initSentryClient }) => initSentryClient()).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     const recoverFromStaleBundle = (event: Event) => {
       event.preventDefault();
       if (bundleReloadAttempted) return;

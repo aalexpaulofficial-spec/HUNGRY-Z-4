@@ -21,6 +21,8 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
 import { Route as EventTokenTokenIdRouteImport } from './routes/event-token.$tokenId'
 import { Route as InstallCanteenRouteImport } from './routes/install.canteen'
+import { Route as ApiPublicClerkWebhookRouteImport } from './routes/api/public/clerk-webhook'
+import { Route as ApiPublicInfraHealthRouteImport } from './routes/api/public/infra-health'
 import { Route as ApiPublicRazorpayWebhookRouteImport } from './routes/api/public/razorpay-webhook'
 
 const IndexRoute = IndexRouteImport.update({
@@ -82,6 +84,16 @@ const InstallCanteenRoute = InstallCanteenRouteImport.update({
   path: '/install/canteen',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicClerkWebhookRoute = ApiPublicClerkWebhookRouteImport.update({
+  id: '/api/public/clerk-webhook',
+  path: '/api/public/clerk-webhook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicInfraHealthRoute = ApiPublicInfraHealthRouteImport.update({
+  id: '/api/public/infra-health',
+  path: '/api/public/infra-health',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicRazorpayWebhookRoute =
   ApiPublicRazorpayWebhookRouteImport.update({
     id: '/api/public/razorpay-webhook',
@@ -101,6 +113,8 @@ export interface FileRoutesByFullPath {
   '/app': typeof AuthenticatedAppRoute
   '/event-token/$tokenId': typeof EventTokenTokenIdRoute
   '/install/canteen': typeof InstallCanteenRoute
+  '/api/public/clerk-webhook': typeof ApiPublicClerkWebhookRoute
+  '/api/public/infra-health': typeof ApiPublicInfraHealthRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
 }
 export interface FileRoutesByTo {
@@ -115,6 +129,8 @@ export interface FileRoutesByTo {
   '/app': typeof AuthenticatedAppRoute
   '/event-token/$tokenId': typeof EventTokenTokenIdRoute
   '/install/canteen': typeof InstallCanteenRoute
+  '/api/public/clerk-webhook': typeof ApiPublicClerkWebhookRoute
+  '/api/public/infra-health': typeof ApiPublicInfraHealthRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
 }
 export interface FileRoutesById {
@@ -131,6 +147,8 @@ export interface FileRoutesById {
   '/_authenticated/app': typeof AuthenticatedAppRoute
   '/event-token/$tokenId': typeof EventTokenTokenIdRoute
   '/install/canteen': typeof InstallCanteenRoute
+  '/api/public/clerk-webhook': typeof ApiPublicClerkWebhookRoute
+  '/api/public/infra-health': typeof ApiPublicInfraHealthRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
 }
 export interface FileRouteTypes {
@@ -147,6 +165,8 @@ export interface FileRouteTypes {
     | '/app'
     | '/event-token/$tokenId'
     | '/install/canteen'
+    | '/api/public/clerk-webhook'
+    | '/api/public/infra-health'
     | '/api/public/razorpay-webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -161,6 +181,8 @@ export interface FileRouteTypes {
     | '/app'
     | '/event-token/$tokenId'
     | '/install/canteen'
+    | '/api/public/clerk-webhook'
+    | '/api/public/infra-health'
     | '/api/public/razorpay-webhook'
   id:
     | '__root__'
@@ -176,6 +198,8 @@ export interface FileRouteTypes {
     | '/_authenticated/app'
     | '/event-token/$tokenId'
     | '/install/canteen'
+    | '/api/public/clerk-webhook'
+    | '/api/public/infra-health'
     | '/api/public/razorpay-webhook'
   fileRoutesById: FileRoutesById
 }
@@ -191,6 +215,8 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   EventTokenTokenIdRoute: typeof EventTokenTokenIdRoute
   InstallCanteenRoute: typeof InstallCanteenRoute
+  ApiPublicClerkWebhookRoute: typeof ApiPublicClerkWebhookRoute
+  ApiPublicInfraHealthRoute: typeof ApiPublicInfraHealthRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
 }
 
@@ -280,6 +306,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InstallCanteenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/clerk-webhook': {
+      id: '/api/public/clerk-webhook'
+      path: '/api/public/clerk-webhook'
+      fullPath: '/api/public/clerk-webhook'
+      preLoaderRoute: typeof ApiPublicClerkWebhookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/infra-health': {
+      id: '/api/public/infra-health'
+      path: '/api/public/infra-health'
+      fullPath: '/api/public/infra-health'
+      preLoaderRoute: typeof ApiPublicInfraHealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/razorpay-webhook': {
       id: '/api/public/razorpay-webhook'
       path: '/api/public/razorpay-webhook'
@@ -313,6 +353,8 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   EventTokenTokenIdRoute: EventTokenTokenIdRoute,
   InstallCanteenRoute: InstallCanteenRoute,
+  ApiPublicClerkWebhookRoute: ApiPublicClerkWebhookRoute,
+  ApiPublicInfraHealthRoute: ApiPublicInfraHealthRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
 }
 export const routeTree = rootRouteImport

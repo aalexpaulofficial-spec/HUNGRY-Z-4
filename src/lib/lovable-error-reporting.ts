@@ -25,6 +25,7 @@ declare global {
 
 export function reportLovableError(error: unknown, context: Record<string, unknown> = {}) {
   if (typeof window === "undefined") return;
+  void import("@/integrations/sentry/client").then(({ captureClientError }) => captureClientError(error, "react_error_boundary", { route: window.location.pathname })).catch(() => undefined);
   window.__lovableEvents?.captureException?.(
     error,
     {
