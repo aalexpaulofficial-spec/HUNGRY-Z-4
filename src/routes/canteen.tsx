@@ -481,9 +481,10 @@ function OfflinePOSTab({
             {categories.map((name) => <button key={name} type="button" onClick={() => { setIsKeyboardOpen(false); onCategory(name); }} aria-pressed={category === name} className={cn("min-h-10 shrink-0 rounded-full border px-4 text-xs font-bold transition", category === name ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground")}>{name}</button>)}
           </div>
           {filtered.length ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-            {filtered.map((item) => <button key={item.id} type="button" onClick={() => { setIsKeyboardOpen(false); onAdd(item); }} aria-label={`Add ${item.name}, ₹${item.price}`} className="hz-pos-item flex min-h-32 touch-manipulation flex-col justify-between rounded-2xl border border-border bg-background p-4 text-left transition hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-lg active:scale-[.98] sm:p-5">
-              <span data-no-translate className="line-clamp-2 block text-sm font-bold leading-snug">{item.name}</span>
-              <span className="mt-3 block text-base font-black text-primary">₹{item.price}</span>
+            {filtered.map((item) => <button key={item.id} type="button" onClick={() => { setIsKeyboardOpen(false); onAdd(item); }} aria-label={`Add ${item.name}, ₹${item.price}`} className="hz-pos-item flex touch-manipulation flex-col text-left">
+              <span className="hz-pos-item-photo">{foodImage(item.image) ? <img src={foodImage(item.image)} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" className="hz-photo-fallback" />}{item.category && <em data-no-translate>{item.category}</em>}</span>
+              <span data-no-translate className="hz-pos-item-name line-clamp-2 block">{item.name}</span>
+              <span className="hz-pos-item-foot"><span className="hz-pos-item-price">₹{item.price}</span><span className="hz-pos-item-add" aria-hidden="true"><Plus /></span></span>
             </button>)}
           </div> : <div className="mt-5 rounded-2xl border border-dashed border-border px-5 py-12 text-center"><UtensilsCrossed className="mx-auto h-7 w-7 text-muted-foreground" /><p className="mt-3 text-sm font-bold">{items.length ? "No matching dishes" : "No available menu items"}</p><p className="mt-1 text-xs text-muted-foreground">{items.length ? "Try another search or category." : "Add and publish items from the Menu section to use Offline POS."}</p></div>}
         </div>
@@ -679,13 +680,20 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const maxOnlineSales = Math.max(1, ...onlineSalesBuckets.map(({ revenue }) => revenue ?? 0));
   const sidebarSections = [
     { key: "overview", label: "Dashboard", icon: LayoutDashboard },
-    { key: "menu", label: `MENU (${menu.length})`, icon: UtensilsCrossed },
-    { key: "orders", label: "ONLINE ORDERS", icon: ShoppingBag, count: activeOrderCount },
-    { key: "pos", label: "OFFLINE POS", icon: Receipt },
-    { key: "events", label: "FACULTY EVENTS", icon: CalendarDays, count: pendingEventRequests },
-    { key: "template", label: "CHANGE TEMPLATE", icon: ImageIcon },
-    { key: "analytics", label: "ANALYTICS", icon: ChartNoAxesCombined },
+    { key: "menu", label: "Menu", icon: UtensilsCrossed, count: menu.length },
+    { key: "orders", label: "Online Orders", icon: ShoppingBag, count: activeOrderCount },
+    { key: "pos", label: "Offline POS", icon: Receipt },
+    { key: "events", label: "Faculty Events", icon: CalendarDays, count: pendingEventRequests },
+    { key: "template", label: "Change Template", icon: ImageIcon },
+    { key: "analytics", label: "Analytics", icon: ChartNoAxesCombined },
   ] as const;
+
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 800px)").matches) return;
+    const nav = document.querySelector<HTMLElement>(".hz-canteen-sidebar-nav");
+    const active = nav?.querySelector<HTMLElement>(".hz-canteen-side-link.is-active");
+    if (nav && active) nav.scrollTo({ left: Math.max(0, nav.scrollLeft + active.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - active.clientWidth) / 2), behavior: "smooth" });
+  }, [tab]);
 
   function selectSection(key: typeof sidebarSections[number]["key"] | "settings") {
     setTab(key);
@@ -1372,14 +1380,17 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     <div ref={canteenAppRef} className={cn("hz-canteen-app min-h-screen bg-background", posFullScreen && "is-pos-fullscreen")}>
       <div className={cn("hz-canteen-layout mx-auto w-full max-w-[1760px]", sidebarCollapsed && "is-sidebar-collapsed")}>
         <aside id="hz-canteen-sidebar" className="hz-canteen-sidebar" aria-label="Canteen dashboard navigation">
-          <div className="hz-canteen-sidebar-brand"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" /><span>HUNGRY Z</span><button type="button" className="hz-canteen-sidebar-toggle" aria-controls="hz-canteen-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button></div>
+          <div className="hz-canteen-sidebar-brand"><span className="hz-cs-logo"><img src="/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" alt="HUNGRY Z" /></span><span className="hz-cs-brand-copy"><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span><button type="button" className="hz-canteen-sidebar-toggle" aria-controls="hz-canteen-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button></div>
+          <button type="button" className="hz-cs-store" title={sidebarCollapsed ? canteen.name : undefined} onClick={() => selectSection("overview")}><span className="hz-cs-store-icon"><Store aria-hidden="true" /></span><span className="hz-cs-store-copy"><small>Store</small><strong data-no-translate>{canteen.name}</strong></span><span className={cn("hz-cs-store-dot", availability.is_active && availability.visibility !== "maintenance" ? "is-live" : "is-paused")} aria-hidden="true" /></button>
+          <p className="hz-cs-section-label">Workspace</p>
           <nav className="hz-canteen-sidebar-nav" aria-label="Canteen dashboard sections">
             {sidebarSections.map((item) => { const { key, label, icon: Icon } = item; const count = "count" in item ? item.count : 0; return <button key={key} type="button" title={sidebarCollapsed ? label : undefined} aria-current={tab === key ? "page" : undefined} onClick={() => selectSection(key)} className={cn("hz-canteen-side-link", tab === key && "is-active")}><Icon aria-hidden="true" /><span>{label}</span>{count > 0 && <span className="hz-canteen-side-count">{count}</span>}</button>; })}
           </nav>
           <div className="hz-canteen-sidebar-footer">
+            <p className="hz-cs-section-label">Others</p>
             <button type="button" aria-current={tab === "settings" ? "page" : undefined} onClick={() => selectSection("settings")} className={cn("hz-canteen-side-link", tab === "settings" && "is-active")}><Settings aria-hidden="true" /><span>Settings</span></button>
             <button type="button" onClick={() => setOwnerFeedbackOpen(true)} className="hz-canteen-side-link"><CircleHelp aria-hidden="true" /><span>Help &amp; Support</span></button>
-            <div className="hz-canteen-plan-card"><Store aria-hidden="true" /><div><strong data-no-translate>{canteen.name}</strong><span>Active canteen</span></div></div>
+            <div className="hz-canteen-plan-card"><span className="hz-cs-avatar" aria-hidden="true">{(canteen.name.trim()[0] ?? "H").toUpperCase()}</span><div><strong data-no-translate>{canteen.name}</strong><span>Canteen owner</span></div><button type="button" className="hz-cs-owner-logout" onClick={onSignOut} aria-label="Log out" title="Log out"><LogOut aria-hidden="true" /></button></div>
           </div>
         </aside>
         <main className="hz-canteen-main"><div className="hz-canteen-content">
@@ -1575,7 +1586,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <div className="mt-6"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} /></div>
         ) : tab === "menu" ? (
           <div className="mt-6">
-            <button disabled={menuSaving} onClick={() => { setErr(""); setFoodImageFile(null); setFoodImagePreview(null); setEditing({ veg: true, available: true }); }} className="flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"><Plus className="h-4 w-4" /> Add item</button>
+            <div className="hz-menu-toolbar"><div><p className="hz-canteen-eyebrow">Menu</p><h2 className="hz-page-title">Product List</h2><p className="hz-page-sub">{menu.length} items · {menu.filter((item) => item.available).length} available</p></div><button disabled={menuSaving} onClick={() => { setErr(""); setFoodImageFile(null); setFoodImagePreview(null); setEditing({ veg: true, available: true }); }} className="hz-primary-pill flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"><Plus className="h-4 w-4" /> Add item</button></div>
             {editing && (
               <form key={editing.id ?? "new"} onSubmit={save} className="glass-red mt-4 grid gap-3 rounded-3xl p-5 sm:grid-cols-2">
                 <input name="name" defaultValue={editing.name} placeholder="Item name" className={field} />
@@ -1616,19 +1627,25 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               </form>
             )}
             {menuActionError && <p role="alert" className="mt-3 rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-primary-bright">{menuActionError}</p>}
-            <div className="mt-5 space-y-3">
-              {!menu.length && <p className="rounded-3xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Your menu is empty. Add your first item — it goes live for customers instantly.</p>}
+            <div className="hz-menu-board mt-5">
+              {!menu.length && <p className="hz-menu-empty rounded-3xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Your menu is empty. Add your first item — it goes live for customers instantly.</p>}
               {menu.map((m) => (
-                <div key={m.id} className={cn("flex items-center gap-4 rounded-3xl border border-border bg-card p-4", !m.available && "opacity-60")}>
-                  <img src={foodImage(m.image)} alt="" className="h-14 w-14 rounded-xl object-cover" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">{m.name}</p>
-                    <p className="text-xs text-muted-foreground"><span>{m.category}</span> · ₹{m.price} · {m.prep_minutes}m{m.stock != null && <> · {m.stock} <span>in stock</span></>}</p>
+                <article key={m.id} className={cn("hz-menu-card", !m.available && "is-sold-out")}>
+                  <div className="hz-menu-card-photo">{foodImage(m.image) ? <img src={foodImage(m.image)} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" className="hz-photo-fallback" />}{m.tag && <em data-no-translate>{m.tag}</em>}<span className={cn("hz-menu-card-veg", m.veg ? "is-veg" : "is-nonveg")} aria-label={m.veg ? "Veg" : "Non-veg"} /></div>
+                  <div className="hz-menu-card-body">
+                    <p className="hz-menu-card-category" data-no-translate>{m.category}</p>
+                    <p className="hz-menu-card-name truncate">{m.name}</p>
+                    <p className="hz-menu-card-meta">{m.prep_minutes}m{m.stock != null && <> · {m.stock} <span>in stock</span></>}</p>
+                    <div className="hz-menu-card-foot">
+                      <strong>₹{m.price}</strong>
+                      <div className="hz-menu-card-actions">
+                        <button disabled={menuSaving} aria-label={`Edit ${m.name}`} onClick={() => { setFoodImageFile(null); setFoodImagePreview(null); setEditing(m); }} className="hz-menu-icon-btn"><Pencil className="h-3.5 w-3.5" /></button>
+                        <button disabled={pendingMenuMutations.has(m.id)} aria-label={`Delete ${m.name}`} onClick={() => void deleteMenuItem(m)} className="hz-menu-icon-btn"><Trash2 className="h-3.5 w-3.5" /></button>
+                      </div>
+                    </div>
+                    <button disabled={pendingMenuMutations.has(m.id)} onClick={() => void toggleMenuAvailability(m)} className={cn("hz-menu-availability", m.available ? "is-available" : "is-sold-out")}>{m.available ? "Available" : "Sold out"}</button>
                   </div>
-                  <button disabled={pendingMenuMutations.has(m.id)} onClick={() => void toggleMenuAvailability(m)} className={cn("rounded-full px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest disabled:opacity-60", m.available ? "bg-chart-4/20 text-chart-4" : "bg-muted text-muted-foreground")}>{m.available ? "Available" : "Sold out"}</button>
-                  <button disabled={menuSaving} aria-label={`Edit ${m.name}`} onClick={() => { setFoodImageFile(null); setFoodImagePreview(null); setEditing(m); }} className="grid h-8 w-8 place-items-center rounded-full border border-border disabled:opacity-50"><Pencil className="h-3.5 w-3.5" /></button>
-                  <button disabled={pendingMenuMutations.has(m.id)} aria-label={`Delete ${m.name}`} onClick={() => void deleteMenuItem(m)} className="grid h-8 w-8 place-items-center rounded-full border border-border disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /></button>
-                </div>
+                </article>
               ))}
             </div>
           </div>

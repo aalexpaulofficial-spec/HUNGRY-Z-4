@@ -77,8 +77,8 @@ beforeEach(() => {
 describe("canteen template save flow", () => {
   it("uploads the selected image, saves crop settings, returns to Menu, and restores the saved crop", async () => {
     const { container } = render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: /CHANGE TEMPLATE/ })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /CHANGE TEMPLATE/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /CHANGE TEMPLATE/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /CHANGE TEMPLATE/i }));
 
     const file = new File([new Uint8Array([1, 2, 3])], "banner.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Choose canteen banner image"), { target: { files: [file] } });
@@ -115,9 +115,9 @@ describe("canteen template save flow", () => {
       banner_crop_zoom: 1.8,
     }));
     expect(mocks.uploadedPath).toMatch(/^canteen-1\//);
-    await waitFor(() => expect(screen.getByRole("button", { name: /MENU/ })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Menu/i })).toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole("button", { name: /CHANGE TEMPLATE/ }));
+    fireEvent.click(screen.getByRole("button", { name: /CHANGE TEMPLATE/i }));
     await waitFor(() => expect(screen.getByRole("slider", { name: "Banner image zoom" })).toHaveValue("1.8"));
     expect(container.querySelector(".cursor-grab img")).toHaveStyle({ transform: "translate(0%, 0%) scale(1.8)" });
   });
@@ -125,7 +125,7 @@ describe("canteen template save flow", () => {
   it("uses one editable search field for physical and on-screen input and closes the keypad on cancel", async () => {
     localStorage.setItem("hungry:offline-menu:canteen-1", JSON.stringify([{ id: "item-1", name: "Lime Soda", price: 30, image: null, category: "Drinks", description: "Fresh lime", stock: 0, available: false }]));
     render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: /OFFLINE POS/ }));
+    fireEvent.click(screen.getByRole("button", { name: /OFFLINE POS/i }));
 
     const search = screen.getByRole("searchbox", { name: "Search POS menu" });
     expect(search).not.toHaveAttribute("readonly");
@@ -188,7 +188,7 @@ describe("canteen template save flow", () => {
       completed: [], paymentMethod: "cash", paymentStatus: "unpaid",
     }));
     render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: /OFFLINE POS/ }));
+    fireEvent.click(screen.getByRole("button", { name: /OFFLINE POS/i }));
 
     const heldSection = screen.getByRole("region", { name: "Held orders" });
     expect(heldSection).toHaveTextContent("H-12345678");
