@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { Eye, EyeOff, KeyRound } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -134,11 +134,11 @@ export function ResetPasswordPage() {
     <main className="hz-auth-rd is-form min-h-screen overflow-x-hidden">
       <div className="hz-auth-shell">
       <header className="hz-form-bar">
-        <Link to="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></Link>
+        <Link to="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/hungryz-logo-h.webp" alt="" /></Link>
         <p className="hz-form-bar-title">Reset Password</p>
         <ThemeToggle className="hz-auth-round" />
       </header>
-      <div className="hz-form-hero" aria-hidden="true"><span className="hz-form-plate is-icon"><KeyRound className="h-12 w-12" /></span></div>
+      <div className="hz-form-hero" aria-hidden="true"><span className="hz-form-plate is-logo"><img src="/hungryz-logo-h.webp" alt="" /></span></div>
       <div className="hz-form-strip"><span>Secure reset link</span><strong>HUNGRY Z</strong></div>
       <section className="hz-auth-body">
         <h1 className="hz-auth-title">Set a new password</h1>

@@ -9,7 +9,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ensureWelcomeEmail, sendRegistrationConfirmation } from "@/lib/hungry.functions";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
-import { ArrowUpRight, Check, ChevronLeft, Eye, EyeOff } from "lucide-react";
+import { Check, ChevronLeft, Eye, EyeOff } from "lucide-react";
 import { BackButton, useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
@@ -19,7 +19,7 @@ import { privacyPolicy, termsConditions } from "@/content/legal";
 import { markStudentIntroCompleted } from "@/components/foodexa/MobileAppIntro";
 
 // Welcome artwork: free-to-use Unsplash photos (Unsplash License), served from Unsplash's image CDN.
-const WELCOME_PHOTO = "https://images.unsplash.com/photo-1742281258189-3b933879867a?w=900&h=1100&fit=crop&q=80";
+const WELCOME_PHOTO = "https://images.unsplash.com/photo-1742281258189-3b933879867a?w=900&h=900&fit=crop&q=80";
 const WELCOME_CARD_A = "https://images.unsplash.com/photo-1694849789325-914b71ab4075?w=240&h=240&fit=crop&q=80";
 const WELCOME_CARD_B = "https://images.unsplash.com/photo-1678569187178-eab3ece6f778?w=240&h=240&fit=crop&q=80";
 
@@ -36,7 +36,7 @@ export const Route = createFileRoute("/auth")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png" }],
+    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png" }],
   }),
   component: AuthPage,
 });
@@ -79,8 +79,8 @@ function AuthPage() {
 
   const welcome = mode === "welcome";
   const homeLink = standaloneApp
-    ? <span className="hz-auth-brand" aria-label="HUNGRY Z"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></span>
-    : <a href="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></a>;
+    ? <span className="hz-auth-brand" aria-label="HUNGRY Z"><img src="/hungryz-logo-h.webp" alt="" /></span>
+    : <a href="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/hungryz-logo-h.webp" alt="" /></a>;
 
   const backButton = !standaloneApp
     ? <BackButton inline />
@@ -93,35 +93,28 @@ function AuthPage() {
           <motion.div key={welcome ? "welcome" : "form"} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }}>
             {welcome ? (
               <>
-                <section className="hz-ob-hero" aria-label="HUNGRY Z">
-                  <img className="hz-ob-photo" src={WELCOME_PHOTO} alt="" />
+                <section className="hz-w3" aria-label="HUNGRY Z">
                   <div className="hz-ob-bar">
                     <span className="hz-ob-bar-start">{!standaloneApp && <BackButton inline />}{homeLink}</span>
                     <ThemeToggle className="hz-auth-round" />
                   </div>
-                  <span className="hz-ob-dot is-a" aria-hidden="true" />
-                  <span className="hz-ob-dot is-b" aria-hidden="true" />
-                  <span className="hz-ob-dot is-c" aria-hidden="true" />
-                  <div className="hz-ob-card is-mint" aria-hidden="true">
-                    <div className="hz-ob-card-top"><img src={WELCOME_CARD_A} alt="" /><span className="hz-ob-arrow"><ArrowUpRight /></span></div>
-                    <p className="hz-ob-card-title">{t("No Queues")}</p>
-                    <p className="hz-ob-card-sub">{t("Order ahead from your campus canteen")}</p>
+                  <h1 className="hz-w3-title">
+                    <span className="hz-w3-line">{t("No")} <img className="hz-w3-chip" src={WELCOME_CARD_A} alt="" /> {t("Queues.")}</span>
+                    <span className="hz-w3-line">{t("Save")} <span className="hz-w3-rings" aria-hidden="true"><i /><i /><i /></span> {t("Time.")}</span>
+                    <span className="hz-w3-line is-soft">{t("Save Food.")}</span>
+                  </h1>
+                  <div className="hz-w3-art" aria-hidden="true">
+                    <span className="hz-w3-shape" />
+                    <img className="hz-w3-plate" src={WELCOME_PHOTO} alt="" />
+                    <img className="hz-w3-bite is-a" src={WELCOME_CARD_A} alt="" />
+                    <img className="hz-w3-bite is-b" src={WELCOME_CARD_B} alt="" />
                   </div>
-                  <div className="hz-ob-card is-white" aria-hidden="true">
-                    <div className="hz-ob-card-top"><img src={WELCOME_CARD_B} alt="" /><span className="hz-ob-arrow is-lilac"><ArrowUpRight /></span></div>
-                    <p className="hz-ob-card-title">{t("Pickup Code")}</p>
-                    <p className="hz-ob-card-sub">{t("Collect at your counter, hot and fresh")}</p>
+                  <div className="hz-w3-actions">
+                    <p className="hz-w3-sub">{t("Order from your campus canteen, follow the live countdown and collect with your pickup code.")}</p>
+                    <button type="button" onClick={() => setMode("signup")} className="hz-w3-start">{t("Get Started")}</button>
+                    <p className="hz-auth-switch">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Log in")}</button></p>
                   </div>
                 </section>
-                <div className="hz-ob-copy">
-                  <h1 className="hz-ob-title">{t("No Queues.")}<br />{t("Save Time.")}<br />{t("Save Food.")}</h1>
-                  <p className="hz-ob-sub">{t("Order from your campus canteen, follow the live countdown and collect with your pickup code.")}</p>
-                  <button type="button" onClick={() => setMode("signup")} className="hz-ob-start">
-                    <span>{t("Get Started")}</span>
-                    <span className="hz-ob-start-icon" aria-hidden="true"><ArrowUpRight /></span>
-                  </button>
-                  <p className="hz-auth-switch">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Log in")}</button></p>
-                </div>
               </>
             ) : (
               <>
@@ -131,7 +124,7 @@ function AuthPage() {
                   <ThemeToggle className="hz-auth-round" />
                 </header>
                 <div className="hz-form-hero" aria-hidden="true">
-                  <span className="hz-form-plate"><img src={WELCOME_CARD_A} alt="" /></span>
+                  <span className="hz-form-plate is-logo"><img src="/hungryz-logo-h.webp" alt="" /></span>
                 </div>
                 <div className="hz-form-strip">
                   <span>{mode === "login" ? t("Campus canteen ordering") : t("Student · Faculty · Guest")}</span>

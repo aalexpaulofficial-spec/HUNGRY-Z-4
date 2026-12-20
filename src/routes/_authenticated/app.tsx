@@ -70,7 +70,7 @@ export const Route = createFileRoute("/_authenticated/app")({
   head: () => ({
     links: [
       { rel: "manifest", href: "/manifest-student.webmanifest" },
-      { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png", sizes: "1254x1254" },
+      { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png", sizes: "1254x1254" },
       { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" },
     ],
     meta: [
@@ -552,7 +552,7 @@ function OrderingApp() {
     return (
       <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5">
         <div className="rd-empty max-w-sm">
-          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="mb-2 h-14 w-14 rounded-full object-contain" />
+          <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="mb-2 h-14 w-14 rounded-full object-contain" />
           <p>This account isn't a customer account</p>
           <p>Canteen owners use the Canteen Dashboard. Students, faculty and guests create an account from the sign-up page.</p>
           <button onClick={signOut} className="rd-btn mt-3">Log out</button>
@@ -584,11 +584,11 @@ function OrderingApp() {
       <div className="hz-customer-shell relative mx-auto min-h-screen w-full">
         <header className="rd-header">
           <BackButton inline />
-          <span className="rd-avatar"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" /></span>
-          <div className="rd-hello">
-            <p className="rd-hello-name"><span>Hi,</span> <span data-no-translate>{profile.full_name.trim().split(/\s+/)[0]}</span></p>
-            <p className="rd-hello-sub">Welcome back</p>
-          </div>
+          <span className="rd-avatar"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span>
+          <button type="button" onClick={() => setSwitching(true)} className="rd-hello rd-location" aria-label={`Switch canteen, current: ${canteen.name}`}>
+            <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
+            <span data-no-translate className="rd-location-name">{canteen.name}</span>
+          </button>
           <div className="rd-header-actions">
             <ThemeToggle />
             <span data-hz-notification-bell className="contents"><NotificationBell userId={profile.id} appearance="customer" /></span>
@@ -794,7 +794,7 @@ function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () =>
           <p className="rd-gate-bar-title">Campus Code</p>
           <ThemeToggle className="rd-gate-round" />
         </header>
-        <div className="rd-gate-hero"><span className="rd-gate-plate"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" /></span></div>
+        <div className="rd-gate-hero"><span className="rd-gate-plate"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span></div>
         <div className="rd-gate-strip"><span>Welcome, <span data-no-translate>{name.split(" ")[0]}</span></span><strong>7-character code</strong></div>
         <div className="rd-gate-panel">
           <h1 className="rd-gate-title">Enter your campus code</h1>
@@ -903,9 +903,16 @@ function VegMark({ veg }: { veg: boolean }) {
   return <span role="img" aria-label={veg ? "Veg" : "Non-veg"} title={veg ? "Veg" : "Non-veg"} className={cn("rd-veg", !veg && "is-nonveg")} />;
 }
 
-export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
+/** Stable pastel tone (1-4) per category, so every dish in a category shares one colour. */
+function categoryTone(category: string | null | undefined): number {
+  let h = 0;
+  for (const ch of (category ?? "").trim().toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return (h % 4) + 1;
+}
+
+export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite, tone }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void; tone?: number }) {
   return (
-    <motion.div whileTap={{ scale: 0.985 }} className="rd-food group min-w-0 overflow-hidden">
+    <motion.div whileTap={{ scale: 0.985 }} data-tone={tone ?? categoryTone(item.category)} className="rd-food group min-w-0 overflow-hidden">
       <div className="rd-food-media">
         {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
         {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} />}
@@ -920,7 +927,7 @@ export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavou
         </button>
         {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock max-w-full break-words">{`Only ${item.stock} left`}</p>}
         <div className="rd-food-bottom min-w-0">
-          <span className="rd-price">₹{item.price}</span>
+          <span className="rd-price"><small>Price</small>₹{item.price}</span>
           {item.stock === 0 ? (
             <span className="rd-soldout shrink-0">Sold out</span>
           ) : (
@@ -944,6 +951,11 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
   const [localCategory, setLocalCategory] = useState("All");
   const hasFavourites = menu.some((m) => favourites.includes(m.id));
   const cats = useMemo(() => ["All", ...(hasFavourites ? [FAVOURITES] : []), ...Array.from(new Set(menu.map((m) => m.category)))], [menu, hasFavourites]);
+  // One pastel per category, assigned in menu order so adjacent categories never share a colour.
+  const toneFor = useMemo(() => {
+    const order = Array.from(new Set(menu.map((m) => m.category)));
+    return (category: string) => { const i = order.indexOf(category); return i < 0 ? categoryTone(category) : (i % 4) + 1; };
+  }, [menu]);
   const requested = selectedCategory ?? localCategory;
   const cat = cats.includes(requested) ? requested : "All";
   const setCat = (c: string) => { setLocalCategory(c); onCategoryChange?.(c); };
@@ -971,7 +983,7 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
           <div className="rd-promo-copy">
             <p className="rd-promo-eyebrow">Today's picks</p>
             <p data-no-translate className="rd-promo-title">{featured.name}</p>
-            <p className="rd-promo-price">₹{featured.price} <span>· {featured.prep_minutes} min</span></p>
+            <p className="rd-promo-big">₹{featured.price}</p>
             <button type="button" onClick={() => onOpen(featured)} className="rd-promo-btn">Order now</button>
           </div>
           <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(featured)} className="rd-promo-art"><FoodPhoto item={featured} /></button>
@@ -1001,7 +1013,7 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
           <h2 data-no-translate={cat === "All" || cat === FAVOURITES ? undefined : true}>{cat === "All" ? "On the menu" : cat}</h2>
           <span>{list.length} {list.length === 1 ? "dish" : "dishes"}</span>
         </div>
-        {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+        {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} tone={toneFor(m.category)} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
       </section>
     </div>
   );
@@ -1028,7 +1040,7 @@ function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: 
             <h3 data-no-translate className="rd-detail-title break-words">{item.name}</h3>
             <p className="rd-detail-cat"><span>Category:</span> <span data-no-translate>{item.category}</span></p>
           </div>
-          {item.stock !== 0 && <Stepper qty={qty} onAdd={onAdd} />}
+          <span className="rd-detail-price">₹{item.price * Math.max(qty, 1)}</span>
         </div>
         <div className="rd-detail-meta">
           <span><Clock className="h-4 w-4" aria-hidden="true" />{item.prep_minutes} min</span>
@@ -1050,7 +1062,10 @@ function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: 
           {item.stock === 0 ? (
             <span className="rd-soldout w-full py-3 text-center text-xs">Sold out</span>
           ) : (
-            <button type="button" onClick={() => onAdd(1)} className="rd-btn w-full">Add to cart</button>
+            <>
+              <Stepper qty={qty} onAdd={onAdd} />
+              <button type="button" onClick={() => onAdd(1)} className="rd-btn rd-detail-add">Add to cart</button>
+            </>
           )}
         </div>
       </div>
@@ -1236,8 +1251,8 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteenName, onAdd,
       {canteenName && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Store className="h-3.5 w-3.5 text-[var(--hz-rd-green-text)]" aria-hidden="true" />Ordering from <span data-no-translate className="font-semibold text-foreground">{canteenName}</span></p>}
       <div className="mt-5 space-y-3">
         {cart.map((l) => (
-          <div key={l.item.id} className="rd-card flex items-center gap-3 p-3">
-            <span className="block h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--ink-soft)]"><FoodPhoto item={l.item} className="h-full w-full object-cover" /></span>
+          <div key={l.item.id} className="rd-card rd-cart-line flex items-center gap-3 p-3">
+            <span className="rd-cart-thumb block h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--ink-soft)]"><FoodPhoto item={l.item} className="h-full w-full object-cover" /></span>
             <div className="min-w-0 flex-1">
               <p data-no-translate className="truncate text-sm font-medium">{l.item.name}</p>
               <p className="rd-price mt-0.5">₹{l.item.price}</p>
@@ -1280,7 +1295,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteenName, onAdd,
           <button type="button" onClick={() => setApplied(null)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Remove</button>
         </div>
       ) : (
-        <div className="mt-3 flex gap-2">
+        <div className="rd-coupon mt-3 flex gap-2">
           <input value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20))} placeholder="Enter code" aria-label="Coupon code" className="rd-input min-w-0 flex-1 font-mono uppercase tracking-widest" />
           <button type="button" disabled={checking || !couponInput} onClick={applyCoupon} className="rd-btn-outline shrink-0 disabled:opacity-50">{checking ? "Checking…" : "Apply"}</button>
         </div>
@@ -1439,7 +1454,7 @@ function QrOrderPage({ orderId, order, message }: { orderId: string; order: Orde
       <div className="mx-auto w-full max-w-xl">
         <header className="mb-4 flex items-center gap-3 px-1 py-2">
           <button type="button" onClick={() => navigate({ to: "/app", replace: true })} className="rd-btn-outline min-h-10 px-4 text-xs"><ChevronLeft className="h-4 w-4" />Back to HUNGRY Z</button>
-          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="ml-auto h-9 w-9 rounded-full object-contain" />
+          <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="ml-auto h-9 w-9 rounded-full object-contain" />
         </header>
         <div className="rd-card overflow-hidden">
           {currentOrder ? (
@@ -1911,7 +1926,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
     <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5 py-8" style={{ fontFamily: "Poppins, var(--font-sans, system-ui), sans-serif" }}>
       <form onSubmit={submit} className="rd-card w-full max-w-md space-y-4 p-6" noValidate>
         <div className="text-center">
-          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="mx-auto mb-3 h-14 w-14 rounded-full object-contain" />
+          <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="mx-auto mb-3 h-14 w-14 rounded-full object-contain" />
           <h1 className="text-xl font-semibold">Complete your profile</h1>
           <p className="mt-1 text-sm text-muted-foreground">One quick step before you start ordering.</p>
         </div>
@@ -2068,7 +2083,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
       </div>
 
       <footer className="flex flex-col items-center gap-1.5 pb-2 pt-2 text-center">
-        <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="h-10 w-10 rounded-full object-contain" />
+        <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="h-10 w-10 rounded-full object-contain" />
         <p className="text-sm font-semibold tracking-wide">HUNGRY Z</p>
         <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--hz-rd-green-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
         <p className="text-[11px] text-muted-foreground">Version {HUNGRY_APP_VERSION}</p>

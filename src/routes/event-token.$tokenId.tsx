@@ -42,12 +42,12 @@ function PublicEventTokenPage() {
     return () => { active = false; };
   }, [getToken, tokenId]);
 
-  if (!token && !error) return <GlobalLoadingScreen />;
+  if (!token && !error) return <GlobalLoadingScreen tone="student" />;
 
   return <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
     <section className="w-full max-w-lg rounded-3xl border border-primary/25 bg-card p-5 shadow-[var(--shadow-cinema)] sm:p-8">
       <a href="/" className="flex items-center justify-center gap-2 text-xs font-bold tracking-[0.2em] text-muted-foreground">
-        <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-8 w-8 rounded-full object-contain" />HUNGRY Z
+        <img src="/hungryz-logo-h.webp" alt="" className="h-8 w-8 rounded-full object-contain" />HUNGRY Z
       </a>
       {error && <div role="alert" className="mt-8 rounded-2xl border border-primary/30 bg-primary/5 p-5 text-center"><Ticket className="mx-auto h-8 w-8 text-primary" /><h1 className="mt-3 text-xl font-bold text-foreground">Token unavailable</h1><p className="mt-2 text-sm text-muted-foreground">{error}</p></div>}
       {token && <div className="mt-7 text-center">
