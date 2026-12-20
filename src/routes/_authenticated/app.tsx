@@ -578,6 +578,9 @@ function OrderingApp() {
   const closedNote = canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
   const navTabs = [["home", "Home", Home], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["events", "Events", Ticket], ["you", "You", User]] as const;
   const browsing = tab === "home" || tab === "menu";
+  const scheduledToday = describeTodayHours(canteen, availabilityNow);
+  // A manually opened canteen may have no hours for today; don't show "Closed today" beside "Open now".
+  const todayHours = ordering && scheduledToday === "Closed today" ? "Taking orders now" : scheduledToday;
 
   return (
     <div className="hz-customer-app hz-rd min-h-screen">
@@ -598,16 +601,13 @@ function OrderingApp() {
         <main key={tab} className="hz-customer-content min-w-0">
           {browsing && (
             <div className="mb-4">
-              <button type="button" onClick={() => setSwitching(true)} className="rd-canteen" aria-label={`Change canteen, current: ${canteen.name}`}>
-                <span className="rd-canteen-pin"><MapPin className="h-4 w-4" /></span>
-                <span className="min-w-0 flex-1">
-                  <span data-no-translate className="rd-canteen-name">{canteen.name}</span>
-                  <span className="rd-canteen-meta">
-                    <span className={cn("rd-status", ordering ? "is-open" : "is-closed")}>{ordering ? "Open now" : "Closed now"}</span>
-                    {ordering && <><span aria-hidden="true">·</span><span>{`Today's operating hours: ${describeTodayHours(canteen, availabilityNow)}`}</span></>}
-                  </span>
+              <button type="button" onClick={() => setSwitching(true)} className={cn("rd-hours", ordering ? "is-open" : "is-closed")} aria-label={`${ordering ? "Open now" : "Closed now"}. Today's hours: ${todayHours}. Change canteen, current: ${canteen.name}`}>
+                <span className="rd-hours-icon" aria-hidden="true"><Clock className="h-5 w-5" /></span>
+                <span className="rd-hours-text">
+                  <span className="rd-hours-label">Today's hours</span>
+                  <span className="rd-hours-value">{todayHours}</span>
                 </span>
-                <ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <span className={cn("rd-status", ordering ? "is-open" : "is-closed")}>{ordering ? "Open now" : "Closed"}</span>
               </button>
               {!ordering && <p role="status" className="rd-closed-note">{closedNote}</p>}
             </div>
@@ -816,10 +816,13 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
     list().then(setPub).catch(() => {});
   }, [list]);
   return (
-    <div className="px-5 pb-4">
+    <div className="rd-switch px-5 pb-4">
       <p className="rd-sheet-title">Switch Canteen</p>
-      <h3 className="mt-4 text-xl font-semibold">Where are you eating?</h3>
-      <p className="mt-1 text-sm text-muted-foreground">Enter the code shared by your university or canteen.</p>
+      <div className="rd-switch-hero" aria-hidden="true">
+        <span className="rd-switch-disc"><img src="/hungryz-logo-h.webp" alt="" /></span>
+      </div>
+      <h3 className="rd-switch-title">Where are you eating?</h3>
+      <p className="rd-switch-sub">Enter the code shared by your university or canteen.</p>
       <div className="rd-current-canteen mt-4">
         <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
         <div className="min-w-0 flex-1">
@@ -828,11 +831,11 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
         </div>
         <span className="rd-current-chip"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Current</span>
       </div>
-      <p className="rd-label mb-3 mt-6">Enter another approved code</p>
+      <p className="rd-switch-label">Enter another approved code</p>
       <CodeEntry onJoined={onJoined} cta="Switch canteen" />
       {pub.filter((p) => p.id !== current.id).length > 0 && (
         <>
-          <p className="rd-label mb-3 mt-7">Public canteens</p>
+          <p className="rd-switch-label">Public canteens</p>
           <div className="space-y-2">
             {pub.filter((p) => p.id !== current.id).map((p) => (
               <button
@@ -1332,34 +1335,47 @@ function displayedCustomerOrderStatus(order: Order) {
 function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]; onOpen: (o: Order) => void }) {
   const heading = <div className="mb-4"><h1 className="rd-page-title">Orders</h1><p className="rd-page-sub">Your orders, countdowns and pickup codes will show up here.</p></div>;
   if (!orders.length) return <div>{heading}<Empty title="No orders yet" text="Your orders, countdowns and pickup codes will show up here." /></div>;
+  const card = (o: Order) => {
+    const status = displayedCustomerOrderStatus(o);
+    const first = o.lines[0];
+    const photo = first ? menuItemForLine(menu, first.name) : null;
+    const itemCount = o.lines.reduce((sum, l) => sum + l.qty, 0);
+    return (
+      <button key={o.id} type="button" onClick={() => onOpen(o)} data-status={status} className="rd-order-card w-full min-w-0 text-left">
+        <span className="rd-order-thumb">{photo ? <FoodPhoto item={photo} className="h-full w-full object-cover" /> : <UtensilsCrossed className="h-6 w-6" aria-hidden="true" />}</span>
+        <span className="rd-order-main">
+          <span className="rd-order-top">
+            <span data-no-translate className="rd-order-id">{o.order_number}</span>
+            <span className="rd-order-price">₹{o.total}</span>
+          </span>
+          <span data-no-translate className="rd-order-lines line-clamp-2">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</span>
+          <span className="rd-order-meta">{itemCount} {itemCount === 1 ? "item" : "items"} · {orderPaymentStatusLabel(o.payment_status)}</span>
+          <span className="rd-order-foot">
+            <span className="rd-status" data-status={status}>{ORDER_LABELS[status] ?? status}</span>
+            {status !== "collected" && status !== "cancelled" && <OrderTimePill order={o} />}
+            <span className="rd-order-go" aria-hidden="true"><ChevronRight className="h-4 w-4" /></span>
+          </span>
+        </span>
+      </button>
+    );
+  };
+  const active = orders.filter((o) => { const st = displayedCustomerOrderStatus(o); return st !== "collected" && st !== "cancelled"; });
+  const past = orders.filter((o) => !active.includes(o));
   return (
-    <div className="min-w-0">
+    <div className="rd-orders min-w-0">
       {heading}
-      <div className="grid gap-3 lg:grid-cols-2">
-        {orders.map((o) => {
-          const status = displayedCustomerOrderStatus(o);
-          const first = o.lines[0];
-          const photo = first ? menuItemForLine(menu, first.name) : null;
-          const itemCount = o.lines.reduce((sum, l) => sum + l.qty, 0);
-          return (
-            <button key={o.id} type="button" onClick={() => onOpen(o)} className="rd-card rd-order-card w-full min-w-0 text-left">
-              <span className="rd-order-thumb">{photo ? <FoodPhoto item={photo} className="h-full w-full object-cover" /> : <UtensilsCrossed className="h-6 w-6" aria-hidden="true" />}</span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-start justify-between gap-2">
-                  <span data-no-translate className="line-clamp-2 text-sm font-semibold leading-snug">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</span>
-                  <span className="rd-price shrink-0 text-base">₹{o.total}</span>
-                </span>
-                <span className="mt-1 block text-xs text-muted-foreground"><span data-no-translate>{o.order_number}</span> · {itemCount} {itemCount === 1 ? "item" : "items"} · {orderPaymentStatusLabel(o.payment_status)}</span>
-                <span className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <span className="rd-status" data-status={status}>{ORDER_LABELS[status] ?? status}</span>
-                  {status !== "collected" && status !== "cancelled" && <OrderTimePill order={o} />}
-                  <ChevronRight className="ml-auto h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {active.length > 0 && (
+        <section aria-label="In progress" className="rd-orders-group">
+          <h2 className="rd-orders-h">In progress <span>{active.length}</span></h2>
+          <div className="grid gap-3 lg:grid-cols-2">{active.map(card)}</div>
+        </section>
+      )}
+      {past.length > 0 && (
+        <section aria-label="Past orders" className="rd-orders-group">
+          <h2 className="rd-orders-h">Past orders <span>{past.length}</span></h2>
+          <div className="grid gap-3 lg:grid-cols-2">{past.map(card)}</div>
+        </section>
+      )}
     </div>
   );
 }
@@ -1868,10 +1884,10 @@ function YouRow({ Icon, label, hint, onClick, href, danger }: { Icon: typeof Use
     <>
       <span className={cn("rd-you-icon", danger && "is-danger")}><Icon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" /></span>
       <span className="min-w-0 flex-1">
-        <span className={cn("block text-sm font-medium", danger && "text-[#e5372b]")}>{label}</span>
-        {hint && <span className="block break-words text-xs font-normal text-muted-foreground">{hint}</span>}
+        <span className={cn("rd-you-row-label block", danger && "text-[#e5372b]")}>{label}</span>
+        {hint && <span className="rd-you-row-hint block break-words">{hint}</span>}
       </span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="rd-you-chev" aria-hidden="true"><ChevronRight className="h-4 w-4" /></span>
     </>
   );
   return href
@@ -1881,10 +1897,10 @@ function YouRow({ Icon, label, hint, onClick, href, danger }: { Icon: typeof Use
 
 function YouSection({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-2" aria-label={title}>
-      <div className="px-1">
-        <h2 className="rd-label">{title}</h2>
-        <p className="text-xs text-muted-foreground">{subtitle}</p>
+    <section className="rd-you-section" aria-label={title}>
+      <div className="rd-you-section-head">
+        <h2>{title}</h2>
+        <p>{subtitle}</p>
       </div>
       <div className="rd-card rd-you-list">{children}</div>
     </section>
@@ -1923,7 +1939,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
   }
 
   return (
-    <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5 py-8" style={{ fontFamily: "Poppins, var(--font-sans, system-ui), sans-serif" }}>
+    <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5 py-8">
       <form onSubmit={submit} className="rd-card w-full max-w-md space-y-4 p-6" noValidate>
         <div className="text-center">
           <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="mx-auto mb-3 h-14 w-14 rounded-full object-contain" />
@@ -1934,7 +1950,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
           <p className="mb-2 text-sm font-medium">I am a</p>
           <div className="grid grid-cols-3 gap-2">
             {(["student", "faculty", "guest"] as const).map((r) => (
-              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r} className={cn("min-h-[2.6rem] rounded-full border text-sm font-medium transition", role === r ? "border-transparent bg-[var(--hz-rd-green)] text-[#0a0a0a]" : "border-[var(--border)] text-muted-foreground")}>
+              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r} className={cn("min-h-[2.6rem] rounded-full border text-sm font-medium transition", role === r ? "border-transparent bg-[var(--hz-black)] text-white" : "border-[var(--border)] text-muted-foreground")}>
                 {r === "student" ? "Student" : r === "faculty" ? "Faculty" : "Guest"}
               </button>
             ))}
@@ -2000,34 +2016,40 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <h1 className="rd-page-title">You</h1>
+    <div className="rd-you mx-auto max-w-3xl space-y-6">
+      <h1 className="rd-page-title">Profile</h1>
 
-      <section className="rd-card p-5" aria-label="Profile">
-        <div className="flex items-center gap-4">
-          <span className="rd-you-avatar" aria-hidden="true">{profile.full_name.trim()[0]?.toUpperCase()}</span>
-          <div className="min-w-0 flex-1">
-            <p data-no-translate className="break-words text-lg font-semibold leading-tight">{profile.full_name}</p>
-            <p className="mt-0.5 break-all text-xs text-muted-foreground">{profile.email}</p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {roleLabel && <span className="rd-pill">{roleLabel}</span>}
-              {profile.registration_number && <span className="rd-pill" data-no-translate>{profile.registration_number}</span>}
-            </div>
-          </div>
+      <section className="rd-you-hero" aria-label="Profile">
+        <span className="rd-you-avatar" aria-hidden="true">{profile.full_name.trim()[0]?.toUpperCase()}</span>
+        <p data-no-translate className="rd-you-name break-words">{profile.full_name}</p>
+        <p className="rd-you-email break-all">{profile.email}</p>
+        <div className="rd-you-chips">
+          {roleLabel && <span className="rd-you-chip is-solid">{roleLabel}</span>}
+          {profile.registration_number && <span className="rd-you-chip" data-no-translate>{profile.registration_number}</span>}
         </div>
-        {memberSince && <p className="mt-4 border-t border-border pt-3 text-xs text-muted-foreground">Member since <span className="font-medium text-foreground">{memberSince}</span></p>}
+        {memberSince && <p className="rd-you-since">Member since <strong>{memberSince}</strong></p>}
       </section>
 
-      <section className="rd-card p-5 text-sm" aria-label="Current canteen">
-        <p className="text-xs text-muted-foreground">Current canteen</p>
-        <p data-no-translate className="mt-1 font-semibold">{canteen.name}</p>
-        <p className="text-xs text-muted-foreground">{canteen.university_name} · {canteen.campus_location}</p>
-        <VerifiedCanteenLabel />
+      <div className="rd-you-quick" role="group" aria-label="Shortcuts">
+        <button type="button" onClick={onOrders} className="rd-you-tile is-a"><span className="rd-you-tile-icon"><Receipt className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Orders</span><span className="rd-you-tile-hint">Track &amp; history</span></button>
+        <button type="button" onClick={openNotificationsPanel} className="rd-you-tile is-c"><span className="rd-you-tile-icon"><Bell className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Alerts</span><span className="rd-you-tile-hint">Order updates</span></button>
+        <button type="button" onClick={() => setFeedback({ mode: "rate" })} className="rd-you-tile is-d"><span className="rd-you-tile-icon"><Star className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Rate us</span><span className="rd-you-tile-hint">Share feedback</span></button>
+      </div>
+
+      <section className="rd-you-canteen" aria-label="Current canteen">
+        <span className="rd-you-canteen-icon" aria-hidden="true"><Store className="h-5 w-5" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="rd-you-canteen-label">Current canteen</p>
+          <p data-no-translate className="rd-you-canteen-name break-words">{canteen.name}</p>
+          <p className="rd-you-canteen-meta">{canteen.university_name} · {canteen.campus_location}</p>
+          <VerifiedCanteenLabel />
+        </div>
+        <button type="button" onClick={onSwitch} className="rd-you-switch">Switch</button>
       </section>
 
       {message && <p className="rd-notice" role="status">{message}</p>}
 
-      <YouSection title="Account" subtitle="Your details, orders and alerts">
+      <YouSection title="Account" subtitle="Your details and campus canteen">
         <YouRow Icon={User} label="Personal Details" hint="Name, email, register number and role" onClick={() => setDetailsOpen((open) => !open)} />
         {detailsOpen && (
           <dl className="rd-you-details">
@@ -2039,8 +2061,6 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
             <p className="col-span-full text-xs text-muted-foreground">Need a correction? <a href={correctionMail} className="font-medium text-primary-bright underline">Email HUNGRY Z Support</a> from your account email.</p>
           </dl>
         )}
-        <YouRow Icon={Receipt} label="Your Orders" hint="Track current orders and view past ones" onClick={onOrders} />
-        <YouRow Icon={Bell} label="Notifications" hint="Order updates and push alerts" onClick={openNotificationsPanel} />
         <YouRow Icon={Repeat} label="Switch Canteen" hint="Enter another approved canteen code" onClick={onSwitch} />
       </YouSection>
 
@@ -2063,7 +2083,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
       </YouSection>
 
       <div className="space-y-3">
-        <button type="button" onClick={onSignOut} className="rd-btn-outline w-full"><LogOut className="h-4 w-4" /> Log out</button>
+        <button type="button" onClick={onSignOut} className="rd-btn w-full"><LogOut className="h-4 w-4" /> Log out</button>
         {deleteStep === "idle" && <button type="button" onClick={() => { setMessage(""); setDeleteStep("confirm"); }} className="w-full py-2 text-center text-sm font-medium text-[#e5372b]"><Trash2 className="mr-1.5 inline h-4 w-4 align-[-3px]" aria-hidden="true" />Delete Account</button>}
         {(deleteStep === "confirm" || deleteStep === "sending") && (
           <div className="hz-rd-portal fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget && deleteStep !== "sending") setDeleteStep("idle"); }}>
@@ -2085,7 +2105,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
       <footer className="flex flex-col items-center gap-1.5 pb-2 pt-2 text-center">
         <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="h-10 w-10 rounded-full object-contain" />
         <p className="text-sm font-semibold tracking-wide">HUNGRY Z</p>
-        <p className="text-[11px] font-semibold tracking-[0.18em] text-[var(--hz-rd-green-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
+        <p className="text-[11px] font-bold tracking-[0.18em] text-[var(--hz-orange-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
         <p className="text-[11px] text-muted-foreground">Version {HUNGRY_APP_VERSION}</p>
       </footer>
 
