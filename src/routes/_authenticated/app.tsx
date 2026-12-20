@@ -576,7 +576,7 @@ function OrderingApp() {
   const ordering = canAcceptOrders(canteen, availabilityNow);
   const nextOpen = canteen.availability_mode === "open" ? null : nextScheduledOpening(canteen, availabilityNow);
   const closedNote = canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
-  const navTabs = [["home", "Search", Search], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["events", "Events", Ticket], ["you", "You", User]] as const;
+  const navTabs = [["home", "Home", Home], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["events", "Events", Ticket], ["you", "You", User]] as const;
   const browsing = tab === "home" || tab === "menu";
 
   return (
@@ -586,8 +586,8 @@ function OrderingApp() {
           <BackButton inline />
           <span className="rd-avatar"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" /></span>
           <div className="rd-hello">
-            <p>Welcome back</p>
-            <p data-no-translate>{profile.full_name.trim().split(/\s+/).slice(0, 2).join(" ")}</p>
+            <p className="rd-hello-name"><span>Hi,</span> <span data-no-translate>{profile.full_name.trim().split(/\s+/)[0]}</span></p>
+            <p className="rd-hello-sub">Welcome back</p>
           </div>
           <div className="rd-header-actions">
             <ThemeToggle />
@@ -633,15 +633,15 @@ function OrderingApp() {
             const active = k === "home" ? browsing : tab === k;
             return (
               <button key={k} type="button" aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={() => setTab(k)}>
-                <Icon aria-hidden="true" />
-                {k === "events" && publishedEventCount > 0 && <span className="rd-nav-badge" aria-hidden="true">{publishedEventCount}</span>}
+                <span className="rd-nav-icon"><Icon aria-hidden="true" />{k === "events" && publishedEventCount > 0 && <span className="rd-nav-badge" aria-hidden="true">{publishedEventCount}</span>}</span>
+                <span className="rd-nav-label" aria-hidden="true">{k === "scan" ? "AI" : label}</span>
               </button>
             );
           })}
         </nav>
       </div>
 
-      <Sheet open={!!detail} onClose={() => setDetail(null)}>
+      <Sheet open={!!detail} onClose={() => setDetail(null)} variant="detail">
         {detail && <ItemDetail item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onAdd={(d) => add(detail, d)} favourite={favourites.includes(detail.id)} onToggleFavourite={toggleFavourite} />}
       </Sheet>
       <Sheet open={checkout} onClose={() => setCheckout(false)}>
@@ -787,18 +787,21 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Prom
 
 function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () => void; onSignOut: () => void }) {
   return (
-    <div className="hz-customer-app hz-rd relative min-h-screen px-5 py-10">
-      <div className="relative mx-auto w-full max-w-md">
-        <div className="rd-promo mb-6 flex-col items-center px-6 py-8 text-center">
-          <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="h-16 w-16 rounded-full bg-white object-contain p-1" />
-          <p className="mt-4 text-sm text-white/85">Welcome, <span data-no-translate>{name.split(" ")[0]}</span></p>
-          <h1 className="mt-1 text-2xl font-medium leading-tight">Enter your campus code</h1>
-        </div>
-        <div className="rd-card p-5 sm:p-6">
-          <p className="mb-5 text-center text-sm leading-relaxed text-muted-foreground">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
+    <div className="hz-customer-app hz-rd rd-gate relative min-h-screen">
+      <div className="rd-gate-shell">
+        <header className="rd-gate-bar">
+          <BackButton inline />
+          <p className="rd-gate-bar-title">Campus Code</p>
+          <ThemeToggle className="rd-gate-round" />
+        </header>
+        <div className="rd-gate-hero"><span className="rd-gate-plate"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" /></span></div>
+        <div className="rd-gate-strip"><span>Welcome, <span data-no-translate>{name.split(" ")[0]}</span></span><strong>7-character code</strong></div>
+        <div className="rd-gate-panel">
+          <h1 className="rd-gate-title">Enter your campus code</h1>
+          <p className="rd-gate-sub">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
           <CodeEntry onJoined={onJoined} />
+          <button type="button" onClick={onSignOut} className="rd-btn-outline mt-4 w-full"><LogOut className="h-4 w-4" /> Log out</button>
         </div>
-        <button type="button" onClick={onSignOut} className="rd-btn-outline mt-5 w-full"><LogOut className="h-4 w-4" /> Log out</button>
       </div>
     </div>
   );
@@ -863,13 +866,13 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
   );
 }
 
-function Sheet({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+function Sheet({ open, onClose, children, variant }: { open: boolean; onClose: () => void; children: React.ReactNode; variant?: "detail" }) {
   return (
     <AnimatePresence>
       {open && (
         <>
           <motion.div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div className="rd-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92vh] max-h-[92dvh] max-w-xl overscroll-contain overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+1.5rem)]" initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 30, stiffness: 300 }}>
+          <motion.div className={cn("rd-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92vh] max-h-[92dvh] max-w-xl overscroll-contain overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+1.5rem)]", variant === "detail" && "rd-sheet-detail")} initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 30, stiffness: 300 }}>
             <div className="rd-sheet-handle" aria-hidden="true" />
             <button type="button" onClick={onClose} aria-label="Close" className="rd-sheet-close"><ChevronLeft className="h-5 w-5" /></button>
             {children}
@@ -903,27 +906,27 @@ function VegMark({ veg }: { veg: boolean }) {
 export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
   return (
     <motion.div whileTap={{ scale: 0.985 }} className="rd-food group min-w-0 overflow-hidden">
-      <div className="rd-food-top">
-        <button type="button" onClick={() => onOpen(item)} className="min-w-0 flex-1 text-left">
-          <p data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</p>
-        </button>
-        {onToggleFavourite ? <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} /> : <VegMark veg={item.veg} />}
-      </div>
-      <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)} className="rd-food-img">
-        <FoodPhoto item={item} />
+      <div className="rd-food-media">
         {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
-      </button>
-      {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mb-1 max-w-full break-words">{`Only ${item.stock} left`}</p>}
-      <div className="rd-food-bottom min-w-0">
-        <button type="button" onClick={() => onOpen(item)} className="min-w-0 text-left">
-          <span className="rd-meta">{onToggleFavourite && <VegMark veg={item.veg} />}<Flame aria-hidden="true" />{item.prep_minutes} min</span>
-          <span className="rd-price block">₹{item.price}</span>
+        {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} />}
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)} className="rd-food-img">
+          <FoodPhoto item={item} />
         </button>
-        {item.stock === 0 ? (
-          <span className="rd-soldout shrink-0">Sold out</span>
-        ) : (
-          <button type="button" onClick={() => onAdd(item)} aria-label={`Add ${item.name}`} className="rd-add grid h-9 w-9 shrink-0 place-items-center"><Plus className="h-4 w-4" /></button>
-        )}
+      </div>
+      <div className="rd-food-body min-w-0">
+        <button type="button" onClick={() => onOpen(item)} className="min-w-0 text-left">
+          <p data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</p>
+          <span className="rd-meta"><VegMark veg={item.veg} /><Clock aria-hidden="true" />{item.prep_minutes} min</span>
+        </button>
+        {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock max-w-full break-words">{`Only ${item.stock} left`}</p>}
+        <div className="rd-food-bottom min-w-0">
+          <span className="rd-price">₹{item.price}</span>
+          {item.stock === 0 ? (
+            <span className="rd-soldout shrink-0">Sold out</span>
+          ) : (
+            <button type="button" onClick={() => onAdd(item)} aria-label={`Add ${item.name}`} className="rd-add grid h-9 w-9 shrink-0 place-items-center"><Plus className="h-4 w-4" /></button>
+          )}
+        </div>
       </div>
     </motion.div>
   );
@@ -968,7 +971,7 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
           <div className="rd-promo-copy">
             <p className="rd-promo-eyebrow">Today's picks</p>
             <p data-no-translate className="rd-promo-title">{featured.name}</p>
-            <p className="rd-promo-price">₹{featured.price} <span className="text-xs font-normal text-white/80">· {featured.prep_minutes} min</span></p>
+            <p className="rd-promo-price">₹{featured.price} <span>· {featured.prep_minutes} min</span></p>
             <button type="button" onClick={() => onOpen(featured)} className="rd-promo-btn">Order now</button>
           </div>
           <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(featured)} className="rd-promo-art"><FoodPhoto item={featured} /></button>
@@ -976,16 +979,17 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
       )}
 
       <section aria-label="Categories">
-        <div className="rd-section-head"><h2>Categories</h2>{cat !== "All" && <button type="button" onClick={() => setCat("All")}>See all</button>}</div>
-        <div className="rd-chips">
+        <div className="rd-section-head"><h2>Categories</h2>{cat !== "All" && <button type="button" onClick={() => setCat("All")}>See All</button>}</div>
+        <div className="rd-cats">
           {cats.map((c) => {
             const special = c === "All" || c === FAVOURITES;
             const thumb = special ? undefined : categoryThumb(menu, c);
             return (
-              <button key={c} type="button" data-no-translate={special ? undefined : true} aria-pressed={cat === c} onClick={() => setCat(c)} className={cn("rd-chip", (special || !thumb) && "is-plain")}>
-                {c === FAVOURITES && <Heart aria-hidden="true" className="h-3.5 w-3.5 fill-current text-[var(--hz-rd-heart)]" />}
-                {thumb && <img src={foodImage(thumb.image)} alt="" loading="lazy" />}
-                {c}
+              <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)} className="rd-cat">
+                <span className="rd-cat-bubble" aria-hidden="true">
+                  {c === "All" ? <UtensilsCrossed className="h-6 w-6" /> : c === FAVOURITES ? <Heart className="h-6 w-6 fill-current" /> : thumb ? <img src={foodImage(thumb.image)} alt="" loading="lazy" /> : <UtensilsCrossed className="h-6 w-6" />}
+                </span>
+                <span data-no-translate={special ? undefined : true} className="rd-cat-label">{c}</span>
               </button>
             );
           })}
@@ -999,41 +1003,56 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
         </div>
         {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
       </section>
-
-      {templateBanner}
     </div>
   );
 }
 
 function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; qty: number; onAdd: (d: number) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const longDescription = (item.description ?? "").length > 140;
   return (
-    <div className="px-5 pb-2">
+    <div className="rd-detail">
       <p className="rd-sheet-title">Details</p>
       {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} className="rd-heart-detail" />}
-      <div className="rd-detail-img mt-4"><FoodPhoto item={item} /></div>
-      <div className="mt-5 flex items-start justify-between gap-4">
-        <h3 data-no-translate className="rd-detail-title min-w-0 break-words">{item.name}</h3>
-        <p className="rd-detail-price">₹{item.price}</p>
+      <div className="rd-detail-hero">
+        <div className="rd-detail-img"><FoodPhoto item={item} /></div>
+        {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
       </div>
-      <div className="rd-detail-meta">
-        <span><Flame className="h-4 w-4 text-[var(--hz-rd-fire)]" aria-hidden="true" />{item.prep_minutes} min</span>
-        <span><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
-        {item.counter && <span data-no-translate><Store className="h-4 w-4 text-[var(--hz-rd-star)]" aria-hidden="true" />{item.counter}</span>}
+      <div className="rd-detail-total">
+        <span>Total price</span>
+        <strong>₹{item.price * Math.max(qty, 1)}</strong>
       </div>
-      {item.description && <><p className="rd-detail-h">Description</p><p data-no-translate className="rd-detail-desc">{item.description}</p></>}
-      {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mt-3">{`Only ${item.stock} left`}</p>}
-      <div className="rd-detail-bar">
-        {item.stock === 0 ? (
+      <div className="rd-detail-panel">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h3 data-no-translate className="rd-detail-title break-words">{item.name}</h3>
+            <p className="rd-detail-cat"><span>Category:</span> <span data-no-translate>{item.category}</span></p>
+          </div>
+          {item.stock !== 0 && <Stepper qty={qty} onAdd={onAdd} />}
+        </div>
+        <div className="rd-detail-meta">
+          <span><Clock className="h-4 w-4" aria-hidden="true" />{item.prep_minutes} min</span>
+          <span><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
+          {item.counter && <span data-no-translate><Store className="h-4 w-4" aria-hidden="true" />{item.counter}</span>}
+          <span>₹{item.price} each</span>
+        </div>
+        {item.description && (
           <>
-            <span data-no-translate className="rd-pill">{item.category}</span>
-            <span className="rd-soldout px-5 py-3 text-xs">Sold out</span>
-          </>
-        ) : (
-          <>
-            <Stepper qty={qty} onAdd={onAdd} />
-            <button type="button" onClick={() => onAdd(1)} className="rd-btn flex-1 sm:flex-none">Add to cart</button>
+            <p className="rd-detail-h">Description</p>
+            <p className={cn("rd-detail-desc", longDescription && !expanded && "is-clamped")}>
+              <span data-no-translate>{item.description}</span>
+            </p>
+            {longDescription && <button type="button" className="rd-detail-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "See less" : "See more"}</button>}
           </>
         )}
+        {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mt-3">{`Only ${item.stock} left`}</p>}
+        <div className="rd-detail-bar">
+          {item.stock === 0 ? (
+            <span className="rd-soldout w-full py-3 text-center text-xs">Sold out</span>
+          ) : (
+            <button type="button" onClick={() => onAdd(1)} className="rd-btn w-full">Add to cart</button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1043,7 +1062,7 @@ function Stepper({ qty, onAdd }: { qty: number; onAdd: (d: number) => void }) {
   return (
     <div className="rd-stepper">
       <button type="button" aria-label="Remove one" onClick={() => onAdd(-1)} disabled={qty === 0} className="disabled:opacity-40"><Minus className="h-4 w-4" /></button>
-      <span>{String(qty).padStart(2, "0")}</span>
+      <span aria-live="polite">{qty}</span>
       <button type="button" aria-label="Add one" onClick={() => onAdd(1)}><Plus className="h-4 w-4" /></button>
     </div>
   );
@@ -1730,10 +1749,10 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
         {!collected && <OrderCountdown order={order} />}
         {collected && <OrderExperienceRating order={order} onFeedback={() => setSupport({ mode: "student-report", category: "Feedback" })} />}
         {!collected && (
-          <div className="rd-promo w-full flex-col items-center p-4 text-center sm:p-5">
-            <p className="text-xs text-white/85">Pickup code</p>
-            <p className="mt-1 text-3xl font-semibold tracking-[0.3em]">{order.pickup_code}</p>
-            <p className="mt-2 flex flex-wrap justify-center gap-x-1 text-center text-xs text-white/85"><span>Show this code at</span> <span data-no-translate>{order.counter || "the canteen counter"}</span></p>
+          <div className="rd-pickup-card">
+            <p className="rd-pickup-label">Pickup code</p>
+            <p className="rd-pickup-code">{order.pickup_code}</p>
+            <p className="rd-pickup-note"><span>Show this code at</span> <span data-no-translate>{order.counter || "the canteen counter"}</span></p>
           </div>
         )}
         <div className="rd-soft p-4">
@@ -1900,7 +1919,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
           <p className="mb-2 text-sm font-medium">I am a</p>
           <div className="grid grid-cols-3 gap-2">
             {(["student", "faculty", "guest"] as const).map((r) => (
-              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r} className={cn("min-h-[2.6rem] rounded-full border text-sm font-medium transition", role === r ? "border-transparent bg-[var(--hz-rd-green)] text-white" : "border-[var(--border)] text-muted-foreground")}>
+              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r} className={cn("min-h-[2.6rem] rounded-full border text-sm font-medium transition", role === r ? "border-transparent bg-[var(--hz-rd-green)] text-[#0a0a0a]" : "border-[var(--border)] text-muted-foreground")}>
                 {r === "student" ? "Student" : r === "faculty" ? "Faculty" : "Guest"}
               </button>
             ))}

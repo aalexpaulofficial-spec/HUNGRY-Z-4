@@ -131,18 +131,18 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <main className="hz-auth-rd min-h-screen overflow-x-hidden">
+    <main className="hz-auth-rd is-form min-h-screen overflow-x-hidden">
       <div className="hz-auth-shell">
-      <section className="hz-auth-hero" aria-label="HUNGRY Z">
-        <div className="hz-auth-hero-bar">
-          <Link to="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></Link>
-          <ThemeToggle className="hz-auth-round" />
-        </div>
-        <span className="hz-auth-lock" aria-hidden="true"><KeyRound className="h-10 w-10" /></span>
-      </section>
+      <header className="hz-form-bar">
+        <Link to="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></Link>
+        <p className="hz-form-bar-title">Reset Password</p>
+        <ThemeToggle className="hz-auth-round" />
+      </header>
+      <div className="hz-form-hero" aria-hidden="true"><span className="hz-form-plate is-icon"><KeyRound className="h-12 w-12" /></span></div>
+      <div className="hz-form-strip"><span>Secure reset link</span><strong>HUNGRY Z</strong></div>
       <section className="hz-auth-body">
-        <h1 className="hz-auth-title text-center">Set a new password</h1>
-        <p className="hz-auth-sub text-center">Choose a new password with at least 8 characters.</p>
+        <h1 className="hz-auth-title">Set a new password</h1>
+        <p className="hz-auth-sub">Choose a new password with at least 8 characters.</p>
         {!ready ? <p role="status" className="mt-5 text-center text-sm text-muted-foreground">Checking your secure reset link…</p> : hasSession ? (
           <form onSubmit={submit} className="mt-6 space-y-4">
             <label className="block space-y-2 text-sm text-muted-foreground">
@@ -168,7 +168,7 @@ export function ResetPasswordPage() {
             {!message && <button disabled={busy} className="hz-auth-btn disabled:opacity-60">{busy ? "Updating…" : "Update Password"}</button>}
           </form>
         ) : <p role="alert" className="mt-5 text-center text-sm leading-relaxed text-muted-foreground">{error || "This reset link is invalid, expired, or has already been used. Request a new password reset email from the login page."}</p>}
-        {ready && <p className="mt-5 text-center text-sm text-muted-foreground"><Link to="/auth" search={{ mode: "login" }} className="font-semibold text-[var(--hz-rd-green-text)]">Return to Login</Link></p>}
+        {ready && <p className="mt-5 text-center text-sm text-muted-foreground"><Link to="/auth" search={{ mode: "login" }} className="font-bold text-foreground underline underline-offset-4">Return to Login</Link></p>}
       </section>
       </div>
     </main>

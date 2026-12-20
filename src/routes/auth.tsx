@@ -9,15 +9,19 @@ import { useServerFn } from "@tanstack/react-start";
 import { ensureWelcomeEmail, sendRegistrationConfirmation } from "@/lib/hungry.functions";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
-import { ChevronLeft, Eye, EyeOff } from "lucide-react";
-import heroFood from "@/assets/food-burger.jpg";
-import { useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
+import { ArrowUpRight, Check, ChevronLeft, Eye, EyeOff } from "lucide-react";
+import { BackButton, useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
 import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { markStudentIntroCompleted } from "@/components/foodexa/MobileAppIntro";
+
+// Welcome artwork: free-to-use Unsplash photos (Unsplash License), served from Unsplash's image CDN.
+const WELCOME_PHOTO = "https://images.unsplash.com/photo-1742281258189-3b933879867a?w=900&h=1100&fit=crop&q=80";
+const WELCOME_CARD_A = "https://images.unsplash.com/photo-1694849789325-914b71ab4075?w=240&h=240&fit=crop&q=80";
+const WELCOME_CARD_B = "https://images.unsplash.com/photo-1678569187178-eab3ece6f778?w=240&h=240&fit=crop&q=80";
 
 export const PASSWORD_RESET_REDIRECT_URL = "https://hungryz.in/reset-password";
 
@@ -32,7 +36,7 @@ export const Route = createFileRoute("/auth")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "preconnect", href: "https://fonts.googleapis.com" }, { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" }, { rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png" }],
+    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png" }],
   }),
   component: AuthPage,
 });
@@ -78,51 +82,75 @@ function AuthPage() {
     ? <span className="hz-auth-brand" aria-label="HUNGRY Z"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></span>
     : <a href="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" /></a>;
 
+  const backButton = !standaloneApp
+    ? <BackButton inline />
+    : <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="hz-auth-round"><ChevronLeft className="h-5 w-5" /></button>;
+
   return (
     <div className={cn("hz-auth-rd min-h-screen overflow-x-hidden", welcome && "is-welcome")}>
       <div className="hz-auth-shell">
-        <section className="hz-auth-hero" aria-label="HUNGRY Z">
-          <div className="hz-auth-hero-bar">
-            {!standaloneApp ? <span aria-hidden="true" className="h-11 w-11" /> : welcome ? homeLink : <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="hz-auth-round"><ChevronLeft className="h-5 w-5" /></button>}
-            <ThemeToggle className="hz-auth-round" />
-          </div>
-          <h1 className="hz-auth-headline">{t("Food That Feels")}<br />{t("Just Right…")}</h1>
-          <div className="hz-auth-art">
-            <img src={heroFood} alt="" />
-            <span className="hz-auth-tag is-left">{t("No Queues")}</span>
-            <span className="hz-auth-tag is-right">{t("Save Food")}</span>
-          </div>
-        </section>
-
-        <div className="hz-auth-body">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={mode} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }}>
-              {welcome ? (
-                <div className="text-center">
-                  <h2 className="hz-auth-title">{t("Welcome Back")}</h2>
-                  <p className="hz-auth-sub">{t("Good to see you again. Order from your campus canteen without waiting in line.")}</p>
-                  <div className="mt-7 grid gap-3">
-                    <button type="button" onClick={() => setMode("signup")} className="hz-auth-btn">{t("Sign Up")}</button>
-                    <button type="button" onClick={() => setMode("login")} className="hz-auth-btn-outline">{t("Log in")}</button>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={welcome ? "welcome" : "form"} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }}>
+            {welcome ? (
+              <>
+                <section className="hz-ob-hero" aria-label="HUNGRY Z">
+                  <img className="hz-ob-photo" src={WELCOME_PHOTO} alt="" />
+                  <div className="hz-ob-bar">
+                    <span className="hz-ob-bar-start">{!standaloneApp && <BackButton inline />}{homeLink}</span>
+                    <ThemeToggle className="hz-auth-round" />
                   </div>
-                  <p className="hz-auth-switch">{t("New here?")} <button type="button" onClick={() => setMode("signup")}>{t("Create an account")}</button></p>
-                  <p className="mt-6 text-[11px] font-semibold tracking-[0.14em] text-[var(--hz-rd-green-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
+                  <span className="hz-ob-dot is-a" aria-hidden="true" />
+                  <span className="hz-ob-dot is-b" aria-hidden="true" />
+                  <span className="hz-ob-dot is-c" aria-hidden="true" />
+                  <div className="hz-ob-card is-mint" aria-hidden="true">
+                    <div className="hz-ob-card-top"><img src={WELCOME_CARD_A} alt="" /><span className="hz-ob-arrow"><ArrowUpRight /></span></div>
+                    <p className="hz-ob-card-title">{t("No Queues")}</p>
+                    <p className="hz-ob-card-sub">{t("Order ahead from your campus canteen")}</p>
+                  </div>
+                  <div className="hz-ob-card is-white" aria-hidden="true">
+                    <div className="hz-ob-card-top"><img src={WELCOME_CARD_B} alt="" /><span className="hz-ob-arrow is-lilac"><ArrowUpRight /></span></div>
+                    <p className="hz-ob-card-title">{t("Pickup Code")}</p>
+                    <p className="hz-ob-card-sub">{t("Collect at your counter, hot and fresh")}</p>
+                  </div>
+                </section>
+                <div className="hz-ob-copy">
+                  <h1 className="hz-ob-title">{t("No Queues.")}<br />{t("Save Time.")}<br />{t("Save Food.")}</h1>
+                  <p className="hz-ob-sub">{t("Order from your campus canteen, follow the live countdown and collect with your pickup code.")}</p>
+                  <button type="button" onClick={() => setMode("signup")} className="hz-ob-start">
+                    <span>{t("Get Started")}</span>
+                    <span className="hz-ob-start-icon" aria-hidden="true"><ArrowUpRight /></span>
+                  </button>
+                  <p className="hz-auth-switch">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Log in")}</button></p>
                 </div>
-              ) : (
-                <>
-                  <h2 className="hz-auth-title text-center">{mode === "login" ? t("Welcome Back") : t("Create Account")}</h2>
-                  <p className="hz-auth-sub mb-6 text-center">{mode === "login" ? t("Log in to order from your campus canteen.") : t("Join HUNGRY Z as a student, faculty member or guest.")}</p>
+              </>
+            ) : (
+              <>
+                <header className="hz-form-bar">
+                  {backButton}
+                  <p className="hz-form-bar-title">{mode === "login" ? t("Sign In") : t("Create Account")}</p>
+                  <ThemeToggle className="hz-auth-round" />
+                </header>
+                <div className="hz-form-hero" aria-hidden="true">
+                  <span className="hz-form-plate"><img src={WELCOME_CARD_A} alt="" /></span>
+                </div>
+                <div className="hz-form-strip">
+                  <span>{mode === "login" ? t("Campus canteen ordering") : t("Student · Faculty · Guest")}</span>
+                  <strong>HUNGRY Z</strong>
+                </div>
+                <div className="hz-auth-body">
+                  <h2 className="hz-auth-title">{mode === "login" ? t("Welcome Back") : t("Create Account")}</h2>
+                  <p className="hz-auth-sub mb-6">{mode === "login" ? t("Log in to order from your campus canteen.") : t("Join HUNGRY Z as a student, faculty member or guest.")}</p>
                   {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} />}
                   <p className="hz-auth-switch">
                     {mode === "login"
                       ? <>{t("New here?")} <button type="button" onClick={() => setMode("signup")}>{t("Sign Up")}</button></>
                       : <>{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Log in")}</button></>}
                   </p>
-                </>
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </div>
+                </div>
+              </>
+            )}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );
@@ -210,13 +238,14 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
   if (sent)
     return (
       <div className="py-6 text-center">
-        <div className="text-2xl font-semibold">Account created</div>
+        <span className="hz-auth-done" aria-hidden="true"><Check className="h-8 w-8" strokeWidth={2.5} /></span>
+        <div className="mt-4 text-2xl font-bold tracking-tight">Account created</div>
         {sent.confirmationSent === true ? (
           <p role="status" className="mt-3 text-sm text-muted-foreground">
             Thank you for registering with HUNGRY Z! A confirmation email has been sent to your registered email address. Please check your Inbox. If you cannot find it, kindly check your Spam or Junk folder.
           </p>
         ) : sent.confirmationSent === false ? (
-          <p role="status" className="mt-3 text-sm text-amber-700 dark:text-amber-300">
+          <p role="status" className="mt-3 text-sm text-[#c54910]">
             Your account was created successfully, but delivery of the confirmation email could not be confirmed. Please check your email later or contact HUNGRY Z support.
           </p>
         ) : (
@@ -224,7 +253,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
             {t("Log in with")} <span className="text-foreground">{sent.email}</span> {t("and your password to continue.")}
           </p>
         )}
-        <button onClick={onDone} className="mt-6 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground">
+        <button onClick={onDone} className="hz-auth-btn mt-6">
           {t("Go to Login")}
         </button>
       </div>
@@ -449,7 +478,7 @@ function ForgotPasswordDialog({ initialEmail, onClose }: { initialEmail: string;
             <label htmlFor="reset-email" className="block text-sm text-muted-foreground">Enter your registered email address.</label>
             <input id="reset-email" name="resetEmail" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.currentTarget.value)} className={field} />
             {error && <p role="alert" className="text-sm text-primary-bright">{error}</p>}
-            <button disabled={busy} className="w-full rounded-full bg-primary py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">{busy ? "Sending…" : "Send reset link"}</button>
+            <button disabled={busy} className="hz-auth-btn disabled:opacity-60">{busy ? "Sending…" : "Send reset link"}</button>
           </form>
         )}
       </section>
