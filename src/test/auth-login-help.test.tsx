@@ -58,12 +58,23 @@ describe("HUNGRY Z authentication", () => {
     expect(create).toBeDisabled();
     expect(screen.getByText("Please agree to continue.")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Privacy Policy" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("Privacy Policy");
-    fireEvent.keyDown(window, { key: "Escape" });
-    fireEvent.click(screen.getByRole("button", { name: "Terms & Conditions" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("Terms & Conditions");
-    fireEvent.keyDown(window, { key: "Escape" });
+    // Both the Google consent line and the agreement checkbox link to the same legal modals.
+    const privacyButtons = screen.getAllByRole("button", { name: "Privacy Policy" });
+    const termsButtons = screen.getAllByRole("button", { name: "Terms & Conditions" });
+    expect(privacyButtons).toHaveLength(2);
+    expect(termsButtons).toHaveLength(2);
+    for (const button of privacyButtons) {
+      fireEvent.click(button);
+      expect(screen.getByRole("dialog")).toHaveTextContent("Privacy Policy");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
+    for (const button of termsButtons) {
+      fireEvent.click(button);
+      expect(screen.getByRole("dialog")).toHaveTextContent("Terms & Conditions");
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
 
     fireEvent.click(screen.getByRole("checkbox"));
     expect(create).toBeEnabled();
@@ -173,15 +184,16 @@ describe("HUNGRY Z authentication", () => {
   it("keeps the existing login and social destinations", () => {
     render(<LoginForm language="en" />);
     const social = [
-      ["Instagram", HUNGRY_SOCIAL_LINKS.instagram],
-      ["WhatsApp", HUNGRY_SOCIAL_LINKS.whatsapp],
-      ["LinkedIn", HUNGRY_SOCIAL_LINKS.linkedin],
+      ["Instagram", HUNGRY_SOCIAL_LINKS.instagram, "/social-instagram-email.png?v=3"],
+      ["WhatsApp", HUNGRY_SOCIAL_LINKS.whatsapp, "/social-whatsapp-email.png?v=3"],
+      ["LinkedIn", HUNGRY_SOCIAL_LINKS.linkedin, "/social-linkedin-email.png?v=3"],
     ] as const;
-    for (const [name, href] of social) {
+    for (const [name, href, icon] of social) {
       const link = screen.getByRole("link", { name: `Follow HUNGRY Z on ${name}` });
       expect(link).toHaveAttribute("href", href);
       expect(link).toHaveAttribute("target", "_blank");
-      expect(link.querySelector("img")).toHaveAttribute("src", "/Red%20Social%20Media%20Icons%20Trio.png");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+      expect(link.querySelector("img")).toHaveAttribute("src", icon);
     }
   });
 });

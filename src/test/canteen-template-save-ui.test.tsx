@@ -60,6 +60,8 @@ vi.mock("@/lib/hungry.functions", () => ({
   saveCanteenAvailability: vi.fn(),
   submitSupportRequest: vi.fn(),
   ownerUpdateOrderStatus: vi.fn(),
+  ownerDelayOrder: vi.fn(),
+  syncDueOrders: vi.fn(async () => ({ advanced: 0 })),
 }));
 vi.mock("@/lib/back-nav", () => ({ BackButton: () => null, useBackStep: () => undefined }));
 
@@ -74,7 +76,9 @@ beforeEach(() => {
   vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:banner-preview", revokeObjectURL: vi.fn() });
 });
 
-describe("canteen template save flow", () => {
+// These tests mount the entire canteen dashboard (a very large DOM). They pass in
+// ~1–5 s alone but slow down several times when the whole suite runs in parallel.
+describe("canteen template save flow", { timeout: 30_000 }, () => {
   it("uploads the selected image, saves crop settings, returns to Menu, and restores the saved crop", async () => {
     const { container } = render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
     await waitFor(() => expect(screen.getByRole("button", { name: /CHANGE TEMPLATE/i })).toBeInTheDocument());
@@ -125,27 +129,31 @@ describe("canteen template save flow", () => {
   it("uses one editable search field for physical and on-screen input and closes the keypad on cancel", async () => {
     localStorage.setItem("hungry:offline-menu:canteen-1", JSON.stringify([{ id: "item-1", name: "Lime Soda", price: 30, image: null, category: "Drinks", description: "Fresh lime", stock: 0, available: false }]));
     render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: /OFFLINE POS/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^OFFLINE POS$/i }));
 
     const search = screen.getByRole("searchbox", { name: "Search POS menu" });
+    // Scope lookups to the POS areas: whole-page role queries over the full dashboard are slow in jsdom.
+    const keypad = () => within(screen.getByRole("group", { name: "On-screen search keyboard" }));
+    const searchField = within(search.closest("label")!);
+    const menuPanel = within(search.closest(".hz-pos-menu-panel") as HTMLElement);
     expect(search).not.toHaveAttribute("readonly");
     expect(screen.getByRole("group", { name: "On-screen search keyboard" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "A" }));
-    fireEvent.click(screen.getByRole("button", { name: "2" }));
+    fireEvent.click(keypad().getByRole("button", { name: "A" }));
+    fireEvent.click(keypad().getByRole("button", { name: "2" }));
     expect(search).toHaveValue("A2");
-    fireEvent.click(screen.getByRole("button", { name: "Backspace" }));
+    fireEvent.click(keypad().getByRole("button", { name: "Backspace" }));
     expect(search).toHaveValue("A");
-    fireEvent.click(screen.getByRole("button", { name: "Space" }));
+    fireEvent.click(keypad().getByRole("button", { name: "Space" }));
     expect(search).toHaveValue("A ");
-    fireEvent.click(screen.getByRole("button", { name: "123" }));
-    fireEvent.click(screen.getByRole("button", { name: "!" }));
+    fireEvent.click(keypad().getByRole("button", { name: "123" }));
+    fireEvent.click(keypad().getByRole("button", { name: "!" }));
     expect(search).toHaveValue("A !");
-    fireEvent.click(screen.getByRole("button", { name: "ABC" }));
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    fireEvent.click(keypad().getByRole("button", { name: "ABC" }));
+    fireEvent.click(searchField.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
-    fireEvent.click(screen.getByRole("button", { name: "A" }));
+    fireEvent.click(keypad().getByRole("button", { name: "A" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "Hide keypad" }));
+    fireEvent.click(keypad().getByRole("button", { name: "Hide keypad" }));
     expect(screen.queryByRole("group", { name: "On-screen search keyboard" })).not.toBeInTheDocument();
     fireEvent.focus(search);
     expect(screen.getByRole("group", { name: "On-screen search keyboard" })).toBeInTheDocument();
@@ -155,7 +163,7 @@ describe("canteen template save flow", () => {
     expect(search).toHaveValue("A");
     fireEvent.focus(search);
     expect(screen.getByRole("group", { name: "On-screen search keyboard" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    fireEvent.click(searchField.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
 
     const searchBounds = { top: -60, bottom: -20, left: 0, right: 300, width: 300, height: 40, x: 0, y: -60, toJSON: () => ({}) };
@@ -165,7 +173,7 @@ describe("canteen template save flow", () => {
     vi.restoreAllMocks();
 
     fireEvent.focus(search);
-    fireEvent.click(screen.getByRole("button", { name: "Add Lime Soda, ₹30" }));
+    fireEvent.click(menuPanel.getByRole("button", { name: "Add Lime Soda, ₹30" }));
     expect(screen.queryByRole("group", { name: "On-screen search keyboard" })).not.toBeInTheDocument();
     const currentBill = screen.getByRole("complementary", { name: "Current counter bill" });
     expect(currentBill).toHaveTextContent("Lime Soda");
@@ -176,9 +184,9 @@ describe("canteen template save flow", () => {
     expect(search).not.toHaveAttribute("readonly");
     fireEvent.change(search, { target: { value: "lime" } });
     expect(search).toHaveValue("lime");
-    expect(screen.getByRole("button", { name: "Add Lime Soda, ₹30" })).toBeInTheDocument();
+    expect(menuPanel.getByRole("button", { name: "Add Lime Soda, ₹30" })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "tea" } });
-    expect(screen.queryByRole("button", { name: "Add Lime Soda, ₹30" })).not.toBeInTheDocument();
+    expect(menuPanel.queryByRole("button", { name: "Add Lime Soda, ₹30" })).not.toBeInTheDocument();
   });
 
   it("shows complete held-order cards without a nested scroller and resumes the saved bill", () => {
@@ -188,7 +196,7 @@ describe("canteen template save flow", () => {
       completed: [], paymentMethod: "cash", paymentStatus: "unpaid",
     }));
     render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: /OFFLINE POS/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^OFFLINE POS$/i }));
 
     const heldSection = screen.getByRole("region", { name: "Held orders" });
     expect(heldSection).toHaveTextContent("H-12345678");

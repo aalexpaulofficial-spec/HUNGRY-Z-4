@@ -9,6 +9,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    // Several suites mount the full dashboards in jsdom; one worker per logical core
+    // oversubscribes typical dev machines and causes spurious timeouts.
+    maxWorkers: "50%",
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

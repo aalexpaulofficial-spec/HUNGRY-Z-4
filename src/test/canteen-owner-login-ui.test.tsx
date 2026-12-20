@@ -14,30 +14,27 @@ import { CanteenSection } from "@/components/foodexa/CanteenSection";
 describe("canteen owner login UI", () => {
   afterEach(() => cleanup());
 
-  it("requires both registration PDFs and rejects non-PDF file selections", async () => {
+  // Registration was simplified (migration 0028): no FSSAI or owner-ID documents,
+  // only the six contact fields plus an optional canteen photo.
+  it("validates the simplified registration fields and only accepts image files for the optional photo", async () => {
     render(<CanteenSection />);
-    const fssaiPdf = screen.getByLabelText(/FSSAI Licence Document/) as HTMLInputElement;
-    const ownerIdPdf = screen.getByLabelText(/Owner Government ID/) as HTMLInputElement;
-    expect(fssaiPdf.accept).toBe("application/pdf,.pdf");
-    expect(ownerIdPdf.accept).toBe("application/pdf,.pdf");
+    expect(screen.queryByLabelText(/FSSAI/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/government ID/i)).not.toBeInTheDocument();
 
-    fireEvent.change(fssaiPdf, { target: { files: [new File(["not pdf"], "notes.txt", { type: "text/plain" })] } });
-    expect(await screen.findByText("Choose a PDF file.")).toBeInTheDocument();
+    const photo = screen.getByLabelText("Upload canteen photo") as HTMLInputElement;
+    expect(photo.accept).toBe("image/jpeg,image/png,image/webp,image/avif");
+    fireEvent.change(photo, { target: { files: [new File(["not an image"], "notes.pdf", { type: "application/pdf" })] } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Choose a JPG, PNG, WebP, or AVIF image.");
+    expect(screen.getByText("No photo selected")).toBeInTheDocument();
 
-    for (const [label, value] of [
-      ["Owner full name", "Alex Paul"],
-      ["Owner phone number", "+919876543210"],
-      ["Contact email", "owner@example.com"],
-      ["Canteen name", "Campus Cafe"],
-      ["University / campus name", "Example University"],
-      ["Campus address / city", "Campus Road"],
-      ["FSSAI licence number", "FSSAI12345"],
-      ["Owner government ID (Aadhaar / PAN no.)", "ABCD1234"],
-    ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
     fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    for (const message of ["Enter the owner's name", "Enter a valid phone number", "Enter a valid email", "Enter the canteen name", "Enter the university / campus", "Enter the campus location"]) {
+      expect(await screen.findByText(message)).toBeInTheDocument();
+    }
 
-    expect(await screen.findByText("Upload the FSSAI licence document PDF.")).toBeInTheDocument();
-    expect(screen.getByText("Upload the owner's Aadhaar / PAN PDF.")).toBeInTheDocument();
+    fireEvent.change(photo, { target: { files: [new File(["png"], "canteen.png", { type: "image/png" })] } });
+    expect(await screen.findByText("canteen.png")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("shows separate labeled owner credentials and preserves the registration link below them", async () => {

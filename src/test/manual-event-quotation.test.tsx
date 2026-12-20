@@ -34,7 +34,8 @@ vi.mock("@/integrations/supabase/client", () => ({
 import { EventCapacityPanel } from "@/components/foodexa/EventCapacityPanel";
 import { createFacultyEvent, deleteFacultyEvent, reviewFacultyEventQuotation, submitFacultyEventQuotation, updateFacultyEventLogo, updateFacultyEventServedQuantities } from "@/lib/hungry.functions";
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); fixtures.events = []; fixtures.realtimeCallbacks = []; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); canvasSpies.splice(0).forEach((spy) => spy.mockRestore()); fixtures.events = []; fixtures.realtimeCallbacks = []; });
+const canvasSpies: { mockRestore: () => void }[] = [];
 
 function event(overrides: Record<string, unknown> = {}) {
   return {
@@ -128,7 +129,9 @@ describe("manual quotation for message-only faculty requests", () => {
 
     const servedSummary = await screen.findByRole("region", { name: "Actual food quantities served" });
     expect(servedSummary).toHaveTextContent("Chicken Biryani");
-    expect(servedSummary).toHaveTextContent("Originally requested: Not specified");
+    // The faculty message "MAKE 10 CHICKEN BIRYANI" is the original request (see faculty-event-quantities).
+    expect(servedSummary).toHaveTextContent("Originally requested: 10");
+    expect(servedSummary).toHaveTextContent("Remaining: 10");
     expect(servedSummary).toHaveTextContent("Actual served: 0");
     expect(servedSummary).toHaveTextContent("Last updated: Not updated yet");
 
@@ -163,10 +166,15 @@ describe("manual quotation for message-only faculty requests", () => {
     vi.mocked(createFacultyEvent).mockResolvedValue({ id: "event-2", event_code: "7654321", serial_number: 2 } as never);
     vi.mocked(updateFacultyEventLogo).mockResolvedValue({ oldPath: null } as never);
     fixtures.upload.mockResolvedValue({ data: { path: "" }, error: null });
-    const { container } = render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" userId="faculty-1" />);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 1600, height: 1000, close: vi.fn() })));
+    canvasSpies.push(
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D),
+      vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => callback(new Blob(["cropped"], { type: "image/png" }))),
+    );
+    render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" userId="faculty-1" />);
 
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Faculty Fellowship" } });
-    fireEvent.change(screen.getByLabelText("Faculty event details"), { target: { value: "Annual gathering" } });
+    fireEvent.change(screen.getByLabelText("About your event (optional)"), { target: { value: "Annual gathering" } });
     fireEvent.change(screen.getByLabelText("Event date"), { target: { value: "2026-12-01" } });
     fireEvent.change(screen.getByLabelText("Event venue"), { target: { value: "Main Hall" } });
     fireEvent.change(screen.getByLabelText("7-digit Event Code"), { target: { value: "7654321" } });
@@ -177,21 +185,28 @@ describe("manual quotation for message-only faculty requests", () => {
     expect(logoInput.closest("div[aria-label='Event logo upload']")!.compareDocumentPosition(screen.getByLabelText("Event date")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(logoInput, { target: { files: [logo] } });
     expect(screen.getByText("Selected file:").parentElement).toHaveTextContent("event.png");
-    expect(container.querySelector('img[alt="Event logo preview"]')).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Draggable event logo crop preview" }).querySelector("img")).toHaveAttribute("src");
 
     fireEvent.change(logoInput, { target: { files: [new File(["new logo"], "replacement.jpg", { type: "image/jpeg" })] } });
     expect(screen.getByText("Selected file:").parentElement).toHaveTextContent("replacement.jpg");
     fireEvent.click(screen.getByRole("button", { name: "Remove image" }));
     expect(screen.queryByText(/Selected file:/)).not.toBeInTheDocument();
-    expect(container.querySelector('img[alt="Event logo preview"]')).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Draggable event logo crop preview" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Event image preview frame")).toBeInTheDocument();
     fireEvent.change(logoInput, { target: { files: [logo] } });
-    fireEvent.click(screen.getByRole("button", { name: "6. Submit Food Request" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send event request" }));
 
-    await waitFor(() => expect(fixtures.upload).toHaveBeenCalledWith(
-      expect.stringMatching(/^faculty-1\/event-2\/[0-9a-f-]+\.png$/), logo,
-      { contentType: "image/png", cacheControl: "3600", upsert: false },
-    ));
-    expect(updateFacultyEventLogo).toHaveBeenCalledWith({ data: { eventId: "event-2", imagePath: expect.stringMatching(/^faculty-1\/event-2\/[0-9a-f-]+\.png$/) } });
+    // "Adjust event image" is on by default: the original is kept as source-<name>,
+    // then the 16:10 cropped copy is uploaded to the event path.
+    await waitFor(() => expect(updateFacultyEventLogo).toHaveBeenCalledWith({ data: { eventId: "event-2", imagePath: expect.stringMatching(/^faculty-1\/event-2\/[0-9a-f-]+\.png$/) } }));
+    const savedPath = (vi.mocked(updateFacultyEventLogo).mock.calls[0]![0] as unknown as { data: { imagePath: string } }).data.imagePath;
+    expect(fixtures.upload).toHaveBeenNthCalledWith(1, savedPath.replace(/([^/]+)$/, "source-$1"), logo, { contentType: "image/png", cacheControl: "3600", upsert: false });
+    const [croppedPath, croppedFile, croppedOptions] = fixtures.upload.mock.calls[1] as unknown as [string, File, unknown];
+    expect(croppedPath).toBe(savedPath);
+    expect(croppedFile).not.toBe(logo);
+    expect(croppedFile).toMatchObject({ name: "event.png", type: "image/png" });
+    expect(croppedOptions).toEqual({ contentType: "image/png", cacheControl: "3600", upsert: false });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("renders signed event logos in Faculty and Canteen event cards", async () => {

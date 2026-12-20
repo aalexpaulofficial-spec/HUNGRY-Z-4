@@ -12,13 +12,13 @@ export function useSessionState<T>(key: string, initialValue: T, isValid?: (valu
       if (valid) {
         try { window.localStorage.setItem(key, saved); } catch { /* Keep legacy tab state if durable storage is unavailable. */ }
       }
-      return valid ? parsed : initialValue;
+      return valid ? (parsed as T) : initialValue;
     } catch {
       try {
         const saved = window.sessionStorage.getItem(key);
         if (saved == null) return initialValue;
         const parsed: unknown = JSON.parse(saved);
-        return !isValid || isValid(parsed) ? parsed : initialValue;
+        return !isValid || isValid(parsed) ? (parsed as T) : initialValue;
       } catch { return initialValue; }
     }
   });

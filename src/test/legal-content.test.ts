@@ -23,7 +23,8 @@ describe("published HUNGRY Z legal content", () => {
     const privacy = allText(privacyPolicy);
     const terms = allText(termsConditions);
     expect(privacy).toContain("refund amount and status are shown in order details");
-    expect(terms).toContain("does not automatically qualify it for a refund");
+    expect(terms).toContain("customer refund requests remain subject to eligibility review");
+    expect(terms).toContain("a request or processing status does not mean the refund is complete");
     expect(terms).toContain("5–7 business working days");
     expect(terms).toContain("only after payment gateway confirmation");
   });

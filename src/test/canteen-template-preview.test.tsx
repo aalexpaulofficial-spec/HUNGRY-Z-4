@@ -39,7 +39,8 @@ describe("canteen template crop preview", () => {
     }
 
     const dragSurface = container.querySelector(".cursor-grab") as HTMLElement;
-    Object.defineProperty(dragSurface, "getBoundingClientRect", { value: () => ({ width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 }) });
+    // Drag distance is measured against the rendered banner image, not the outer frame.
+    Object.defineProperty(dragSurface.querySelector("img")!, "getBoundingClientRect", { value: () => ({ width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 }) });
     const pointer = (name: string, x: number, y: number) => {
       const event = new Event(name, { bubbles: true });
       Object.defineProperties(event, { pointerId: { value: 7 }, clientX: { value: x }, clientY: { value: y } });

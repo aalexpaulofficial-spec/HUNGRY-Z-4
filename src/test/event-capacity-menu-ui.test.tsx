@@ -45,7 +45,7 @@ function fillEventBasics() {
 }
 
 async function submitFoodRequest() {
-  fireEvent.submit(screen.getByRole("button", { name: "6. Submit Food Request" }).closest("form")!);
+  fireEvent.submit(screen.getByRole("button", { name: "Send event request" }).closest("form")!);
 }
 
 describe("faculty event food request menu", () => {
@@ -74,7 +74,7 @@ describe("faculty event food request menu", () => {
     vi.mocked(createFacultyEvent).mockResolvedValue({ event_code: "1000002", serial_number: 1 } as never);
     render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" />);
     fillEventBasics();
-    fireEvent.click(await screen.findByRole("button", { name: "Open FLAMES menu" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose food from FLAMES menu" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add one DOSA" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "FLAMES Menu" })).not.toBeInTheDocument());
@@ -86,9 +86,9 @@ describe("faculty event food request menu", () => {
   it("hides menu cards until MENU opens and preserves selections across closing and reopening", async () => {
     render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" />);
 
-    const menuButton = await screen.findByRole("button", { name: "Open FLAMES menu" });
-    const detailsField = screen.getByLabelText("Faculty event details");
-    expect(screen.getByText("FACULTY EVENT DETAILS")).toBeInTheDocument();
+    const menuButton = await screen.findByRole("button", { name: "Choose food from FLAMES menu" });
+    const detailsField = screen.getByLabelText("About your event (optional)");
+    expect(screen.getByText("ABOUT YOUR EVENT (OPTIONAL)")).toBeInTheDocument();
     expect(detailsField).toHaveClass("text-foreground");
     expect(detailsField.parentElement).toHaveClass("border-primary/45", "bg-primary/[0.06]");
     expect(screen.queryByText("DOSA")).not.toBeInTheDocument();

@@ -411,7 +411,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
         const eventImage = eventLogoUrls[event.id] ?? requestedFoodImage ?? foodImage("food-indian");
         return <article key={event.id} className={mode === "canteen" ? "hz-canteen-event-card rounded-3xl border border-border bg-card p-4" : "rounded-3xl border border-border bg-card p-5"}>
           {mode === "canteen" ? <div className="hz-faculty-event-overview">
-            <div className="hz-faculty-event-photo"><img src={eventImage} alt={`${event.name} event food`} loading="lazy" /></div>
+            <div className="hz-faculty-event-photo"><img src={eventImage} alt={eventLogoUrls[event.id] ? `${event.name} event logo` : `${event.name} event food`} loading="lazy" /></div>
             <div className="hz-faculty-event-details">
               <div className="hz-faculty-event-topline"><div><p className="text-xs font-black tracking-[0.15em] text-primary">{formatFacultyEventSerial(event.serial_number)}</p><span className={`mt-2 inline-flex rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-[0.12em] ${eventStatusClass(event.status)}`}>{eventStatusLabel(event.status)}</span></div><span className="hz-faculty-event-token-badge"><Ticket className="h-4 w-4" />{issued}/{event.approved_capacity} tokens issued</span></div>
               <h3 data-no-translate className="display hz-faculty-event-name">{event.name}</h3>

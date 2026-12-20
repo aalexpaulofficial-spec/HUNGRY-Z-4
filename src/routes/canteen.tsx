@@ -333,7 +333,7 @@ function readOfflinePOS(canteenId: string): OfflinePOSState {
     const saved = JSON.parse(localStorage.getItem(offlinePOSStorageKey(canteenId)) ?? "null") as Partial<OfflinePOSState> | null;
     const validLine = (line: unknown): line is POSLine => !!line && typeof line === "object" &&
       "id" in line && typeof line.id === "string" && "name" in line && typeof line.name === "string" &&
-      "price" in line && Number.isInteger(line.price) && line.price >= 0 && "qty" in line && Number.isInteger(line.qty) && line.qty > 0;
+      "price" in line && typeof line.price === "number" && Number.isInteger(line.price) && line.price >= 0 && "qty" in line && typeof line.qty === "number" && Number.isInteger(line.qty) && line.qty > 0;
     const paymentMethod = saved?.paymentMethod === "upi" || saved?.paymentMethod === "card" ? saved.paymentMethod : "cash";
     return {
       current: Array.isArray(saved?.current) ? saved.current.filter(validLine) : [],
