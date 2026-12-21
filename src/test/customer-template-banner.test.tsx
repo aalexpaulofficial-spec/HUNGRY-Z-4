@@ -43,7 +43,7 @@ describe("customer Home banner template consistency", () => {
     expect(customerHome?.querySelector("img")?.style.cssText).toBe(ownerPreview?.querySelector("img")?.style.cssText);
   });
 
-  it("keeps Today's picks and leaves the owner banner off Home once the menu is live", () => {
+  it("shows Popular Now and leaves the owner banner off Home once the menu is live", () => {
     const canteen = {
       id: "canteen-1", name: "North Canteen", university_name: "Example University", campus_location: "Main Block",
       visibility: "public", is_active: true, availability_mode: "schedule" as const,
@@ -55,6 +55,6 @@ describe("customer Home banner template consistency", () => {
     render(<HomeTab menu={menu} canteen={canteen} template={template} onOpen={vi.fn()} onAdd={vi.fn()} goMenu={vi.fn()} />);
 
     expect(screen.queryByTestId("canteen-template-banner")).toBeNull();
-    expect(screen.getByRole("region", { name: "Today's picks" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Popular Now" })).toBeInTheDocument();
   });
 });

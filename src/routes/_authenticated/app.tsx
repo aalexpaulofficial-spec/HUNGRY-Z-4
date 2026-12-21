@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2 } from "lucide-react";
+import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, Moon } from "lucide-react";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -576,7 +576,7 @@ function OrderingApp() {
   const ordering = canAcceptOrders(canteen, availabilityNow);
   const nextOpen = canteen.availability_mode === "open" ? null : nextScheduledOpening(canteen, availabilityNow);
   const closedNote = canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
-  const navTabs = [["home", "Home", Home], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["events", "Events", Ticket], ["you", "You", User]] as const;
+  const navTabs = [["home", "Home", Home], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["you", "You", User]] as const;
   const browsing = tab === "home" || tab === "menu";
   const scheduledToday = describeTodayHours(canteen, availabilityNow);
   // A manually opened canteen may have no hours for today; don't show "Closed today" beside "Open now".
@@ -586,57 +586,48 @@ function OrderingApp() {
     <div className="hz-customer-app hz-rd min-h-screen">
       <div className="hz-customer-shell relative mx-auto min-h-screen w-full">
         <header className="rd-header">
-          <BackButton inline />
-          <span className="rd-avatar"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span>
-          <button type="button" onClick={() => setSwitching(true)} className="rd-hello rd-location" aria-label={`Switch canteen, current: ${canteen.name}`}>
-            <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span data-no-translate className="rd-location-name">{canteen.name}</span>
+          <span className={cn("rd-header-start", tab === "home" && "is-home")}><BackButton inline /><span className="rd-avatar"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span></span>
+          <button type="button" onClick={() => setSwitching(true)} className="rd-hello rd-location" title={`Today's hours: ${todayHours}`} aria-label={`Switch canteen, current: ${canteen.name}. ${ordering ? "Open now" : "Closed now"}. Today's hours: ${todayHours}`}>
+            <span className="rd-location-label">Ordering from: <span className={cn("rd-location-status", ordering ? "is-open" : "is-closed")}>{ordering ? "Open" : "Closed"}</span></span>
+            <span className="rd-location-line">
+              <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
+              <span data-no-translate className="rd-location-name">{canteen.name}</span>
+            </span>
           </button>
           <div className="rd-header-actions">
-            <ThemeToggle />
             <span data-hz-notification-bell className="contents"><NotificationBell userId={profile.id} appearance="customer" /></span>
           </div>
         </header>
 
         <main key={tab} className="hz-customer-content min-w-0">
-          {browsing && (
-            <div className="mb-4">
-              <button type="button" onClick={() => setSwitching(true)} className={cn("rd-hours", ordering ? "is-open" : "is-closed")} aria-label={`${ordering ? "Open now" : "Closed now"}. Today's hours: ${todayHours}. Change canteen, current: ${canteen.name}`}>
-                <span className="rd-hours-icon" aria-hidden="true"><Clock className="h-5 w-5" /></span>
-                <span className="rd-hours-text">
-                  <span className="rd-hours-label">Today's hours</span>
-                  <span className="rd-hours-value">{todayHours}</span>
-                </span>
-                <span className={cn("rd-status", ordering ? "is-open" : "is-closed")}>{ordering ? "Open now" : "Closed"}</span>
-              </button>
-              {!ordering && <p role="status" className="rd-closed-note">{closedNote}</p>}
-            </div>
-          )}
+          {browsing && <h1 className="rd-hero-title">Hungry?<br />Skip The Queue!</h1>}
+          {browsing && !ordering && <p role="status" className="rd-closed-note">{closedNote} <span className="rd-closed-hours">Today: {todayHours}</span></p>}
           {browsing && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); }} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} />}
           {tab === "events" && (profile.role === "faculty"
             ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
           {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} />}
           {tab === "scan" && canUseHungryAi(profile.role) && <ScannerTab userId={profile.id} />}
-          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => setTab("orders")} />}
+          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => setTab("orders")} onEvents={() => setTab("events")} eventCount={publishedEventCount} />}
         </main>
 
-        {count > 0 && !checkout && (
-          <motion.button initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} onClick={() => setCheckout(true)} className="rd-cart-float">
-            <span className="flex min-w-0 items-center gap-2 text-sm font-medium"><ShoppingBag className="h-4 w-4 shrink-0" /> <span className="truncate">{`${count} ${count === 1 ? "item" : "items"}`} · ₹{subtotal}</span></span>
-            <span className="rd-cart-go">View cart</span>
-          </motion.button>
-        )}
-
         <nav aria-label="Main navigation" className="rd-nav">
-          {navTabs.map(([k, label, Icon]) => {
+          {navTabs.map(([k, label, Icon], index) => {
             const active = k === "home" ? browsing : tab === k;
-            return (
+            const tabButton = (
               <button key={k} type="button" aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={() => setTab(k)}>
-                <span className="rd-nav-icon"><Icon aria-hidden="true" />{k === "events" && publishedEventCount > 0 && <span className="rd-nav-badge" aria-hidden="true">{publishedEventCount}</span>}</span>
+                <span className="rd-nav-icon"><Icon aria-hidden="true" />{k === "you" && publishedEventCount > 0 && <span className="rd-nav-badge" aria-hidden="true">{publishedEventCount}</span>}</span>
                 <span className="rd-nav-label" aria-hidden="true">{k === "scan" ? "AI" : label}</span>
               </button>
             );
+            if (index !== 2) return tabButton;
+            return [
+              <button key="cart" type="button" className="rd-nav-cart" aria-label={count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}, ₹${subtotal}` : "Cart is empty — browse the menu"} onClick={() => { if (count > 0) setCheckout(true); else setTab("home"); }}>
+                <ShoppingBag aria-hidden="true" />
+                {count > 0 && <span className="rd-nav-cart-count" aria-hidden="true">{count}</span>}
+              </button>,
+              tabButton,
+            ];
           })}
         </nav>
       </div>
@@ -913,9 +904,9 @@ function categoryTone(category: string | null | undefined): number {
   return (h % 4) + 1;
 }
 
-export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite, tone }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void; tone?: number }) {
+export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite, tone, wide = false }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void; tone?: number; wide?: boolean }) {
   return (
-    <motion.div whileTap={{ scale: 0.985 }} data-tone={tone ?? categoryTone(item.category)} className="rd-food group min-w-0 overflow-hidden">
+    <motion.div whileTap={{ scale: 0.985 }} data-tone={tone ?? categoryTone(item.category)} className={cn("rd-food group min-w-0 overflow-hidden", wide && "is-wide")}>
       <div className="rd-food-media">
         {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
         {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} />}
@@ -924,13 +915,13 @@ export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavou
         </button>
       </div>
       <div className="rd-food-body min-w-0">
-        <button type="button" onClick={() => onOpen(item)} className="min-w-0 text-left">
-          <p data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</p>
-          <span className="rd-meta"><VegMark veg={item.veg} /><Clock aria-hidden="true" />{item.prep_minutes} min</span>
+        <button type="button" onClick={() => onOpen(item)} className="rd-food-head min-w-0 text-left">
+          <span className="rd-food-title-row"><span data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</span><VegMark veg={item.veg} /></span>
+          <span className="rd-food-pills"><span>{item.prep_minutes} min</span><span>{item.veg ? "Veg" : "Non-veg"}</span></span>
         </button>
         {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock max-w-full break-words">{`Only ${item.stock} left`}</p>}
         <div className="rd-food-bottom min-w-0">
-          <span className="rd-price"><small>Price</small>₹{item.price}</span>
+          <span className="rd-price">₹{item.price}</span>
           {item.stock === 0 ? (
             <span className="rd-soldout shrink-0">Sold out</span>
           ) : (
@@ -964,7 +955,10 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
   const setCat = (c: string) => { setLocalCategory(c); onCategoryChange?.(c); };
   const query = q.trim().toLowerCase();
   const list = useMemo(() => menu.filter((m) => (cat === "All" || (cat === FAVOURITES ? favourites.includes(m.id) : m.category === cat)) && (!vegOnly || m.veg) && (!query || m.name.toLowerCase().includes(query) || m.category.toLowerCase().includes(query))), [menu, cat, vegOnly, query, favourites]);
-  const featured = menu.find((m) => m.tag && m.stock !== 0) ?? menu.find((m) => m.stock !== 0 && foodImage(m.image)) ?? null;
+  const [showAll, setShowAll] = useState(false);
+  // Popular Now: tagged dishes first, as a horizontal rail; the rest of the menu follows as Recommended.
+  const popular = useMemo(() => [...list.filter((m) => m.tag), ...list.filter((m) => !m.tag)].slice(0, Math.min(6, Math.ceil(list.length / 2))), [list]);
+  const recommended = useMemo(() => list.filter((m) => !popular.includes(m)), [list, popular]);
   const templateBanner = template ? <section aria-label={canteen.name}><div className="rd-section-head"><h2 data-no-translate>{canteen.name}</h2></div><div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={() => setCat("All")} /></div></section> : null;
 
   if (!menu.length) return <div className="rd-stack">{templateBanner}<Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} /></div>;
@@ -981,17 +975,6 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
         </button>
       </div>
 
-      {featured && !query && (
-        <section className="rd-promo" aria-label="Today's picks">
-          <div className="rd-promo-copy">
-            <p className="rd-promo-eyebrow">Today's picks</p>
-            <p data-no-translate className="rd-promo-title">{featured.name}</p>
-            <p className="rd-promo-big">₹{featured.price}</p>
-            <button type="button" onClick={() => onOpen(featured)} className="rd-promo-btn">Order now</button>
-          </div>
-          <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(featured)} className="rd-promo-art"><FoodPhoto item={featured} /></button>
-        </section>
-      )}
 
       <section aria-label="Categories">
         <div className="rd-section-head"><h2>Categories</h2>{cat !== "All" && <button type="button" onClick={() => setCat("All")}>See All</button>}</div>
@@ -1011,53 +994,64 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCatego
         </div>
       </section>
 
-      <section aria-label="Dishes">
+      <section aria-label="Popular Now">
         <div className="rd-section-head">
-          <h2 data-no-translate={cat === "All" || cat === FAVOURITES ? undefined : true}>{cat === "All" ? "On the menu" : cat}</h2>
-          <span>{list.length} {list.length === 1 ? "dish" : "dishes"}</span>
+          <h2 data-no-translate={cat === "All" || cat === FAVOURITES ? undefined : true}>{cat === "All" ? "Popular Now" : cat}</h2>
+          {list.length > 2 && <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>{showAll ? "Show less" : "See All"}</button>}
         </div>
-        {list.length ? <div className="rd-grid">{list.map((m) => <FoodCard key={m.id} item={m} tone={toneFor(m.category)} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+        {list.length ? (
+          <div className={showAll ? "rd-grid" : "rd-rail"}>{(showAll ? list : popular).map((m) => <FoodCard key={m.id} item={m} tone={toneFor(m.category)} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div>
+        ) : <Empty title="No dishes found" text="Try another search or choose a different category." />}
       </section>
+      {!showAll && recommended.length > 0 && (
+        <section aria-label="Recommended">
+          <div className="rd-section-head"><h2>Recommended</h2><button type="button" onClick={() => setShowAll(true)}>See All</button></div>
+          <div className="rd-wide-list">{recommended.map((m) => <FoodCard key={m.id} item={m} wide tone={toneFor(m.category)} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div>
+        </section>
+      )}
     </div>
   );
 }
 
 function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; qty: number; onAdd: (d: number) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
   const [expanded, setExpanded] = useState(false);
-  const longDescription = (item.description ?? "").length > 140;
+  const description = item.description ?? "";
+  const longDescription = description.length > 120;
+  const shownDescription = longDescription && !expanded ? `${description.slice(0, 115).trimEnd()}…` : description;
   return (
     <div className="rd-detail">
       <p className="rd-sheet-title">Details</p>
       {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} className="rd-heart-detail" />}
       <div className="rd-detail-hero">
+        <span className="rd-detail-curve" aria-hidden="true" />
         <div className="rd-detail-img"><FoodPhoto item={item} /></div>
-        {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
-      </div>
-      <div className="rd-detail-total">
-        <span>Total price</span>
-        <strong>₹{item.price * Math.max(qty, 1)}</strong>
+        <span className="rd-detail-dots" aria-hidden="true"><i /><i className="is-on" /><i /></span>
       </div>
       <div className="rd-detail-panel">
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h3 data-no-translate className="rd-detail-title break-words">{item.name}</h3>
-            <p className="rd-detail-cat"><span>Category:</span> <span data-no-translate>{item.category}</span></p>
-          </div>
+        <div className="rd-detail-head">
+          <h3 data-no-translate className="rd-detail-title break-words">{item.name}</h3>
           <span className="rd-detail-price">₹{item.price * Math.max(qty, 1)}</span>
         </div>
+        {qty > 1 && <p className="rd-detail-unit">₹{item.price} each</p>}
         <div className="rd-detail-meta">
-          <span><Clock className="h-4 w-4" aria-hidden="true" />{item.prep_minutes} min</span>
-          <span><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
-          {item.counter && <span data-no-translate><Store className="h-4 w-4" aria-hidden="true" />{item.counter}</span>}
-          <span>₹{item.price} each</span>
+          {item.tag && <span data-no-translate className="is-tag">{item.tag}</span>}
+          <span data-no-translate>{item.category}</span>
+          <span>{item.prep_minutes} min</span>
+          <span className="is-veg"><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
         </div>
-        {item.description && (
+        <div className="rd-detail-facts">
+          <span className="is-a"><small>Prep time</small><strong>{item.prep_minutes} min</strong></span>
+          <span className="is-b"><small>Type</small><strong>{item.veg ? "Veg" : "Non-veg"}</strong></span>
+          <span className="is-c"><small>Category</small><strong data-no-translate>{item.category}</strong></span>
+          <span className="is-d"><small>Pickup</small><strong data-no-translate>{item.counter || "Counter"}</strong></span>
+        </div>
+        {description && (
           <>
             <p className="rd-detail-h">Description</p>
-            <p className={cn("rd-detail-desc", longDescription && !expanded && "is-clamped")}>
-              <span data-no-translate>{item.description}</span>
+            <p className="rd-detail-desc">
+              <span data-no-translate>{shownDescription}</span>
+              {longDescription && <button type="button" className="rd-detail-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "Read less" : "Read more"}</button>}
             </p>
-            {longDescription && <button type="button" className="rd-detail-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "See less" : "See more"}</button>}
           </>
         )}
         {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mt-3">{`Only ${item.stock} left`}</p>}
@@ -1067,7 +1061,7 @@ function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: 
           ) : (
             <>
               <Stepper qty={qty} onAdd={onAdd} />
-              <button type="button" onClick={() => onAdd(1)} className="rd-btn rd-detail-add">Add to cart</button>
+              <button type="button" onClick={() => onAdd(1)} className="rd-btn rd-detail-add">Add to Cart</button>
             </>
           )}
         </div>
@@ -1080,7 +1074,7 @@ function Stepper({ qty, onAdd }: { qty: number; onAdd: (d: number) => void }) {
   return (
     <div className="rd-stepper">
       <button type="button" aria-label="Remove one" onClick={() => onAdd(-1)} disabled={qty === 0} className="disabled:opacity-40"><Minus className="h-4 w-4" /></button>
-      <span aria-live="polite">{qty}</span>
+      <span aria-live="polite">{String(qty).padStart(2, "0")}</span>
       <button type="button" aria-label="Add one" onClick={() => onAdd(1)}><Plus className="h-4 w-4" /></button>
     </div>
   );
@@ -1976,7 +1970,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
   );
 }
 
-function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void; onOrders: () => void }) {
+function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, eventCount = 0 }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onEvents: () => void; eventCount?: number }) {
   const send = useServerFn(submitSupportRequest);
   const [feedback, setFeedback] = useState<null | { mode: "rate" | "student-report"; category?: "Feedback" | "Report an issue" }>(null);
   const [legalPage, setLegalPage] = useState<null | "privacy" | "terms" | "refunds" | "about">(null);
@@ -2033,7 +2027,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
       <div className="rd-you-quick" role="group" aria-label="Shortcuts">
         <button type="button" onClick={onOrders} className="rd-you-tile is-a"><span className="rd-you-tile-icon"><Receipt className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Orders</span><span className="rd-you-tile-hint">Track &amp; history</span></button>
         <button type="button" onClick={openNotificationsPanel} className="rd-you-tile is-c"><span className="rd-you-tile-icon"><Bell className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Alerts</span><span className="rd-you-tile-hint">Order updates</span></button>
-        <button type="button" onClick={() => setFeedback({ mode: "rate" })} className="rd-you-tile is-d"><span className="rd-you-tile-icon"><Star className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Rate us</span><span className="rd-you-tile-hint">Share feedback</span></button>
+        <button type="button" onClick={onEvents} className="rd-you-tile is-d"><span className="rd-you-tile-icon"><Ticket className="h-5 w-5" aria-hidden="true" />{eventCount > 0 && <span className="rd-you-tile-badge">{eventCount}</span>}</span><span className="rd-you-tile-label">Events</span><span className="rd-you-tile-hint">{eventCount > 0 ? `${eventCount} published` : "Campus events"}</span></button>
       </div>
 
       <section className="rd-you-canteen" aria-label="Current canteen">
@@ -2062,6 +2056,11 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders }: { profile: 
           </dl>
         )}
         <YouRow Icon={Repeat} label="Switch Canteen" hint="Enter another approved canteen code" onClick={onSwitch} />
+        <div className="rd-you-row rd-you-theme">
+          <span className="rd-you-icon"><Moon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" /></span>
+          <span className="min-w-0 flex-1"><span className="rd-you-row-label block">Appearance</span><span className="rd-you-row-hint block">Switch between light and dark mode</span></span>
+          <ThemeToggle />
+        </div>
       </YouSection>
 
       <YouSection title="Help & Support" subtitle="We’re here to help with orders and payments">
