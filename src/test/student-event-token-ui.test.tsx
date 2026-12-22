@@ -42,7 +42,7 @@ describe("faculty event access-code gate", () => {
     expect(screen.getByRole("heading", { name: "Hackathon" })).toBeInTheDocument();
     expect(screen.getByText("Campus coding event")).toBeInTheDocument();
     expect(screen.getByText("Main Hall")).toBeInTheDocument();
-    expect(document.body).toHaveTextContent(new Date("2026-12-01T00:00:00").toLocaleDateString());
+    expect(document.body).toHaveTextContent(new Date("2026-12-01T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }));
     expect(screen.getByRole("img", { name: "Hackathon event image" })).toHaveAttribute("src", eventCard.event_logo_url);
     expect(screen.queryByRole("dialog", { name: "Hackathon" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Generate Token" })).not.toBeInTheDocument();

@@ -49,6 +49,21 @@ export const esc = (s: string | number | null | undefined) =>
 
 const wrap = (title: string, body: string) =>
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#ffffff;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','SF Pro Text','Segoe UI',Poppins,'Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:0 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:collapse;background:#ffffff"><tr><td align="center" style="padding:44px 24px 4px"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;max-width:100%;border:0;-ms-interpolation-mode:bicubic;margin:0 auto 12px"><p style="margin:0;color:#1d1d1f;font-size:13px;font-weight:600;letter-spacing:4px;line-height:1.4">HUNGRY Z</p></td></tr><tr><td style="padding:28px 32px 12px;color:#1d1d1f;font-size:16px;line-height:1.65"><h1 style="margin:0 0 18px;color:#1d1d1f;font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-0.5px">${esc(title)}</h1>${body}</td></tr><tr><td style="padding:20px 32px 0"><div style="border-top:1px solid #e5e5ea;font-size:0;line-height:0">&nbsp;</div></td></tr><tr><td align="center" style="padding:26px 24px 44px;color:#6e6e73;font-size:12px;line-height:1.6"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;max-width:100%;border:0;-ms-interpolation-mode:bicubic;margin:0 auto 10px"><p style="margin:0 0 6px;color:#1d1d1f;font-size:13px;line-height:1.5">— Team HUNGRY Z</p><p style="margin:0 0 16px;color:#6e6e73;font-size:12px;line-height:1.6">Need help? <a href="mailto:hungryofficialx@gmail.com" style="color:#6e6e73;text-decoration:underline">hungryofficialx@gmail.com</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in" style="color:#6e6e73;text-decoration:underline">hungryz.in</a></p><p style="margin:0;font-size:12px;line-height:1.8"><a href="${HUNGRY_SOCIAL_LINKS.instagram}" style="color:#444;text-decoration:underline">Instagram</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="${HUNGRY_SOCIAL_LINKS.whatsapp}" style="color:#444;text-decoration:underline">WhatsApp</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="${HUNGRY_SOCIAL_LINKS.linkedin}" style="color:#444;text-decoration:underline">LinkedIn</a></p><p style="margin:14px 0 0;font-size:12px;line-height:1.6"><a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="https://www.hungryz.in/#faq" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p><p style="margin:10px 0 0;color:#a1a1a6;font-size:11px">NO QUEUES. SAVE TIME. SAVE FOOD.</p></td></tr></table></td></tr></table>`;
+/** Customer emails: crimson header, white card on a soft grey canvas. Owner and admin emails keep `wrap`. */
+const userWrap = (title: string, body: string) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f3f2f7" style="border-collapse:collapse;background:#f3f2f7;color:#16171c;font-family:Roboto,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:separate"><tr><td align="center" bgcolor="#ff1f4f" style="padding:34px 24px 30px;background:#ff1f4f;border-radius:16px 16px 0 0"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;max-width:100%;border:4px solid #ffffff;border-radius:50%;background:#ffffff;-ms-interpolation-mode:bicubic;margin:0 auto 12px"><p style="margin:0;color:#ffffff;font-size:22px;font-weight:900;font-style:italic;letter-spacing:.5px;line-height:1.3">HUNGRY Z</p></td></tr><tr><td bgcolor="#ffffff" style="padding:32px 28px 30px;background:#ffffff;border-radius:0 0 16px 16px;color:#16171c;font-size:15px;line-height:1.65"><h1 style="margin:0 0 18px;color:#16171c;font-size:25px;line-height:1.25;font-weight:700;text-align:center">${esc(title)}</h1>${body.replace(/<a href="([^"]*)">/g, '<a href="$1" style="color:#c30a34;text-decoration:underline">')}</td></tr><tr><td align="center" style="padding:26px 20px 12px;color:#696b76;font-size:12px;line-height:1.6"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;max-width:100%;border:0;-ms-interpolation-mode:bicubic;margin:0 auto 10px"><p style="margin:0 0 6px;color:#16171c;font-size:13px;font-weight:700;line-height:1.5">— Team HUNGRY Z</p><p style="margin:0 0 16px;color:#696b76;font-size:12px;line-height:1.6">Need help? <a href="mailto:hungryofficialx@gmail.com" style="color:#c30a34;text-decoration:underline">hungryofficialx@gmail.com</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in" style="color:#c30a34;text-decoration:underline">hungryz.in</a></p><p style="margin:0 0 10px;color:#16171c;font-size:13px;font-weight:700">Follow us</p><table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 auto"><tr><td align="center" width="96" style="width:96px;padding:0;font-size:12px;line-height:1.5"><a href="${HUNGRY_SOCIAL_LINKS.instagram}" aria-label="Instagram" style="text-decoration:none"><img src="https://www.hungryz.in/social-instagram-email.png?v=4" alt="Instagram" width="40" height="40" style="display:block;width:40px;height:40px;border:0;border-radius:10px;margin:0 auto 6px"></a><a href="${HUNGRY_SOCIAL_LINKS.instagram}" style="color:#444;text-decoration:underline">Instagram</a></td><td align="center" width="96" style="width:96px;padding:0;font-size:12px;line-height:1.5"><a href="${HUNGRY_SOCIAL_LINKS.whatsapp}" aria-label="WhatsApp Community" style="text-decoration:none"><img src="https://www.hungryz.in/social-whatsapp-email.png?v=4" alt="WhatsApp Community" width="40" height="40" style="display:block;width:40px;height:40px;border:0;border-radius:10px;margin:0 auto 6px"></a><a href="${HUNGRY_SOCIAL_LINKS.whatsapp}" style="color:#444;text-decoration:underline">WhatsApp</a></td><td align="center" width="96" style="width:96px;padding:0;font-size:12px;line-height:1.5"><a href="${HUNGRY_SOCIAL_LINKS.linkedin}" aria-label="LinkedIn" style="text-decoration:none"><img src="https://www.hungryz.in/social-linkedin-email.png?v=4" alt="LinkedIn" width="40" height="40" style="display:block;width:40px;height:40px;border:0;border-radius:10px;margin:0 auto 6px"></a><a href="${HUNGRY_SOCIAL_LINKS.linkedin}" style="color:#444;text-decoration:underline">LinkedIn</a></td></tr></table><p style="margin:14px 0 0;font-size:12px;line-height:1.6"><a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="https://www.hungryz.in/#faq" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p><p style="margin:10px 0 0;color:#c30a34;font-size:11px;font-weight:700">NO QUEUES. SAVE TIME. SAVE FOOD.</p></td></tr></table></td></tr></table>`;
+const userButton = (href: string, label: string) => `<p style="margin:24px 0 0"><a href="${esc(href)}" style="display:block;background:#ff1f4f;color:#ffffff;padding:16px 24px;border-radius:8px;text-align:center;text-decoration:none;font-size:16px;font-weight:700">${esc(label)}</a></p>`;
+const codeBlock = (label: string, code: string, note: string) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;margin:20px 0"><tr><td align="center" bgcolor="#ff1f4f" style="padding:18px 16px;background:#ff1f4f;border-radius:12px;color:#ffffff;font-size:13px;line-height:1.5">${esc(label)}<br/><span style="font-size:36px;font-weight:900;letter-spacing:8px;line-height:1.3">${esc(code)}</span><br/>${esc(note)}</td></tr></table>`;
+/** Label and value rows; a third item marks the crimson total row. */
+const detailRows = (rows: [string, string, true?][]) =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;margin:16px 0;background:#f3f2f7;border-radius:12px;font-size:14px">${rows
+    .map(([label, value, total], index) => {
+      const pad = `padding:${index ? 7 : 16}px 16px ${index === rows.length - 1 ? 16 : 7}px`;
+      const look = total ? "color:#c30a34;font-size:18px;font-weight:700" : "color:#16171c;font-weight:500";
+      return `<tr><td style="${pad};white-space:nowrap;vertical-align:top;${total ? look : "color:#696b76"}">${esc(label)}</td><td align="right" style="${pad};${look}">${esc(value)}</td></tr>`;
+    })
+    .join("")}</table>`;
 const rupee = (n: number) => `₹${n}`;
 
 export type OrderEmailData = {
@@ -76,13 +91,13 @@ export function registrationConfirmationEmail(d: { name: string; registrationTyp
   return {
     subject: canteenOwner ? "HUNGRY Z canteen application received" : "Your HUNGRY Z account is ready",
     text: `${greeting}\n\n${confirmation}\n\n— Team HUNGRY Z`,
-    html: wrap(canteenOwner ? "Canteen application received" : "Your account is ready", `<p>${esc(greeting)}</p><p>${esc(confirmation)}</p>`),
+    html: (canteenOwner ? wrap : userWrap)(canteenOwner ? "Canteen application received" : "Your account is ready", `<p>${esc(greeting)}</p><p>${esc(confirmation)}</p>${canteenOwner ? "" : userButton(HUNGRY_Z_SITE_URL, "Open HUNGRY Z")}`),
   };
 }
 
 function linesHtml(lines: OrderEmailData["lines"]) {
   return `<table role="presentation" style="width:100%;border-collapse:collapse;margin:16px 0;font-size:15px">${lines
-    .map((l) => `<tr><td style="padding:10px 0;border-bottom:1px solid #e5e5ea;color:#1d1d1f">${esc(l.qty)}× ${esc(l.name)}</td><td style="padding:10px 0;border-bottom:1px solid #e5e5ea;text-align:right;color:#1d1d1f">${esc(rupee(l.price * l.qty))}</td></tr>`)
+    .map((l) => `<tr><td style="padding:12px 0;border-bottom:1px solid #e4e3ea;color:#16171c;font-weight:500">${esc(l.qty)}× ${esc(l.name)}</td><td style="padding:12px 0;border-bottom:1px solid #e4e3ea;text-align:right;color:#c30a34;font-weight:700">${esc(rupee(l.price * l.qty))}</td></tr>`)
     .join("")}</table>`;
 }
 
@@ -91,7 +106,7 @@ export function welcomeEmail(d: { name: string }): EmailContent {
   return {
     subject: "Welcome to HUNGRY Z 🍽️",
     text: `Hi ${first},\n\nYour HUNGRY Z account is ready. Log in and enter your campus canteen's 7-character code to browse its menu. Place an available order, follow its status and show your pickup code at the counter when it is ready. HUNGRY Z charges ₹0 platform fee on orders.\n\n— Team HUNGRY Z`,
-    html: wrap(`Welcome, ${esc(first)}!`, `<p>Your HUNGRY Z account is ready.</p><ol><li>Log in to HUNGRY Z.</li><li>Enter your campus canteen's 7-character code.</li><li>Browse the menu, place an available order and track its status.</li><li>When it is ready, show your pickup code at the listed counter.</li></ol><p>HUNGRY Z charges ₹0 platform fee on orders.</p>`),
+    html: userWrap(`Welcome, ${esc(first)}!`, `<p>Your HUNGRY Z account is ready.</p><ol><li>Log in to HUNGRY Z.</li><li>Enter your campus canteen's 7-character code.</li><li>Browse the menu, place an available order and track its status.</li><li>When it is ready, show your pickup code at the listed counter.</li></ol><p>HUNGRY Z charges ₹0 platform fee on orders.</p>${userButton(HUNGRY_Z_SITE_URL, "Find Your Food")}`),
   };
 }
 
@@ -107,9 +122,9 @@ export function orderConfirmationEmail(d: OrderEmailData): EmailContent {
   return {
     subject: `Order ${d.orderNumber} confirmed — pickup code ${d.pickupCode}`,
     text: `Hi ${d.customerName},\n\nYour order ${d.orderNumber} at ${d.canteenName} is confirmed.\n\n${d.lines.map((l) => `${l.qty}x ${l.name} — ₹${l.price * l.qty}`).join("\n")}\n\nSubtotal: ₹${d.subtotal}\nDiscount: ₹${d.discount}\nTotal: ₹${d.total}\nType: ${type}\nPayment: ${paid}\n\nPickup code: ${d.pickupCode} at ${d.counter} (about ${d.prepMinutes} min).\n\n— Team HUNGRY Z`,
-    html: wrap(
+    html: userWrap(
       `Order ${esc(d.orderNumber)} confirmed`,
-      `<p>Hi ${esc(d.customerName)}, your order at <b>${esc(d.canteenName)}</b> is confirmed.</p>${linesHtml(d.lines)}<p>Subtotal: ${esc(rupee(d.subtotal))}${d.discount ? `<br/>Discount: −${esc(rupee(d.discount))}` : ""}<br/><b>Total: ${esc(rupee(d.total))}</b></p><p>${esc(type)}<br/>${esc(paid).replace("\n", "<br/>")}</p><p>Pickup code:</p><p style="font-size:30px;letter-spacing:8px;font-family:'SF Mono',Menlo,Consolas,monospace;font-weight:600;background:#f5f5f7;color:#1d1d1f;padding:16px 24px;border-radius:16px;display:inline-block">${esc(d.pickupCode)}</p><p>${esc(d.counter)} · ready in about ${esc(d.prepMinutes)} min.</p>`,
+      `<p>Hi ${esc(d.customerName)}, your order at <b>${esc(d.canteenName)}</b> is confirmed.</p>${linesHtml(d.lines)}${detailRows([["Subtotal", rupee(d.subtotal)], ...(d.discount ? [["Discount", `−${rupee(d.discount)}`] as [string, string]] : []), ["Total", rupee(d.total), true]])}${detailRows([["Order type:", type], ["Payment method:", method], ["Payment status:", paymentStatus]])}${codeBlock("Pickup code", d.pickupCode, `${d.counter} · ready in about ${d.prepMinutes} min.`)}`,
     ),
   };
 }
@@ -119,7 +134,7 @@ export function paymentPendingEmail(d: OrderEmailData): EmailContent {
   return {
     subject: `Payment pending for order ${d.orderNumber}`,
     text: `Hi ${d.customerName},\n\nYour order ${d.orderNumber} at ${d.canteenName} is awaiting UPI / online payment confirmation.\nOrder type: ${type}\nPayment method: UPI / Online Payment\nPayment status: Pending - awaiting Razorpay confirmation\nTotal: Rs ${d.total}\n\nDo not pay again if you were already charged. Contact hungryofficialx@gmail.com with your Order ID and payment reference if the status does not update.\n\nTeam HUNGRY Z`,
-    html: wrap("Payment pending", `<p>Hi ${esc(d.customerName)}, your order <b>${esc(d.orderNumber)}</b> at <b>${esc(d.canteenName)}</b> is awaiting payment confirmation.</p><p>Order type: ${esc(type)}<br/>Payment method: UPI / Online Payment<br/><b>Payment status: Pending - awaiting Razorpay confirmation</b><br/>Total: ${esc(rupee(d.total))}</p><p>If you were charged, do not pay again. Contact <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID and payment reference.</p>`),
+    html: userWrap("Payment pending", `<p>Hi ${esc(d.customerName)}, your order <b>${esc(d.orderNumber)}</b> at <b>${esc(d.canteenName)}</b> is awaiting payment confirmation.</p>${detailRows([["Order type:", type], ["Payment method:", "UPI / Online Payment"], ["Payment status:", "Pending - awaiting Razorpay confirmation"], ["Total", rupee(d.total), true]])}<p>If you were charged, do not pay again. Contact <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID and payment reference.</p>`),
   };
 }
 
@@ -132,7 +147,7 @@ export function orderStatusEmail(d: { customerName: string; orderNumber: string;
   return {
     subject: `Order ${d.orderNumber}: ${status}`,
     text: `Hi ${d.customerName},\n\nYour order ${d.orderNumber} at ${d.canteenName} is now ${status}.\n${d.lines.map((line) => `${line.qty}x ${line.name} — ₹${line.price * line.qty}`).join("\n")}\nTotal: ₹${d.total}\nOrder type: ${type}\nPayment method: ${method}\nPayment status: ${payment}${pickup ? `\n${pickup}` : ""}\n\nTeam HUNGRY Z`,
-    html: wrap(`Order ${esc(d.orderNumber)}: ${esc(status)}`, `<p>Hi ${esc(d.customerName)}, your order at <b>${esc(d.canteenName)}</b> is now <b>${esc(status)}</b>.</p>${linesHtml(d.lines)}<p><b>Total: ${esc(rupee(d.total))}</b><br/>Order type: ${esc(type)}<br/>Payment method: ${esc(method)}<br/>Payment status: <b>${esc(payment)}</b></p>${d.status === "ready" ? `<p>Collection code: <b>${esc(d.pickupCode)}</b><br/>Counter: ${esc(d.counter)}</p>` : ""}`),
+    html: userWrap(`Order ${esc(d.orderNumber)}: ${esc(status)}`, `<p>Hi ${esc(d.customerName)}, your order at <b>${esc(d.canteenName)}</b> is now <b>${esc(status)}</b>.</p>${linesHtml(d.lines)}${detailRows([["Order type:", type], ["Payment method:", method], ["Payment status:", payment], ["Total", rupee(d.total), true]])}${d.status === "ready" ? codeBlock("Collection code", d.pickupCode, `Counter: ${d.counter}`) : ""}`),
   };
 }
 
@@ -158,7 +173,7 @@ export function accountDeletedEmail(d: { name: string }): EmailContent {
   return {
     subject: "Your HUNGRY Z account has been deleted",
     text: `Hi ${d.name},\n\nYour HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.\n\nOrder, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our Privacy Policy.\n\nIf you did not request this, contact ${ADMIN_ALERT_EMAIL} immediately.\n\n— Team HUNGRY Z`,
-    html: wrap(
+    html: userWrap(
       "Your account has been deleted",
       `<p>Hi ${esc(d.name)}, your HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.</p><p>Order, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our <a href="${HUNGRY_Z_SITE_URL}/privacy">Privacy Policy</a>.</p><p>If you did not request this, contact <a href="mailto:${ADMIN_ALERT_EMAIL}">${ADMIN_ALERT_EMAIL}</a> immediately.</p>`,
     ),
@@ -166,16 +181,16 @@ export function accountDeletedEmail(d: { name: string }): EmailContent {
 }
 
 export function supportConfirmationEmail(d: { senderName: string; category: string; submittedAt: string; orderId: string }): EmailContent {
-  return { subject: `HUNGRY Z received your ${d.category.toLowerCase()}`, text: `Hi ${d.senderName},\n\nWe received your ${d.category.toLowerCase()} on ${d.submittedAt}.${d.orderId ? `\nOrder ID: ${d.orderId}` : ""}\nOur support team will review it.\n\nTeam HUNGRY Z`, html: wrap("We received your message", `<p>Hi ${esc(d.senderName)}, we received your ${esc(d.category.toLowerCase())} on ${esc(d.submittedAt)}.</p>${d.orderId ? `<p>Order ID: <b>${esc(d.orderId)}</b></p>` : ""}<p>Our support team will review it.</p>`) };
+  return { subject: `HUNGRY Z received your ${d.category.toLowerCase()}`, text: `Hi ${d.senderName},\n\nWe received your ${d.category.toLowerCase()} on ${d.submittedAt}.${d.orderId ? `\nOrder ID: ${d.orderId}` : ""}\nOur support team will review it.\n\nTeam HUNGRY Z`, html: userWrap("We received your message", `<p>Hi ${esc(d.senderName)}, we received your ${esc(d.category.toLowerCase())} on ${esc(d.submittedAt)}.</p>${d.orderId ? `<p>Order ID: <b>${esc(d.orderId)}</b></p>` : ""}<p>Our support team will review it.</p>`) };
 }
 
 export function paymentFailedEmail(d: { customerName: string; orderNumber: string; total: number; reason: string }): EmailContent {
   return {
     subject: `Payment failed for order ${d.orderNumber}`,
     text: `Hi ${d.customerName},\n\nYour payment of ₹${d.total} for order ${d.orderNumber} didn't go through (${d.reason}). No money was taken for this attempt. You can retry from the Orders tab in HUNGRY Z, or cancel the order.\n\nIf money was debited, it will be returned automatically by your bank or reach out to us by replying to this email.\n\n— Team HUNGRY Z`,
-    html: wrap(
+    html: userWrap(
       "Payment didn't go through",
-      `<p>Hi ${esc(d.customerName)}, your payment of <b>${esc(rupee(d.total))}</b> for order <b>${esc(d.orderNumber)}</b> failed.</p><p>Reason: ${esc(d.reason)}</p><p>You can retry from the <b>Orders</b> tab, or cancel the order. If money was debited, it will be returned automatically — or reply to this email.</p>`,
+      `<p>Hi ${esc(d.customerName)}, your payment of <b>${esc(rupee(d.total))}</b> for order <b>${esc(d.orderNumber)}</b> failed.</p>${detailRows([["Order ID", d.orderNumber], ["Reason", d.reason], ["Amount", rupee(d.total), true]])}<p>You can retry from the <b>Orders</b> tab, or cancel the order. If money was debited, it will be returned automatically — or reply to this email.</p>`,
     ),
   };
 }
@@ -197,7 +212,7 @@ export function refundRequestedEmail(d: RefundData): EmailContent {
   return {
     subject: `Refund request received — ${d.orderNumber}`,
     text: `Hi ${d.customerName},\n\nWe've received your refund request of ₹${d.amount} for order ${d.orderNumber}. Our team will review it shortly and email you once it's processed.\n\n— Team HUNGRY Z`,
-    html: wrap("Refund request received", `<p>Hi ${esc(d.customerName)}, we've received your refund request of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b>.</p><p>We'll email you as soon as it's processed.</p>`),
+    html: userWrap("Refund request received", `<p>Hi ${esc(d.customerName)}, we've received your refund request of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b>.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}<p>We'll email you as soon as it's processed.</p>`),
   };
 }
 
@@ -205,7 +220,7 @@ export function refundProcessingEmail(d: RefundData): EmailContent {
   return {
     subject: `Refund initiated for ${d.orderNumber} | HUNGRY Z`,
     text: `Hi ${d.customerName},\n\nYour refund of ₹${d.amount} for order ${d.orderNumber} has been initiated through Razorpay to your original payment method. It usually reaches your account within 5-7 business days; your bank and payment provider may affect the timing. We’ll email you with updates.\n${d.refundReference ? `Refund reference (RRN/ARN/UTR): ${d.refundReference}\n` : ""}\nNeed help? Email hungryofficialx@gmail.com and include your Order ID.\n\n— Team HUNGRY Z`,
-    html: wrap("Refund initiated", `<p>Hi ${esc(d.customerName)}, your refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b> has been initiated through Razorpay to your original payment method.</p><p>It usually reaches your account within <b>5-7 business days</b>. Your bank and payment provider may affect the timing. We’ll email you with updates.</p>${d.refundReference ? `<p>Refund reference (RRN/ARN/UTR): <b>${esc(d.refundReference)}</b></p>` : ""}<p>Need help? Email <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>`),
+    html: userWrap("Refund initiated", `<p>Hi ${esc(d.customerName)}, your refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b> has been initiated through Razorpay to your original payment method.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}<p>It usually reaches your account within <b>5-7 business days</b>. Your bank and payment provider may affect the timing. We’ll email you with updates.</p>${d.refundReference ? `<p>Refund reference (RRN/ARN/UTR): <b>${esc(d.refundReference)}</b></p>` : ""}<p>Need help? Email <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>`),
   };
 }
 
@@ -224,7 +239,7 @@ export function refundFailedEmail(d: RefundData): EmailContent {
   return {
     subject: `Refund initiation update for ${d.orderNumber}`,
     text: `Hi ${d.customerName},\n\nRazorpay could not initiate the refund of ₹${d.amount} for order ${d.orderNumber}. Our team has been alerted and will email you with an update. Need help? Email hungryofficialx@gmail.com and include your Order ID.\n\n— Team HUNGRY Z`,
-    html: wrap("Refund update", `<p>Hi ${esc(d.customerName)}, Razorpay could not initiate the refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b>.</p><p>Our team has been alerted and will email you with an update. Need help? Email <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>`),
+    html: userWrap("Refund update", `<p>Hi ${esc(d.customerName)}, Razorpay could not initiate the refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b>.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}<p>Our team has been alerted and will email you with an update. Need help? Email <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>`),
   };
 }
 
@@ -232,7 +247,7 @@ export function refundProcessedEmail(d: RefundData): EmailContent {
   return {
     subject: `Refund successful for HUNGRY Z order ${d.orderNumber}`,
     text: `Hi ${d.customerName},\n\nYour refund of ₹${d.amount} for order ${d.orderNumber} has been successfully processed by Razorpay to your original payment method. Your bank may take a little longer to show the credit.\n${d.refundReference ? `Refund reference (RRN/ARN/UTR): ${d.refundReference}\nUse this reference to track the credit with your bank.\n` : ""}\nNeed help? Email hungryofficialx@gmail.com with your Order ID. Our team is here to help.\n\n— Team HUNGRY Z`,
-    html: wrap("Refund successful", `<p>Hi ${esc(d.customerName)}, your refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b> has been successfully processed by Razorpay to your original payment method. Your bank may take a little longer to show the credit.</p>${d.refundReference ? `<p>Refund reference (RRN/ARN/UTR): <b>${esc(d.refundReference)}</b><br/>Use this reference to track the credit with your bank.</p>` : ""}<p>Need help? Email <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID. Our team is here to help.</p>`),
+    html: userWrap("Refund successful", `<p>Hi ${esc(d.customerName)}, your refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b> has been successfully processed by Razorpay to your original payment method. Your bank may take a little longer to show the credit.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}${d.refundReference ? `<p>Refund reference (RRN/ARN/UTR): <b>${esc(d.refundReference)}</b><br/>Use this reference to track the credit with your bank.</p>` : ""}<p>Need help? Email <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID. Our team is here to help.</p>`),
   };
 }
 
@@ -240,7 +255,7 @@ export function refundRejectedEmail(d: RefundData): EmailContent {
   return {
     subject: `Update on your refund request — ${d.orderNumber}`,
     text: `Hi ${d.customerName},\n\nAfter review, we couldn't approve the refund for order ${d.orderNumber}.${d.note ? `\nNote: ${d.note}` : ""}\n\nReply to this email if you have questions.\n\n— Team HUNGRY Z`,
-    html: wrap("Refund request update", `<p>Hi ${esc(d.customerName)}, after review we couldn't approve the refund for order <b>${esc(d.orderNumber)}</b>.</p>${d.note ? `<p>Note: ${esc(d.note)}</p>` : ""}<p>Reply to this email if you have questions.</p>`),
+    html: userWrap("Refund request update", `<p>Hi ${esc(d.customerName)}, after review we couldn't approve the refund for order <b>${esc(d.orderNumber)}</b>.</p>${d.note ? `<p>Note: ${esc(d.note)}</p>` : ""}<p>Reply to this email if you have questions.</p>`),
   };
 }
 

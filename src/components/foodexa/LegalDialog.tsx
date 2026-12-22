@@ -47,7 +47,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
               </section>
             ))}
           </div>
-          <p className="mt-5 text-center text-xs text-muted-foreground">Questions or requests: <a className="font-semibold text-[var(--hz-rd-green-text)] underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a></p>
+          <p className="mt-5 text-center text-xs text-muted-foreground">Questions or requests: <a className="font-semibold text-[var(--primary-bright)] underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a></p>
           <button type="button" onClick={close} className="rd-legal-done">Close</button>
         </div>
       </section>

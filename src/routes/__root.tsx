@@ -100,7 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Sora:wght@400;600;700;800&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Roboto:wght@400;500;700;900&family=Sora:wght@400;600;700;800&display=swap",
       },
       {
         rel: "stylesheet",
@@ -194,7 +194,7 @@ function FullSiteRootComponent() {
         document.documentElement.dataset.theme = "light";
         try { window.localStorage.setItem("hungry-canteen-theme", "light"); } catch { /* Use the boot-time white theme if storage is unavailable. */ }
       }
-      const themeColor = app === "student" ? "#8bb521" : "#ffffff";
+      const themeColor = app === "student" ? "#ff1f4f" : "#ffffff";
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor);
     }
   }, [appFromUrl, hasAppLaunchMarker]);

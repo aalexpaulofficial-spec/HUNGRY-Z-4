@@ -1,8 +1,9 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { Eye, EyeOff } from "lucide-react";
+import { ChevronLeft, Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { CrimsonBackdrop } from "@/components/foodexa/FoodArt";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
 export const Route = createFileRoute("/reset-password")({
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/reset-password")({
   component: ResetPasswordPage,
 });
 
-const inputClass = "w-full rounded-full border border-input bg-card px-5 py-3.5 text-sm text-foreground outline-none transition focus:border-primary focus:shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_20%,transparent)]";
+const inputClass = "rd-input";
 
 export function ResetPasswordPage() {
   const navigate = useNavigate();
@@ -131,18 +132,14 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <main className="hz-auth-rd is-form min-h-screen overflow-x-hidden">
-      <div className="hz-auth-shell">
-      <header className="hz-form-bar">
-        <Link to="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/hungryz-logo-h.webp" alt="" /></Link>
-        <p className="hz-form-bar-title">Reset Password</p>
-        <ThemeToggle className="hz-auth-round" />
-      </header>
-      <div className="hz-form-hero" aria-hidden="true"><span className="hz-form-plate is-logo"><img src="/hungryz-logo-h.webp" alt="" /></span></div>
-      <div className="hz-form-strip"><span>Secure reset link</span><strong>HUNGRY Z</strong></div>
-      <section className="hz-auth-body">
-        <h1 className="hz-auth-title">Set a new password</h1>
-        <p className="hz-auth-sub">Choose a new password with at least 8 characters.</p>
+    <div className="fx-auth">
+      <CrimsonBackdrop />
+      <div className="fx-auth-bar"><Link to="/auth" search={{ mode: "login" }} aria-label="Back to Login" className="fx-round"><ChevronLeft className="h-5 w-5" /></Link><ThemeToggle /></div>
+      <main className="fx-auth-main">
+      <Link to="/" className="fx-auth-logo" aria-label="HUNGRY Z home"><img src="/hungryz-logo-h.webp" alt="" /></Link>
+      <section className="fx-auth-card">
+        <h1 className="fx-auth-title">Set a new <b>password</b></h1>
+        <p className="fx-auth-sub">Choose a new password with at least 8 characters.</p>
         {!ready ? <p role="status" className="mt-5 text-center text-sm text-muted-foreground">Checking your secure reset link…</p> : hasSession ? (
           <form onSubmit={submit} className="mt-6 space-y-4">
             <label className="block space-y-2 text-sm text-muted-foreground">
@@ -163,14 +160,14 @@ export function ResetPasswordPage() {
                 </button>
               </div>
             </label>
-            {error && <p role="alert" className="text-sm text-primary-bright">{error}</p>}
-            {message && <p role="status" className="rounded-2xl bg-[var(--hz-rd-green-tint)] p-3 text-sm text-foreground">{message}</p>}
-            {!message && <button disabled={busy} className="hz-auth-btn disabled:opacity-60">{busy ? "Updating…" : "Update Password"}</button>}
+            {error && <p role="alert" className="rd-form-error">{error}</p>}
+            {message && <p role="status" className="rd-notice">{message}</p>}
+            {!message && <button disabled={busy} className="rd-btn w-full">{busy ? "Updating…" : "Update Password"}</button>}
           </form>
         ) : <p role="alert" className="mt-5 text-center text-sm leading-relaxed text-muted-foreground">{error || "This reset link is invalid, expired, or has already been used. Request a new password reset email from the login page."}</p>}
         {ready && <p className="mt-5 text-center text-sm text-muted-foreground"><Link to="/auth" search={{ mode: "login" }} className="font-bold text-foreground underline underline-offset-4">Return to Login</Link></p>}
       </section>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

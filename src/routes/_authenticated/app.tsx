@@ -2,7 +2,8 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronDown, ChevronLeft, ChevronRight, Flame, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, Moon } from "lucide-react";
+import { Search, Sparkles, Receipt, User, Plus, Minus, ShoppingBag, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, Leaf, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, Moon, CreditCard, Package, Wallet } from "lucide-react";
+import { BannerArt, CategoryArt, CrimsonBackdrop, OrderBagArt } from "@/components/foodexa/FoodArt";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -576,7 +577,6 @@ function OrderingApp() {
   const ordering = canAcceptOrders(canteen, availabilityNow);
   const nextOpen = canteen.availability_mode === "open" ? null : nextScheduledOpening(canteen, availabilityNow);
   const closedNote = canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
-  const navTabs = [["home", "Home", Home], ["scan", "HUNGRY AI", Sparkles], ["orders", "Orders", Receipt], ["you", "You", User]] as const;
   const browsing = tab === "home" || tab === "menu";
   const scheduledToday = describeTodayHours(canteen, availabilityNow);
   // A manually opened canteen may have no hours for today; don't show "Closed today" beside "Open now".
@@ -585,57 +585,42 @@ function OrderingApp() {
   return (
     <div className="hz-customer-app hz-rd min-h-screen">
       <div className="hz-customer-shell relative mx-auto min-h-screen w-full">
-        <header className="rd-header">
-          <span className={cn("rd-header-start", tab === "home" && "is-home")}><BackButton inline /><span className="rd-avatar"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span></span>
-          <button type="button" onClick={() => setSwitching(true)} className="rd-hello rd-location" title={`Today's hours: ${todayHours}`} aria-label={`Switch canteen, current: ${canteen.name}. ${ordering ? "Open now" : "Closed now"}. Today's hours: ${todayHours}`}>
-            <span className="rd-location-label">Ordering from: <span className={cn("rd-location-status", ordering ? "is-open" : "is-closed")}>{ordering ? "Open" : "Closed"}</span></span>
-            <span className="rd-location-line">
-              <MapPin aria-hidden="true" className="h-4 w-4 shrink-0" />
-              <span data-no-translate className="rd-location-name">{canteen.name}</span>
-            </span>
+        <header className="fx-top">
+          {tab !== "home" && <BackButton inline />}
+          <button type="button" onClick={() => setSwitching(true)} className="fx-loc" title={`Today's hours: ${todayHours}`} aria-label={`Switch canteen, current: ${canteen.name}. ${ordering ? "Open now" : "Closed now"}. Today's hours: ${todayHours}`}>
+            <span className="fx-loc-label">My Canteen <i className={ordering ? "is-open" : "is-closed"}>{ordering ? "Open" : "Closed"}</i></span>
+            <span data-no-translate className="fx-loc-name">{canteen.name}, {canteen.university_name}</span>
           </button>
-          <div className="rd-header-actions">
-            <span data-hz-notification-bell className="contents"><NotificationBell userId={profile.id} appearance="customer" /></span>
-          </div>
+          <button type="button" onClick={() => setTab("you")} className="fx-avatar" aria-label={`Profile${publishedEventCount > 0 ? `, ${publishedEventCount} campus events` : ""}`} aria-current={tab === "you" ? "page" : undefined}>
+            <span aria-hidden="true" data-no-translate>{profile.full_name.trim()[0]?.toUpperCase() ?? "H"}</span>
+            {publishedEventCount > 0 && <i aria-hidden="true" />}
+          </button>
         </header>
 
         <main key={tab} className="hz-customer-content min-w-0">
-          {browsing && <h1 className="rd-hero-title">Hungry?<br />Skip The Queue!</h1>}
           {browsing && !ordering && <p role="status" className="rd-closed-note">{closedNote} <span className="rd-closed-hours">Today: {todayHours}</span></p>}
-          {browsing && <HomeTab menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { if (category) setMenuCategory(category); }} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} />}
+          {browsing && <HomeTab view={tab === "menu" ? "menu" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={(category) => { setMenuCategory(category ?? "All"); setTab("menu"); window.scrollTo({ top: 0 }); }} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} onSeeOrders={() => setTab("orders")} onAi={canUseHungryAi(profile.role) ? () => setTab("scan") : undefined} />}
           {tab === "events" && (profile.role === "faculty"
             ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
           {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} />}
           {tab === "scan" && canUseHungryAi(profile.role) && <ScannerTab userId={profile.id} />}
-          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => setTab("orders")} onEvents={() => setTab("events")} eventCount={publishedEventCount} />}
+          {tab === "you" && <YouTab profile={profile} canteen={canteen} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => setTab("orders")} onEvents={() => setTab("events")} onAi={canUseHungryAi(profile.role) ? () => setTab("scan") : undefined} eventCount={publishedEventCount} />}
         </main>
 
-        <nav aria-label="Main navigation" className="rd-nav">
-          {navTabs.map(([k, label, Icon], index) => {
-            const active = k === "home" ? browsing : tab === k;
-            const tabButton = (
-              <button key={k} type="button" aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={() => setTab(k)}>
-                <span className="rd-nav-icon"><Icon aria-hidden="true" />{k === "you" && publishedEventCount > 0 && <span className="rd-nav-badge" aria-hidden="true">{publishedEventCount}</span>}</span>
-                <span className="rd-nav-label" aria-hidden="true">{k === "scan" ? "AI" : label}</span>
-              </button>
-            );
-            if (index !== 2) return tabButton;
-            return [
-              <button key="cart" type="button" className="rd-nav-cart" aria-label={count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}, ₹${subtotal}` : "Cart is empty — browse the menu"} onClick={() => { if (count > 0) setCheckout(true); else setTab("home"); }}>
-                <ShoppingBag aria-hidden="true" />
-                {count > 0 && <span className="rd-nav-cart-count" aria-hidden="true">{count}</span>}
-              </button>,
-              tabButton,
-            ];
-          })}
+        <nav aria-label="Main navigation" className="fx-nav">
+          <button type="button" aria-label="Home" title="Home" aria-current={tab === "home" ? "page" : undefined} onClick={() => setTab("home")}><Home aria-hidden="true" /></button>
+          <button type="button" aria-label="Orders" title="Orders" aria-current={tab === "orders" ? "page" : undefined} onClick={() => setTab("orders")}><Receipt aria-hidden="true" /></button>
+          <button type="button" className="fx-nav-fab" aria-label="Search the menu" title="Search the menu" aria-current={tab === "menu" ? "page" : undefined} onClick={() => { setMenuCategory("All"); setTab("menu"); window.scrollTo({ top: 0, behavior: "smooth" }); }}><Search aria-hidden="true" /></button>
+          <button type="button" className="fx-nav-cart" title="Cart" aria-label={count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}, ₹${subtotal}` : "Cart is empty — browse the menu"} onClick={() => { if (count > 0) setCheckout(true); else setTab("menu"); }}><ShoppingBag aria-hidden="true" />{count > 0 && <i aria-hidden="true">{count}</i>}</button>
+          <span data-hz-notification-bell className="fx-nav-bell"><NotificationBell userId={profile.id} appearance="customer" /></span>
         </nav>
       </div>
 
       <Sheet open={!!detail} onClose={() => setDetail(null)} variant="detail">
-        {detail && <ItemDetail item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onAdd={(d) => add(detail, d)} favourite={favourites.includes(detail.id)} onToggleFavourite={toggleFavourite} />}
+        {detail && <ItemDetail canteenName={canteen.name} item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onAdd={(d) => add(detail, d)} favourite={favourites.includes(detail.id)} onToggleFavourite={toggleFavourite} />}
       </Sheet>
-      <Sheet open={checkout} onClose={() => setCheckout(false)}>
+      <Sheet open={checkout} onClose={() => setCheckout(false)} variant="page">
         <Checkout
           cart={cart}
           subtotal={subtotal}
@@ -643,6 +628,7 @@ function OrderingApp() {
           canteenName={canteen.name}
           closedMessage={canteen.availability_mode === "closed" ? "The owner has temporarily closed this canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : `The canteen is outside its operating hours (${describeTodayHours(canteen, availabilityNow)} IST).`}
           onAdd={add}
+          onClose={() => setCheckout(false)}
           onPaymentStarting={(id) => { if (userId) savePendingPaymentOrder(userId, id); }}
           onPlaced={(id, msg) => {
             setCart([]);
@@ -656,7 +642,7 @@ function OrderingApp() {
           }}
         />
       </Sheet>
-      <Sheet open={!!openOrderId} onClose={closeOrderDetails}>
+      <Sheet open={!!openOrderId} onClose={closeOrderDetails} variant="page">
         {openOrder ? <OrderDetail order={openOrder} canteenName={openOrder.canteen_name ?? (openOrder.canteen_id === canteen.id ? canteen.name : "Canteen")} refund={refunds.find((r) => r.order_id === openOrder.id) ?? null} menu={menu} refundStatusReady={refundsLoadedFor === userId} notice={notice} onNotice={setNotice} onHome={() => { closeOrderDetails(); setTab("home"); }} onOrderUpdated={(updated) => {
           setOrders((current) => [updated, ...current.filter((existing) => existing.id !== updated.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50));
           setQrOrder(updated);
@@ -665,7 +651,7 @@ function OrderingApp() {
           <div className="p-8 text-center text-sm text-muted-foreground" role="status">{qrOrderMessage || "Loading order details…"}</div>
         )}
       </Sheet>
-      <Sheet open={switching} onClose={() => setSwitching(false)}>
+      <Sheet open={switching} onClose={() => setSwitching(false)} variant="page">
         <SwitchCampus
           current={canteen}
           onJoined={async () => {
@@ -778,22 +764,18 @@ function CodeEntry({ onJoined, cta = "Continue" }: { onJoined: () => void | Prom
 
 function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () => void; onSignOut: () => void }) {
   return (
-    <div className="hz-customer-app hz-rd rd-gate relative min-h-screen">
-      <div className="rd-gate-shell">
-        <header className="rd-gate-bar">
-          <BackButton inline />
-          <p className="rd-gate-bar-title">Campus Code</p>
-          <ThemeToggle className="rd-gate-round" />
-        </header>
-        <div className="rd-gate-hero"><span className="rd-gate-plate"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span></div>
-        <div className="rd-gate-strip"><span>Welcome, <span data-no-translate>{name.split(" ")[0]}</span></span><strong>7-character code</strong></div>
-        <div className="rd-gate-panel">
-          <h1 className="rd-gate-title">Enter your campus code</h1>
-          <p className="rd-gate-sub">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
+    <div className="fx-auth hz-customer-app hz-rd">
+      <CrimsonBackdrop />
+      <div className="fx-auth-bar"><BackButton inline /><ThemeToggle /></div>
+      <main className="fx-auth-main">
+        <span className="fx-auth-logo"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span>
+        <section className="fx-auth-card">
+          <h1 className="fx-auth-title">Hi <span data-no-translate>{name.split(" ")[0]}</span>, enter your <b>campus code</b></h1>
+          <p className="fx-auth-sub">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
           <CodeEntry onJoined={onJoined} />
-          <button type="button" onClick={onSignOut} className="rd-btn-outline mt-4 w-full"><LogOut className="h-4 w-4" /> Log out</button>
-        </div>
-      </div>
+        </section>
+        <p className="fx-auth-foot">Not your account? <button type="button" onClick={onSignOut}>Log out</button></p>
+      </main>
     </div>
   );
 }
@@ -807,14 +789,10 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
     list().then(setPub).catch(() => {});
   }, [list]);
   return (
-    <div className="rd-switch px-5 pb-4">
-      <p className="rd-sheet-title">Switch Canteen</p>
-      <div className="rd-switch-hero" aria-hidden="true">
-        <span className="rd-switch-disc"><img src="/hungryz-logo-h.webp" alt="" /></span>
-      </div>
-      <h3 className="rd-switch-title">Where are you eating?</h3>
-      <p className="rd-switch-sub">Enter the code shared by your university or canteen.</p>
-      <div className="rd-current-canteen mt-4">
+    <div className="fx-order">
+      <h2 className="fx-hi">Switch Canteen</h2>
+      <p className="fx-note">Enter the code shared by your university or canteen.</p>
+      <div className="rd-card rd-current-canteen">
         <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
         <div className="min-w-0 flex-1">
           <p data-no-translate className="truncate text-sm font-semibold">{current.name}</p>
@@ -822,11 +800,11 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
         </div>
         <span className="rd-current-chip"><Check className="h-3.5 w-3.5" aria-hidden="true" /> Current</span>
       </div>
-      <p className="rd-switch-label">Enter another approved code</p>
+      <p className="fx-h">Enter another approved code</p>
       <CodeEntry onJoined={onJoined} cta="Switch canteen" />
       {pub.filter((p) => p.id !== current.id).length > 0 && (
         <>
-          <p className="rd-switch-label">Public canteens</p>
+          <p className="fx-h">Public canteens</p>
           <div className="space-y-2">
             {pub.filter((p) => p.id !== current.id).map((p) => (
               <button
@@ -860,14 +838,13 @@ function SwitchCampus({ current, onJoined }: { current: Canteen; onJoined: () =>
   );
 }
 
-function Sheet({ open, onClose, children, variant }: { open: boolean; onClose: () => void; children: React.ReactNode; variant?: "detail" }) {
+function Sheet({ open, onClose, children, variant }: { open: boolean; onClose: () => void; children: React.ReactNode; variant?: "detail" | "page" }) {
   return (
     <AnimatePresence>
       {open && (
         <>
           <motion.div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div className={cn("rd-sheet fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[92vh] max-h-[92dvh] max-w-xl overscroll-contain overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+1.5rem)]", variant === "detail" && "rd-sheet-detail")} initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }} transition={{ type: "spring", damping: 30, stiffness: 300 }}>
-            <div className="rd-sheet-handle" aria-hidden="true" />
+          <motion.div className={cn("rd-sheet fixed z-50 overscroll-contain overflow-y-auto", variant === "detail" && "rd-sheet-detail")} initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "110%" }} transition={{ type: "spring", damping: 32, stiffness: 300 }}>
             <button type="button" onClick={onClose} aria-label="Close" className="rd-sheet-close"><ChevronLeft className="h-5 w-5" /></button>
             {children}
           </motion.div>
@@ -897,37 +874,23 @@ function VegMark({ veg }: { veg: boolean }) {
   return <span role="img" aria-label={veg ? "Veg" : "Non-veg"} title={veg ? "Veg" : "Non-veg"} className={cn("rd-veg", !veg && "is-nonveg")} />;
 }
 
-/** Stable pastel tone (1-4) per category, so every dish in a category shares one colour. */
-function categoryTone(category: string | null | undefined): number {
-  let h = 0;
-  for (const ch of (category ?? "").trim().toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return (h % 4) + 1;
-}
-
-export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite, tone, wide = false }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void; tone?: number; wide?: boolean }) {
+export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
   return (
-    <motion.div whileTap={{ scale: 0.985 }} data-tone={tone ?? categoryTone(item.category)} className={cn("rd-food group min-w-0 overflow-hidden", wide && "is-wide")}>
-      <div className="rd-food-media">
+    <motion.div whileTap={{ scale: 0.985 }} className="rd-food min-w-0 overflow-hidden">
+      <button type="button" onClick={() => onOpen(item)} className="rd-food-head min-w-0">
+        <span className="rd-food-title-row"><span data-no-translate className="rd-food-name min-w-0">{item.name}</span><VegMark veg={item.veg} /></span>
+        <span className="rd-price">₹{item.price}</span>
+      </button>
+      <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)} className="rd-food-img">
+        <FoodPhoto item={item} />
         {item.tag && <span data-no-translate className="rd-tag">{item.tag}</span>}
+      </button>
+      {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock max-w-full break-words">{`Only ${item.stock} left`}</p>}
+      <div className="rd-food-bottom min-w-0">
+        {item.stock === 0
+          ? <span className="rd-soldout">Sold out</span>
+          : <button type="button" onClick={() => onAdd(item)} aria-label={`Add ${item.name}`} className="rd-add min-w-0 flex-1">Add To Cart</button>}
         {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} />}
-        <button type="button" tabIndex={-1} aria-hidden="true" onClick={() => onOpen(item)} className="rd-food-img">
-          <FoodPhoto item={item} />
-        </button>
-      </div>
-      <div className="rd-food-body min-w-0">
-        <button type="button" onClick={() => onOpen(item)} className="rd-food-head min-w-0 text-left">
-          <span className="rd-food-title-row"><span data-no-translate className="rd-food-name min-w-0 break-words">{item.name}</span><VegMark veg={item.veg} /></span>
-          <span className="rd-food-pills"><span>{item.prep_minutes} min</span><span>{item.veg ? "Veg" : "Non-veg"}</span></span>
-        </button>
-        {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock max-w-full break-words">{`Only ${item.stock} left`}</p>}
-        <div className="rd-food-bottom min-w-0">
-          <span className="rd-price">₹{item.price}</span>
-          {item.stock === 0 ? (
-            <span className="rd-soldout shrink-0">Sold out</span>
-          ) : (
-            <button type="button" onClick={() => onAdd(item)} aria-label={`Add ${item.name}`} className="rd-add grid h-9 w-9 shrink-0 place-items-center"><Plus className="h-4 w-4" /></button>
-          )}
-        </div>
       </div>
     </motion.div>
   );
@@ -935,135 +898,169 @@ export function FoodCard({ item, onOpen, onAdd, favourite = false, onToggleFavou
 
 const FAVOURITES = "Favourites";
 
-function categoryThumb(menu: MenuItem[], category: string) {
-  return menu.find((m) => m.category === category && foodImage(m.image));
-}
-
-export function HomeTab({ menu, canteen, template, onOpen, onAdd, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void }) {
+/** Home (greeting, banner, categories, popular dishes) and, with view="menu", the Search & Categories screen. */
+export function HomeTab({ menu, canteen, template, onOpen, onAdd, goMenu, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite, orders = [], onSeeOrders, onAi, name, view = "home" }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void; orders?: Order[]; onSeeOrders?: () => void; onAi?: () => void; name?: string; view?: "home" | "menu" }) {
   const [q, setQ] = useState("");
   const [vegOnly, setVegOnly] = useState(false);
+  const [quickOnly, setQuickOnly] = useState(false);
+  const [cheapFirst, setCheapFirst] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [localCategory, setLocalCategory] = useState("All");
   const hasFavourites = menu.some((m) => favourites.includes(m.id));
-  const cats = useMemo(() => ["All", ...(hasFavourites ? [FAVOURITES] : []), ...Array.from(new Set(menu.map((m) => m.category)))], [menu, hasFavourites]);
-  // One pastel per category, assigned in menu order so adjacent categories never share a colour.
-  const toneFor = useMemo(() => {
-    const order = Array.from(new Set(menu.map((m) => m.category)));
-    return (category: string) => { const i = order.indexOf(category); return i < 0 ? categoryTone(category) : (i % 4) + 1; };
-  }, [menu]);
+  const categories = useMemo(() => Array.from(new Set(menu.map((m) => m.category))), [menu]);
+  const cats = ["All", ...(hasFavourites ? [FAVOURITES] : []), ...categories];
   const requested = selectedCategory ?? localCategory;
   const cat = cats.includes(requested) ? requested : "All";
   const setCat = (c: string) => { setLocalCategory(c); onCategoryChange?.(c); };
   const query = q.trim().toLowerCase();
-  const list = useMemo(() => menu.filter((m) => (cat === "All" || (cat === FAVOURITES ? favourites.includes(m.id) : m.category === cat)) && (!vegOnly || m.veg) && (!query || m.name.toLowerCase().includes(query) || m.category.toLowerCase().includes(query))), [menu, cat, vegOnly, query, favourites]);
-  const [showAll, setShowAll] = useState(false);
-  // Popular Now: tagged dishes first, as a horizontal rail; the rest of the menu follows as Recommended.
-  const popular = useMemo(() => [...list.filter((m) => m.tag), ...list.filter((m) => !m.tag)].slice(0, Math.min(6, Math.ceil(list.length / 2))), [list]);
-  const recommended = useMemo(() => list.filter((m) => !popular.includes(m)), [list, popular]);
-  const templateBanner = template ? <section aria-label={canteen.name}><div className="rd-section-head"><h2 data-no-translate>{canteen.name}</h2></div><div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={() => setCat("All")} /></div></section> : null;
+  const list = useMemo(() => {
+    const found = menu.filter((m) => (cat === "All" || (cat === FAVOURITES ? favourites.includes(m.id) : m.category === cat)) && (!vegOnly || m.veg) && (!quickOnly || m.prep_minutes <= 10) && (!query || m.name.toLowerCase().includes(query) || m.category.toLowerCase().includes(query)));
+    return cheapFirst ? [...found].sort((a, b) => a.price - b.price) : found;
+  }, [menu, cat, vegOnly, quickOnly, cheapFirst, query, favourites]);
+  // Popular Now: the canteen's own tagged dishes first, then the rest of its menu.
+  const popular = useMemo(() => [...menu.filter((m) => m.tag), ...menu.filter((m) => !m.tag)].slice(0, 8), [menu]);
+  // Quick Reorder: dishes from this user's own past orders that are still on the menu.
+  const reorder = useMemo(() => {
+    const seen = new Set<string>();
+    const items: MenuItem[] = [];
+    for (const order of orders) for (const line of order.lines ?? []) {
+      const item = menuItemForLine(menu, line.name);
+      if (item && !seen.has(item.id)) { seen.add(item.id); items.push(item); }
+    }
+    return items.slice(0, 8);
+  }, [orders, menu]);
+  const first = name?.trim().split(/\s+/)[0];
+  const greeting = <h1 className="fx-hi">{first ? <>Hi, <span data-no-translate>{name!.trim()}</span></> : "Hi there"}</h1>;
+  const card = (m: MenuItem) => <FoodCard key={m.id} item={m} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />;
+  const activeFilters = Number(vegOnly) + Number(quickOnly) + Number(cheapFirst);
 
-  if (!menu.length) return <div className="rd-stack">{templateBanner}<Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} /></div>;
+  if (!menu.length) return (
+    <div className="fx-home">
+      {greeting}
+      {template && <section aria-label={canteen.name}><div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={() => setCat("All")} /></div></section>}
+      <Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} />
+    </div>
+  );
 
-  return (
-    <div className="rd-stack min-w-0">
-      <div className="rd-search-row">
-        <label className="rd-search">
+  if (view === "menu") return (
+    <div className="fx-home">
+      <h1 className="fx-hi">{query ? "Search" : "Categories"}</h1>
+      <div className="fx-search-row">
+        <label className="fx-search">
           <Search aria-hidden="true" />
-          <input type="search" aria-label="Search dishes" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} placeholder="Search dishes…" />
+          <input type="search" aria-label="Search dishes" value={q} onChange={(e) => setQ(e.target.value)} maxLength={50} placeholder="Search for food" />
         </label>
-        <button type="button" className="rd-filter" aria-pressed={vegOnly} aria-label="Veg only" title="Veg only" onClick={() => setVegOnly((v) => !v)}>
-          {vegOnly ? <Leaf className="h-5 w-5" /> : <SlidersHorizontal className="h-5 w-5" />}
+        <button type="button" className="fx-filter" aria-expanded={filtersOpen} aria-controls="fx-filters" aria-label={activeFilters ? `Filters, ${activeFilters} on` : "Filters"} onClick={() => setFiltersOpen((v) => !v)}>
+          <SlidersHorizontal aria-hidden="true" />{activeFilters > 0 && <i aria-hidden="true">{activeFilters}</i>}
         </button>
       </div>
+      {filtersOpen && (
+        <div id="fx-filters" className="fx-filters" role="group" aria-label="Filters">
+          <button type="button" aria-pressed={vegOnly} onClick={() => setVegOnly((v) => !v)}><Leaf aria-hidden="true" />Veg only</button>
+          <button type="button" aria-pressed={quickOnly} onClick={() => setQuickOnly((v) => !v)}><Clock aria-hidden="true" />10 min or less</button>
+          <button type="button" aria-pressed={cheapFirst} onClick={() => setCheapFirst((v) => !v)}>Lowest price first</button>
+        </div>
+      )}
+      <div className="fx-tabs" role="group" aria-label="Categories">
+        {cats.map((c) => <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)} data-no-translate={c === "All" || c === FAVOURITES ? undefined : true}>{c}</button>)}
+      </div>
+      <section aria-label={cat === "All" ? "All dishes" : cat}>
+        {list.length ? <div className="fx-grid">{list.map(card)}</div> : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+      </section>
+    </div>
+  );
 
+  return (
+    <div className="fx-home">
+      {greeting}
+      <section className="fx-banner" aria-label="Today's menu">
+        <div className="fx-banner-copy">
+          <p className="fx-banner-title">Discover a<br />World of Flavours</p>
+          <p className="fx-banner-sub">Skip the queue and enjoy every bite</p>
+          <button type="button" onClick={() => goMenu("All")}>Discover More</button>
+        </div>
+        <BannerArt className="fx-banner-art" />
+      </section>
 
-      <section aria-label="Categories">
-        <div className="rd-section-head"><h2>Categories</h2>{cat !== "All" && <button type="button" onClick={() => setCat("All")}>See All</button>}</div>
-        <div className="rd-cats">
-          {cats.map((c) => {
-            const special = c === "All" || c === FAVOURITES;
-            const thumb = special ? undefined : categoryThumb(menu, c);
-            return (
-              <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(c)} className="rd-cat">
-                <span className="rd-cat-bubble" aria-hidden="true">
-                  {c === "All" ? <UtensilsCrossed className="h-6 w-6" /> : c === FAVOURITES ? <Heart className="h-6 w-6 fill-current" /> : thumb ? <img src={foodImage(thumb.image)} alt="" loading="lazy" /> : <UtensilsCrossed className="h-6 w-6" />}
-                </span>
-                <span data-no-translate={special ? undefined : true} className="rd-cat-label">{c}</span>
-              </button>
-            );
-          })}
+      <section aria-label="Food Category">
+        <h2 className="fx-h">Food Category</h2>
+        <div className="fx-cats">
+          {categories.map((c) => (
+            <button key={c} type="button" onClick={() => goMenu(c)}>
+              <span><CategoryArt category={c} /></span>
+              <b data-no-translate>{c}</b>
+            </button>
+          ))}
         </div>
       </section>
 
       <section aria-label="Popular Now">
-        <div className="rd-section-head">
-          <h2 data-no-translate={cat === "All" || cat === FAVOURITES ? undefined : true}>{cat === "All" ? "Popular Now" : cat}</h2>
-          {list.length > 2 && <button type="button" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>{showAll ? "Show less" : "See All"}</button>}
-        </div>
-        {list.length ? (
-          <div className={showAll ? "rd-grid" : "rd-rail"}>{(showAll ? list : popular).map((m) => <FoodCard key={m.id} item={m} tone={toneFor(m.category)} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div>
-        ) : <Empty title="No dishes found" text="Try another search or choose a different category." />}
+        <div className="fx-head"><h2 className="fx-h">Popular Now</h2>{menu.length > popular.length && <button type="button" onClick={() => goMenu("All")}>See all</button>}</div>
+        <div className="fx-grid">{popular.map(card)}</div>
       </section>
-      {!showAll && recommended.length > 0 && (
-        <section aria-label="Recommended">
-          <div className="rd-section-head"><h2>Recommended</h2><button type="button" onClick={() => setShowAll(true)}>See All</button></div>
-          <div className="rd-wide-list">{recommended.map((m) => <FoodCard key={m.id} item={m} wide tone={toneFor(m.category)} onOpen={onOpen} onAdd={onAdd} favourite={favourites.includes(m.id)} onToggleFavourite={onToggleFavourite} />)}</div>
+
+      {reorder.length > 0 && (
+        <section aria-label="Quick Reorder">
+          <div className="fx-head"><h2 className="fx-h">Order Again</h2>{onSeeOrders && <button type="button" onClick={onSeeOrders}>My orders</button>}</div>
+          <div className="fx-again">
+            {reorder.map((m) => (
+              <button key={m.id} type="button" onClick={() => onOpen(m)}>
+                <span className="fx-again-img"><FoodPhoto item={m} /></span>
+                <span className="min-w-0"><b data-no-translate>{m.name}</b><em>₹{m.price}</em></span>
+              </button>
+            ))}
+          </div>
         </section>
+      )}
+
+      {onAi && (
+        <button type="button" className="fx-ai" onClick={onAi}>
+          <span className="fx-ai-icon"><Sparkles aria-hidden="true" /></span>
+          <span className="min-w-0 flex-1"><b>HUNGRY AI</b><em>Scan any food and know its nutrition</em></span>
+          <ChevronRight aria-hidden="true" />
+        </button>
       )}
     </div>
   );
 }
 
-function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: { item: MenuItem; qty: number; onAdd: (d: number) => void; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
+function ItemDetail({ item, qty, onAdd, canteenName, favourite = false, onToggleFavourite }: { item: MenuItem; qty: number; onAdd: (d: number) => void; canteenName: string; favourite?: boolean; onToggleFavourite?: (i: MenuItem) => void }) {
   const [expanded, setExpanded] = useState(false);
   const description = item.description ?? "";
-  const longDescription = description.length > 120;
-  const shownDescription = longDescription && !expanded ? `${description.slice(0, 115).trimEnd()}…` : description;
+  const longDescription = description.length > 220;
+  const shownDescription = longDescription && !expanded ? `${description.slice(0, 210).trimEnd()}…` : description;
   return (
     <div className="rd-detail">
-      <p className="rd-sheet-title">Details</p>
       {onToggleFavourite && <FavouriteButton item={item} active={favourite} onToggle={onToggleFavourite} className="rd-heart-detail" />}
-      <div className="rd-detail-hero">
-        <span className="rd-detail-curve" aria-hidden="true" />
-        <div className="rd-detail-img"><FoodPhoto item={item} /></div>
-        <span className="rd-detail-dots" aria-hidden="true"><i /><i className="is-on" /><i /></span>
-      </div>
+      <div className="rd-detail-hero"><div className="rd-detail-img"><FoodPhoto item={item} /></div></div>
       <div className="rd-detail-panel">
+        {item.stock !== 0 && <Stepper qty={qty} onAdd={onAdd} />}
         <div className="rd-detail-head">
-          <h3 data-no-translate className="rd-detail-title break-words">{item.name}</h3>
-          <span className="rd-detail-price">₹{item.price * Math.max(qty, 1)}</span>
+          <div className="min-w-0">
+            <h3 data-no-translate className="rd-detail-title break-words">{item.name}</h3>
+            <p data-no-translate className="rd-detail-from">{canteenName}</p>
+          </div>
+          <span className="rd-detail-price">₹{item.price * Math.max(qty, 1)}{qty > 1 && <small>₹{item.price} each</small>}</span>
         </div>
-        {qty > 1 && <p className="rd-detail-unit">₹{item.price} each</p>}
         <div className="rd-detail-meta">
-          {item.tag && <span data-no-translate className="is-tag">{item.tag}</span>}
-          <span data-no-translate>{item.category}</span>
-          <span>{item.prep_minutes} min</span>
-          <span className="is-veg"><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
-        </div>
-        <div className="rd-detail-facts">
-          <span className="is-a"><small>Prep time</small><strong>{item.prep_minutes} min</strong></span>
-          <span className="is-b"><small>Type</small><strong>{item.veg ? "Veg" : "Non-veg"}</strong></span>
-          <span className="is-c"><small>Category</small><strong data-no-translate>{item.category}</strong></span>
-          <span className="is-d"><small>Pickup</small><strong data-no-translate>{item.counter || "Counter"}</strong></span>
+          <span><Clock aria-hidden="true" />{item.prep_minutes} min</span>
+          <span><VegMark veg={item.veg} />{item.veg ? "Veg" : "Non-veg"}</span>
+          {item.tag && <span className="is-tag"><Star aria-hidden="true" /><span data-no-translate>{item.tag}</span></span>}
         </div>
         {description && (
-          <>
-            <p className="rd-detail-h">Description</p>
-            <p className="rd-detail-desc">
-              <span data-no-translate>{shownDescription}</span>
-              {longDescription && <button type="button" className="rd-detail-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "Read less" : "Read more"}</button>}
-            </p>
-          </>
+          <p className="rd-detail-desc">
+            <span data-no-translate>{shownDescription}</span>
+            {longDescription && <button type="button" className="rd-detail-more" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>{expanded ? "Read less" : "Read more"}</button>}
+          </p>
         )}
-        {item.stock != null && item.stock > 0 && item.stock <= 5 && <p className="rd-stock mt-3">{`Only ${item.stock} left`}</p>}
+        <p className="rd-detail-h">Good to know</p>
+        <div className="rd-detail-meta">
+          <span className="is-on" data-no-translate>{item.category}</span>
+          <span>Pickup: <span data-no-translate>{item.counter || "Counter"}</span></span>
+          {item.stock != null && item.stock > 0 && item.stock <= 5 && <span className="is-on">{`Only ${item.stock} left`}</span>}
+        </div>
         <div className="rd-detail-bar">
-          {item.stock === 0 ? (
-            <span className="rd-soldout w-full py-3 text-center text-xs">Sold out</span>
-          ) : (
-            <>
-              <Stepper qty={qty} onAdd={onAdd} />
-              <button type="button" onClick={() => onAdd(1)} className="rd-btn rd-detail-add">Add to Cart</button>
-            </>
-          )}
+          {item.stock === 0 ? <span className="rd-soldout">Sold out</span> : <button type="button" onClick={() => onAdd(1)} className="rd-btn w-full">Add to Cart</button>}
         </div>
       </div>
     </div>
@@ -1073,8 +1070,8 @@ function ItemDetail({ item, qty, onAdd, favourite = false, onToggleFavourite }: 
 function Stepper({ qty, onAdd }: { qty: number; onAdd: (d: number) => void }) {
   return (
     <div className="rd-stepper">
-      <button type="button" aria-label="Remove one" onClick={() => onAdd(-1)} disabled={qty === 0} className="disabled:opacity-40"><Minus className="h-4 w-4" /></button>
-      <span aria-live="polite">{String(qty).padStart(2, "0")}</span>
+      <button type="button" aria-label="Remove one" onClick={() => onAdd(-1)} disabled={qty === 0}><Minus className="h-4 w-4" /></button>
+      <span aria-live="polite">{qty}</span>
       <button type="button" aria-label="Add one" onClick={() => onAdd(1)}><Plus className="h-4 w-4" /></button>
     </div>
   );
@@ -1148,7 +1145,8 @@ function useRazorpayPay() {
   );
 }
 
-function Checkout({ cart, subtotal, ordering, closedMessage, canteenName, onAdd, onPlaced, onPaymentStarting }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteenName?: string; closedMessage: string; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void }) {
+function Checkout({ cart, subtotal, ordering, closedMessage, canteenName, onAdd, onPlaced, onPaymentStarting, onClose }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteenName?: string; closedMessage: string; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void; onClose: () => void }) {
+  const [step, setStep] = useState<"products" | "purchase">("products");
   const place = useServerFn(placeOrder);
   const quote = useServerFn(quoteOrder);
   const cfgFn = useServerFn(getPaymentConfig);
@@ -1243,73 +1241,94 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteenName, onAdd,
   }
 
   return (
-    <div className="px-5 pb-2">
-      <p className="rd-sheet-title">Your cart</p>
-      {canteenName && <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Store className="h-3.5 w-3.5 text-[var(--hz-rd-green-text)]" aria-hidden="true" />Ordering from <span data-no-translate className="font-semibold text-foreground">{canteenName}</span></p>}
-      <div className="mt-5 space-y-3">
-        {cart.map((l) => (
-          <div key={l.item.id} className="rd-card rd-cart-line flex items-center gap-3 p-3">
-            <span className="rd-cart-thumb block h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--ink-soft)]"><FoodPhoto item={l.item} className="h-full w-full object-cover" /></span>
-            <div className="min-w-0 flex-1">
-              <p data-no-translate className="truncate text-sm font-medium">{l.item.name}</p>
-              <p className="rd-price mt-0.5">₹{l.item.price}</p>
+    <div className="fx-cart">
+      <h2 className="fx-hi">Order Cart</h2>
+      <div className="fx-steps" role="tablist" aria-label="Checkout steps">
+        <button type="button" role="tab" aria-selected={step === "products"} onClick={() => setStep("products")}><Package aria-hidden="true" />Confirm Product</button>
+        <button type="button" role="tab" aria-selected={step === "purchase"} onClick={() => setStep("purchase")}><Wallet aria-hidden="true" />Confirm Purchase</button>
+      </div>
+
+      {step === "products" ? (
+        <div className="fx-lines">
+          {cart.map((l) => (
+            <div key={l.item.id} className="rd-card fx-line">
+              <span className="fx-line-img"><FoodPhoto item={l.item} /></span>
+              <div className="min-w-0 flex-1">
+                <p data-no-translate className="fx-line-name">{l.item.name}</p>
+                {canteenName && <p data-no-translate className="fx-line-from">{canteenName}</p>}
+                <p className="rd-price">₹{l.item.price * l.qty}</p>
+              </div>
+              <Stepper qty={l.qty} onAdd={(d) => onAdd(l.item, d)} />
             </div>
-            <Stepper qty={l.qty} onAdd={(d) => onAdd(l.item, d)} />
-          </div>
-        ))}
-      </div>
-
-      <h4 className="rd-label mt-7">Order type</h4>
-      <div className="rd-segment mt-3">
-        {(["dine_in", "parcel"] as const).map((t) => (
-          <button key={t} type="button" onClick={() => setOrderType(t)} aria-pressed={orderType === t}>
-            {ORDER_TYPE_LABELS[t]}
-          </button>
-        ))}
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground">Choose UPI / online payment now or pay at the counter.</p>
-
-      <h4 className="rd-label mt-7 flex items-center gap-2">
-        Payment {cfg?.testMode && method === "razorpay" && <span className="rd-pill">TEST MODE</span>}
-      </h4>
-      <div className="mt-3 space-y-2">
-        {methods.map((m) => (
-          <button key={m} type="button" onClick={() => setMethod(m)} aria-pressed={method === m} className="rd-option">
-            <span className="rd-radio">{method === m && <Check className="h-3 w-3" />}</span>
-            <span className="flex-1">{PAYMENT_METHOD_LABELS[m]}</span>
-          </button>
-        ))}
-        {cfg && !cfg.onlineEnabled && <p className="text-xs text-muted-foreground">Online payment isn't available at the moment.</p>}
-      </div>
-
-      <h4 className="rd-label mt-7">Coupon</h4>
-      {applied ? (
-        <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border-[1.5px] border-dashed border-primary bg-secondary p-4">
-          <div className="min-w-0">
-            <p className="font-mono text-sm font-bold tracking-widest">{applied.code}</p>
-            <p className="truncate text-xs text-muted-foreground">{applied.description || "Coupon applied"} · −₹{applied.discount}</p>
-          </div>
-          <button type="button" onClick={() => setApplied(null)} className="text-xs font-semibold text-muted-foreground hover:text-foreground">Remove</button>
+          ))}
         </div>
       ) : (
-        <div className="rd-coupon mt-3 flex gap-2">
-          <input value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20))} placeholder="Enter code" aria-label="Coupon code" className="rd-input min-w-0 flex-1 font-mono uppercase tracking-widest" />
-          <button type="button" disabled={checking || !couponInput} onClick={applyCoupon} className="rd-btn-outline shrink-0 disabled:opacity-50">{checking ? "Checking…" : "Apply"}</button>
-        </div>
-      )}
-      {couponMsg && <p className="mt-2 text-xs text-destructive">{couponMsg}</p>}
+        <>
+          {canteenName && (
+            <div className="rd-card fx-pickup">
+              <span className="fx-pickup-icon"><MapPin aria-hidden="true" /></span>
+              <p>Pickup at: <b data-no-translate>{canteenName}</b></p>
+            </div>
+          )}
+          <h3 className="fx-h">Order Type</h3>
+          <div className="rd-segment">
+            {(["dine_in", "parcel"] as const).map((t) => (
+              <button key={t} type="button" onClick={() => setOrderType(t)} aria-pressed={orderType === t}>{ORDER_TYPE_LABELS[t]}</button>
+            ))}
+          </div>
 
-      <div className="rd-soft mt-6 space-y-2.5 p-4">
-        <Row k="Subtotal" v={`₹${subtotal}`} />
+          <h3 className="fx-h">Payment Method {cfg?.testMode && method === "razorpay" && <span className="rd-pill">TEST MODE</span>}</h3>
+          <div className="fx-pay">
+            {methods.map((m) => (
+              <button key={m} type="button" onClick={() => setMethod(m)} aria-pressed={method === m} className="fx-pay-card">
+                <span className="fx-pay-check" aria-hidden="true"><Check /></span>
+                {m === "razorpay" ? <CreditCard aria-hidden="true" /> : <Store aria-hidden="true" />}
+                <span>{PAYMENT_METHOD_LABELS[m]}</span>
+              </button>
+            ))}
+          </div>
+          {cfg && !cfg.onlineEnabled && <p className="fx-note">Online payment isn't available at the moment.</p>}
+
+          <h3 className="fx-h">Coupon</h3>
+          {applied ? (
+            <div className="rd-card fx-coupon-on">
+              <div className="min-w-0 flex-1">
+                <p className="fx-coupon-code">{applied.code}</p>
+                <p className="fx-note">{applied.description || "Coupon applied"} · −₹{applied.discount}</p>
+              </div>
+              <button type="button" onClick={() => setApplied(null)}>Remove</button>
+            </div>
+          ) : (
+            <div className="rd-coupon">
+              <input value={couponInput} onChange={(e) => setCouponInput(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 20))} placeholder="Enter code" aria-label="Coupon code" className="rd-input" />
+              <button type="button" disabled={checking || !couponInput} onClick={applyCoupon} className="rd-btn">{checking ? "Checking…" : "Apply"}</button>
+            </div>
+          )}
+          {couponMsg && <p role="alert" className="rd-form-error">{couponMsg}</p>}
+        </>
+      )}
+
+      <div className="rd-card fx-totals">
+        <Row k="Sub Total" v={`₹${subtotal}`} />
         {discount > 0 && <Row k="Coupon discount" v={`−₹${discount}`} />}
         <Row k="Platform fee" v="₹0" />
         <Row k="Total" v={`₹${total}`} bold />
       </div>
-      {err && <p className="mt-3 text-center text-xs text-destructive">{err}</p>}
-      {!ordering && <p role="status" className="rd-warn mt-4 text-center">Orders are paused. {closedMessage}</p>}
-      <button disabled={busy || !ordering || !cfg} onClick={submit} className="rd-btn mt-5 w-full">
-        {!ordering ? "Canteen not accepting orders" : busy ? (method === "razorpay" ? "Opening payment…" : "Placing order…") : method === "razorpay" ? `Pay ₹${total}` : `Place order · ₹${total}`}
-      </button>
+      {err && <p role="alert" className="rd-form-error">{err}</p>}
+      {!ordering && <p role="status" className="rd-warn">Orders are paused. {closedMessage}</p>}
+      {step === "products" ? (
+        <div className="fx-actions">
+          <button type="button" onClick={onClose} className="rd-btn-outline">Cancel</button>
+          <button type="button" disabled={!cart.length} onClick={() => setStep("purchase")} className="rd-btn">Confirm Product</button>
+        </div>
+      ) : (
+        <div className="fx-actions">
+          <button type="button" disabled={busy} onClick={() => setStep("products")} className="rd-btn-outline">Back</button>
+          <button type="button" disabled={busy || !ordering || !cfg} onClick={submit} className="rd-btn">
+            {!ordering ? "Orders paused" : busy ? (method === "razorpay" ? "Opening payment…" : "Placing order…") : method === "razorpay" ? `Pay ₹${total}` : `Place order · ₹${total}`}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1327,8 +1346,8 @@ function displayedCustomerOrderStatus(order: Order) {
 }
 
 function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]; onOpen: (o: Order) => void }) {
-  const heading = <div className="mb-4"><h1 className="rd-page-title">Orders</h1><p className="rd-page-sub">Your orders, countdowns and pickup codes will show up here.</p></div>;
-  if (!orders.length) return <div>{heading}<Empty title="No orders yet" text="Your orders, countdowns and pickup codes will show up here." /></div>;
+  const heading = <h1 className="fx-hi">Orders</h1>;
+  if (!orders.length) return <div className="fx-home">{heading}<Empty title="No orders yet" text="Your orders, countdowns and pickup codes will show up here." /></div>;
   const card = (o: Order) => {
     const status = displayedCustomerOrderStatus(o);
     const first = o.lines[0];
@@ -1347,7 +1366,6 @@ function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]
           <span className="rd-order-foot">
             <span className="rd-status" data-status={status}>{ORDER_LABELS[status] ?? status}</span>
             {status !== "collected" && status !== "cancelled" && <OrderTimePill order={o} />}
-            <span className="rd-order-go" aria-hidden="true"><ChevronRight className="h-4 w-4" /></span>
           </span>
         </span>
       </button>
@@ -1356,7 +1374,7 @@ function OrdersTab({ orders, menu, onOpen }: { orders: Order[]; menu: MenuItem[]
   const active = orders.filter((o) => { const st = displayedCustomerOrderStatus(o); return st !== "collected" && st !== "cancelled"; });
   const past = orders.filter((o) => !active.includes(o));
   return (
-    <div className="rd-orders min-w-0">
+    <div className="fx-home">
       {heading}
       {active.length > 0 && (
         <section aria-label="In progress" className="rd-orders-group">
@@ -1716,9 +1734,9 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 
   const actions = (
     <div className="grid gap-2.5">
-      <button type="button" onClick={() => void downloadBill()} className="rd-btn-outline w-full"><Download className="h-4 w-4" />View Invoice</button>
-      {!collected && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} className="rd-btn-outline w-full"><MessageSquareWarning className="h-4 w-4" />Something Wrong?</button>}
-      {onHome && <button type="button" onClick={onHome} className="rd-btn w-full"><Home className="h-4 w-4" />Back to Home</button>}
+      <button type="button" onClick={() => void downloadBill()} className="rd-btn-line w-full"><Download className="h-4 w-4" />View Invoice</button>
+      {!collected && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} className="rd-btn-line w-full"><MessageSquareWarning className="h-4 w-4" />Something Wrong?</button>}
+      {onHome && <button type="button" onClick={onHome} className="rd-btn w-full">Continue Finding Food</button>}
     </div>
   );
 
@@ -1739,7 +1757,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       {!refund && canRequestRefund(order) && (
         refundOpen ? (
           <div className="space-y-3">
-            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rounded-2xl border border-input bg-card px-4 py-3 text-sm outline-none focus:border-primary" />
+            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rd-input min-h-24 py-3" />
             <div className="flex gap-2">
               <button disabled={busy || reason.trim().length < 3} onClick={() => run(async () => { const result = await askRefund({ data: { orderId: order.id, reason } }); setRefundOpen(false); return result.emailSent ? "Refund requested. Confirmation email sent." : "Refund request saved, but the confirmation email could not be delivered. Please check your email settings or contact support."; })} className="rd-btn min-h-10 px-5 text-xs">Send request</button>
               <button onClick={() => setRefundOpen(false)} className="rd-btn-outline min-h-10 px-5 text-xs">Back</button>
@@ -1757,14 +1775,10 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 
   if (!awaiting && !cancelled) {
     return (
-      <div className="space-y-5 px-5 pb-2 pt-6">
+      <div className="fx-order">
         <div className="text-center">
-          <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 260, damping: 16 }} className={cn("rd-success-badge", collected && "is-meal")} aria-hidden="true">
-            {collected ? <UtensilsCrossed className="h-9 w-9" /> : (
-              <svg viewBox="0 0 52 52" className="h-10 w-10"><motion.path d="M14 27 l8 8 l16 -18" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ delay: 0.25, duration: 0.45, ease: "easeOut" }} /></svg>
-            )}
-          </motion.span>
-          <h2 className="mt-4 text-2xl font-semibold tracking-tight">{collected ? "Order Completed!" : "Order Received!"}</h2>
+          <motion.span initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 260, damping: 16 }} className="fx-bag" aria-hidden="true"><OrderBagArt done={collected} /></motion.span>
+          <h2 className="fx-thanks">{collected ? "Order Completed!" : "Thanks For Ordering"}</h2>
           <p className="mx-auto mt-1.5 max-w-sm text-sm text-muted-foreground">
             {collected ? "Your order has been collected. Thank you for using HUNGRY Z." : paidOnline ? "Payment successful. Your food is being prepared — the countdown has started." : order.payment_method === "razorpay" ? "Your order is placed. We’re confirming your payment with Razorpay." : "Your order is placed. Please pay at the counter when you collect your food."}
           </p>
@@ -1780,7 +1794,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
             <p className="rd-pickup-note"><span>Show this code at</span> <span data-no-translate>{order.counter || "the canteen counter"}</span></p>
           </div>
         )}
-        <div className="rd-soft p-4">
+        <div className="rd-card p-4">
           <p className="mb-3 text-sm font-semibold text-foreground">Your items</p>
           <OrderItemsList order={order} menu={menu} />
         </div>
@@ -1803,16 +1817,16 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   }
 
   return (
-    <div className="space-y-5 px-5 pb-2 pt-1">
-      <p className="rd-sheet-title">Order Details</p>
+    <div className="fx-order">
+      <h2 className="fx-hi">Order Details</h2>
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">Order ID</p>
-        <p className="mt-1 truncate font-mono text-2xl font-semibold sm:text-3xl">{order.order_number}</p>
+        <p className="mt-1 truncate text-xl font-bold">{order.order_number}</p>
         <p className="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground"><span data-no-translate>{canteenName}</span><span aria-hidden="true">·</span><span>{placedAt} IST</span><span aria-hidden="true">·</span><span>{orderPaymentStatusLabel(order.payment_status)}</span></p>
       </div>
       {noticeBox}
       {awaiting ? (
-        <div className="rd-card border-[1.5px] border-primary p-4">
+        <div className="rd-card fx-await p-4">
           <p className="text-sm font-semibold">{order.payment_status === "failed" ? "Your last payment attempt failed." : "This order is waiting for payment."}</p>
           <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 30 minutes.</p>
           <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
@@ -1838,7 +1852,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           )}
         </div>
       )}
-      <div className="rd-soft p-4">
+      <div className="rd-card p-4">
         <p className="mb-3 text-sm font-semibold text-foreground">Food items</p>
         <OrderItemsList order={order} menu={menu} />
       </div>
@@ -1878,7 +1892,7 @@ function YouRow({ Icon, label, hint, onClick, href, danger }: { Icon: typeof Use
     <>
       <span className={cn("rd-you-icon", danger && "is-danger")}><Icon className="h-[1.1rem] w-[1.1rem]" aria-hidden="true" /></span>
       <span className="min-w-0 flex-1">
-        <span className={cn("rd-you-row-label block", danger && "text-[#e5372b]")}>{label}</span>
+        <span className={cn("rd-you-row-label block", danger && "text-primary-bright")}>{label}</span>
         {hint && <span className="rd-you-row-hint block break-words">{hint}</span>}
       </span>
       <span className="rd-you-chev" aria-hidden="true"><ChevronRight className="h-4 w-4" /></span>
@@ -1933,18 +1947,20 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
   }
 
   return (
-    <div className="hz-customer-app hz-rd grid min-h-screen place-items-center px-5 py-8">
-      <form onSubmit={submit} className="rd-card w-full max-w-md space-y-4 p-6" noValidate>
-        <div className="text-center">
-          <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="mx-auto mb-3 h-14 w-14 rounded-full object-contain" />
-          <h1 className="text-xl font-semibold">Complete your profile</h1>
-          <p className="mt-1 text-sm text-muted-foreground">One quick step before you start ordering.</p>
+    <div className="fx-auth hz-customer-app hz-rd">
+      <CrimsonBackdrop />
+      <main className="fx-auth-main">
+      <span className="fx-auth-logo"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span>
+      <form onSubmit={submit} className="fx-auth-card fx-form" noValidate>
+        <div>
+          <h1 className="fx-auth-title">Complete your <b>profile</b></h1>
+          <p className="fx-auth-sub">One quick step before you start ordering.</p>
         </div>
         <div>
-          <p className="mb-2 text-sm font-medium">I am a</p>
-          <div className="grid grid-cols-3 gap-2">
+          <p className="fx-label">I am a</p>
+          <div className="rd-segment">
             {(["student", "faculty", "guest"] as const).map((r) => (
-              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r} className={cn("min-h-[2.6rem] rounded-full border text-sm font-medium transition", role === r ? "border-transparent bg-[var(--hz-black)] text-white" : "border-[var(--border)] text-muted-foreground")}>
+              <button key={r} type="button" onClick={() => setRole(r)} aria-pressed={role === r}>
                 {r === "student" ? "Student" : r === "faculty" ? "Faculty" : "Guest"}
               </button>
             ))}
@@ -1953,24 +1969,25 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
         <input value={fullName} onChange={(e) => setFullName(e.target.value.slice(0, 100))} placeholder="Full name" aria-label="Full name" autoComplete="name" className="rd-input" />
         {role !== "guest" && <input value={registrationNumber} onChange={(e) => setRegistrationNumber(e.target.value.slice(0, 40))} placeholder="Registration number" aria-label="Registration number" className="rd-input" />}
         <label className="flex items-start gap-2.5 text-sm leading-relaxed text-muted-foreground">
-          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.currentTarget.checked)} className="mt-1 h-4 w-4 accent-[var(--hz-rd-green)]" />
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.currentTarget.checked)} className="mt-1 h-4 w-4 accent-primary" />
           <span>
             I agree to the{" "}
-            <button type="button" onClick={() => setLegalPage("privacy")} className="text-[var(--hz-rd-green-text)] underline underline-offset-2">Privacy Policy</button>
+            <button type="button" onClick={() => setLegalPage("privacy")} className="text-primary-bright underline underline-offset-2">Privacy Policy</button>
             {" and "}
-            <button type="button" onClick={() => setLegalPage("terms")} className="text-[var(--hz-rd-green-text)] underline underline-offset-2">Terms &amp; Conditions</button>.
+            <button type="button" onClick={() => setLegalPage("terms")} className="text-primary-bright underline underline-offset-2">Terms &amp; Conditions</button>.
           </span>
         </label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <button type="submit" disabled={busy || !accepted} className="rd-btn w-full disabled:opacity-60">{busy ? "Saving…" : "Continue"}</button>
         <button type="button" onClick={onSignOut} className="block w-full text-center text-xs text-muted-foreground underline underline-offset-4">Use a different account</button>
       </form>
+      </main>
       {legalPage && <LegalDialog design="user" legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
     </div>
   );
 }
 
-function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, eventCount = 0 }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onEvents: () => void; eventCount?: number }) {
+function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, onAi, eventCount = 0 }: { profile: Profile; canteen: Canteen; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onEvents: () => void; onAi?: () => void; eventCount?: number }) {
   const send = useServerFn(submitSupportRequest);
   const [feedback, setFeedback] = useState<null | { mode: "rate" | "student-report"; category?: "Feedback" | "Report an issue" }>(null);
   const [legalPage, setLegalPage] = useState<null | "privacy" | "terms" | "refunds" | "about">(null);
@@ -2011,7 +2028,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, eve
 
   return (
     <div className="rd-you mx-auto max-w-3xl space-y-6">
-      <h1 className="rd-page-title">Profile</h1>
+      <h1 className="fx-hi">Profile</h1>
 
       <section className="rd-you-hero" aria-label="Profile">
         <span className="rd-you-avatar" aria-hidden="true">{profile.full_name.trim()[0]?.toUpperCase()}</span>
@@ -2028,6 +2045,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, eve
         <button type="button" onClick={onOrders} className="rd-you-tile is-a"><span className="rd-you-tile-icon"><Receipt className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Orders</span><span className="rd-you-tile-hint">Track &amp; history</span></button>
         <button type="button" onClick={openNotificationsPanel} className="rd-you-tile is-c"><span className="rd-you-tile-icon"><Bell className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">Alerts</span><span className="rd-you-tile-hint">Order updates</span></button>
         <button type="button" onClick={onEvents} className="rd-you-tile is-d"><span className="rd-you-tile-icon"><Ticket className="h-5 w-5" aria-hidden="true" />{eventCount > 0 && <span className="rd-you-tile-badge">{eventCount}</span>}</span><span className="rd-you-tile-label">Events</span><span className="rd-you-tile-hint">{eventCount > 0 ? `${eventCount} published` : "Campus events"}</span></button>
+        {onAi && <button type="button" onClick={onAi} className="rd-you-tile"><span className="rd-you-tile-icon"><Sparkles className="h-5 w-5" aria-hidden="true" /></span><span className="rd-you-tile-label">HUNGRY AI</span><span className="rd-you-tile-hint">Scan food</span></button>}
       </div>
 
       <section className="rd-you-canteen" aria-label="Current canteen">
@@ -2083,7 +2101,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, eve
 
       <div className="space-y-3">
         <button type="button" onClick={onSignOut} className="rd-btn w-full"><LogOut className="h-4 w-4" /> Log out</button>
-        {deleteStep === "idle" && <button type="button" onClick={() => { setMessage(""); setDeleteStep("confirm"); }} className="w-full py-2 text-center text-sm font-medium text-[#e5372b]"><Trash2 className="mr-1.5 inline h-4 w-4 align-[-3px]" aria-hidden="true" />Delete Account</button>}
+        {deleteStep === "idle" && <button type="button" onClick={() => { setMessage(""); setDeleteStep("confirm"); }} className="w-full py-2 text-center text-sm font-medium text-primary-bright"><Trash2 className="mr-1.5 inline h-4 w-4 align-[-3px]" aria-hidden="true" />Delete Account</button>}
         {(deleteStep === "confirm" || deleteStep === "sending") && (
           <div className="hz-rd-portal fixed inset-0 z-[110] grid place-items-center overflow-y-auto bg-black/45 p-4 backdrop-blur-[2px]" onClick={(e) => { if (e.target === e.currentTarget && deleteStep !== "sending") setDeleteStep("idle"); }}>
             <section role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" aria-describedby="delete-account-text" className="rd-dialog rd-delete-dialog relative my-auto w-full max-w-sm p-6 text-center">
@@ -2104,7 +2122,7 @@ function YouTab({ profile, canteen, onSwitch, onSignOut, onOrders, onEvents, eve
       <footer className="flex flex-col items-center gap-1.5 pb-2 pt-2 text-center">
         <img src="/hungryz-logo-h.webp" alt="HUNGRY Z" className="h-10 w-10 rounded-full object-contain" />
         <p className="text-sm font-semibold tracking-wide">HUNGRY Z</p>
-        <p className="text-[11px] font-bold tracking-[0.18em] text-[var(--hz-orange-text)]">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
+        <p className="text-[11px] font-bold tracking-[0.18em] text-primary-bright">NO QUEUES. SAVE TIME. SAVE FOOD.</p>
         <p className="text-[11px] text-muted-foreground">Version {HUNGRY_APP_VERSION}</p>
       </footer>
 

@@ -4,7 +4,8 @@ import { CalendarDays, MapPin, Ticket, X } from "lucide-react";
 import { issueFacultyEventToken, listPublishedFacultyEventCards, verifyFacultyEventAccessCode } from "@/lib/hungry.functions";
 import { EventLogoImage } from "@/components/foodexa/FacultyEventLogo";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
-import { formatFacultyEventSerial } from "@/lib/faculty-event-serial";
+import { EventFacts, EventTicket } from "@/components/foodexa/EventTicket";
+import { formatEventDate, formatFacultyEventSerial } from "@/lib/faculty-event-serial";
 
 type EventCard = {
   id: string;
@@ -147,7 +148,7 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
       </div>
       <h3 data-no-translate className="mt-2 break-words text-lg font-bold leading-tight text-foreground">{event.name}</h3>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        {event.event_date && <span className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 shrink-0 text-primary" />{new Date(`${event.event_date}T00:00:00`).toLocaleDateString()}</span>}
+        {event.event_date && <span className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 shrink-0 text-primary" />{formatEventDate(event.event_date)}</span>}
         {event.venue && <span data-no-translate className="flex items-center gap-1.5"><MapPin className="h-4 w-4 shrink-0 text-primary" />{event.venue}</span>}
       </div>
       {event.description && <p data-no-translate className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{event.description}</p>}
@@ -171,32 +172,26 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
     </div>}
 
     {opened && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/45 p-3 backdrop-blur-[2px] sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialogs(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="event-dialog-title" className="rd-dialog relative my-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto p-5 sm:p-6">
-        <button type="button" aria-label="Close event" onClick={closeDialogs} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border border-border text-muted-foreground"><X className="h-4 w-4" /></button>
-        <div className="grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary"><Ticket className="h-6 w-6" /></div>
-        {opened.event_logo_url && <EventLogoImage src={opened.event_logo_url} alt={`${opened.name} event logo`} className="mt-4" />}
-        <p className="mt-4 text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Event details</p>
-        <p className="mt-2 text-xs font-black tracking-[0.18em] text-primary">{formatFacultyEventSerial(opened.serial_number)}</p>
-        <h3 data-no-translate id="event-dialog-title" className="display mt-1 pr-9 text-2xl">{opened.name}</h3>
-        {opened.description && <p data-no-translate className="mt-3 whitespace-pre-wrap text-sm text-muted-foreground">{opened.description}</p>}
-        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-          {opened.event_date && <span className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-primary" />{new Date(`${opened.event_date}T00:00:00`).toLocaleDateString()}</span>}
-          {opened.venue && <span data-no-translate className="flex items-center gap-1.5"><MapPin className="h-4 w-4 text-primary" />{opened.venue}</span>}
-          {opened.is_event_creator && opened.tokens_remaining !== null && <span>{opened.tokens_remaining} places remaining</span>}
+      <section role="dialog" aria-modal="true" aria-labelledby="event-dialog-title" className="rd-dialog ev-dialog relative my-auto max-h-[90dvh] w-full max-w-md overflow-y-auto">
+        <button type="button" aria-label="Close event" onClick={closeDialogs} className="ev-close"><X className="h-5 w-5" /></button>
+        <header className="ev-head">
+          {opened.event_logo_url
+            ? <EventLogoImage src={opened.event_logo_url} alt={`${opened.name} event logo`} className="ev-head-image" />
+            : <span className="ev-head-icon" aria-hidden="true"><Ticket className="h-8 w-8" /></span>}
+        </header>
+        <div className="ev-body">
+          <p className="ev-serial">{formatFacultyEventSerial(opened.serial_number)}</p>
+          <h3 data-no-translate id="event-dialog-title" className="ev-title">{opened.name}</h3>
+          {opened.description && <p data-no-translate className="ev-desc">{opened.description}</p>}
+          <EventFacts date={opened.event_date} venue={opened.venue} canteen={canteenName} />
+          {opened.is_event_creator && opened.tokens_remaining !== null && <p className="ev-places">{opened.tokens_remaining} places remaining</p>}
+          {opened.is_event_creator && !opened.capacity_available && opened.my_tokens.length === 0 && <p role="status" className="rd-warn mt-4">This event has reached its token capacity.</p>}
+          {opened.my_tokens.length > 0 ? <>
+            {opened.my_tokens.map((item) => <EventTicket key={item.id} serial={formatFacultyEventSerial(opened.serial_number)} number={item.token_number} canteen={canteenName} numberLabel="Your event token number" />)}
+            <div className="ev-follow"><p>Follow us</p><SocialIconLinks className="gap-3" /></div>
+          </> : <button type="button" disabled={issuing || (opened.is_event_creator && !opened.capacity_available)} onClick={() => void generateToken()} className="rd-btn mt-5 w-full">{issuing ? "Generating…" : opened.is_event_creator && !opened.capacity_available ? "Event full" : "Generate Token"}</button>}
+          {error && <p role="alert" className="rd-notice mt-4">{error}</p>}
         </div>
-        {opened.is_event_creator && !opened.capacity_available && opened.my_tokens.length === 0 && <p role="status" className="mt-4 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-3 text-sm font-semibold text-amber-800 dark:text-amber-200">This event has reached its token capacity.</p>}
-        <div className="mt-5 rounded-2xl bg-ink-soft p-3 text-center text-xs text-muted-foreground"><span data-no-translate>{canteenName}</span> · Published event</div>
-        {opened.my_tokens.length > 0 ? <div className="mt-5 space-y-3">
-          <p className="text-center text-xs font-bold uppercase tracking-[0.18em] text-primary">Your event tokens</p>
-          <div className="grid gap-3 sm:grid-cols-2">{opened.my_tokens.map((item) => <div key={item.id} className="rounded-2xl border border-primary/30 bg-card p-3 text-center">
-            <p className="mt-2 text-[10px] font-black tracking-[0.18em] text-primary">{formatFacultyEventSerial(opened.serial_number)}</p>
-            <p aria-label="Your event token number" className="display mt-1 text-5xl font-black leading-none tracking-[0.16em] text-foreground">{item.token_number}</p>
-            <p className="mt-2 text-[10px] font-black tracking-[0.2em] text-primary">FOLLOW US</p>
-            <SocialIconLinks className="mt-1 gap-2" />
-            <p className="mt-2 text-[11px] font-semibold text-muted-foreground">Show this token number at <span data-no-translate>{canteenName}</span> when you attend.</p>
-          </div>)}</div>
-        </div> : <button type="button" disabled={issuing || (opened.is_event_creator && !opened.capacity_available)} onClick={() => void generateToken()} className="mt-5 w-full rounded-full bg-primary py-3.5 text-sm font-bold text-primary-foreground disabled:opacity-50">{issuing ? "Generating…" : opened.is_event_creator && !opened.capacity_available ? "EVENT FULL" : "Generate Token"}</button>}
-        {error && <p role="alert" className="mt-4 rounded-2xl border border-primary/30 bg-primary/10 p-3 text-sm text-primary-bright">{error}</p>}
       </section>
     </div>}
   </section>;

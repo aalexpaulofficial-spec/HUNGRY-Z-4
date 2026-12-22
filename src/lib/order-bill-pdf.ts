@@ -20,11 +20,11 @@ const PAGE_WIDTH = 1240;
 const PAGE_HEIGHT = 1754;
 const MARGIN = 88;
 const encoder = new TextEncoder();
-const FONT = "Poppins, Arial, sans-serif";
-const GREEN = "#8bb521";
-const GREEN_DARK = "#4f6b0f";
-const GREEN_TINT = "#f3f9e3";
-const GREEN_LINE = "#d8eaa8";
+const FONT = "Roboto, Arial, sans-serif";
+const CRIMSON = "#ff1f4f";
+const CRIMSON_DARK = "#c30a34";
+const CANVAS = "#f3f2f7";
+const LINE = "#e4e3ea";
 const HEADER_HEIGHT = 232;
 
 /** Rounded rectangle where the browser supports it; plain rectangle otherwise. */
@@ -85,7 +85,7 @@ function createCanvas(factory: () => HTMLCanvasElement) {
   if (!context) throw new Error("Canvas drawing is unavailable in this browser.");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-  context.fillStyle = GREEN;
+  context.fillStyle = CRIMSON;
   context.fillRect(0, 0, PAGE_WIDTH, HEADER_HEIGHT);
   return { canvas, context };
 }
@@ -94,7 +94,7 @@ function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolea
   if (logo) {
     context.fillStyle = "#ffffff";
     fillRounded(context, MARGIN, 58, 96, 96, 48);
-    context.drawImage(logo, MARGIN + 12, 70, 72, 72);
+    context.drawImage(logo, MARGIN + 16, 74, 64, 64);
   }
   const textX = MARGIN + (logo ? 120 : 0);
   context.fillStyle = "#ffffff";
@@ -111,9 +111,9 @@ function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolea
 }
 
 function drawTableHeading(context: CanvasRenderingContext2D, y: number) {
-  context.fillStyle = GREEN_TINT;
+  context.fillStyle = CANVAS;
   fillRounded(context, MARGIN, y - 36, PAGE_WIDTH - MARGIN * 2, 54, 14);
-  context.fillStyle = GREEN_DARK;
+  context.fillStyle = CRIMSON_DARK;
   context.font = `700 18px ${FONT}`;
   context.textAlign = "left";
   context.fillText("ITEM", MARGIN + 18, y);
@@ -161,13 +161,13 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
     y += 88;
   }
 
-  context.strokeStyle = GREEN_LINE;
+  context.strokeStyle = LINE;
   context.beginPath();
   context.moveTo(MARGIN, y - 10);
   context.lineTo(PAGE_WIDTH - MARGIN, y - 10);
   context.stroke();
   y += 42;
-  context.fillStyle = GREEN_DARK;
+  context.fillStyle = CRIMSON_DARK;
   context.font = `700 24px ${FONT}`;
   context.fillText("FOOD ITEMS", MARGIN, y);
   y += 55;
@@ -185,7 +185,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
       y = drawTableHeading(context, HEADER_HEIGHT + 80);
     }
     if (index % 2 === 0) {
-      context.fillStyle = "#fafcf5";
+      context.fillStyle = "#fafafc";
       context.fillRect(MARGIN, y - 28, PAGE_WIDTH - MARGIN * 2, rowHeight);
     }
     context.fillStyle = "#242424";
@@ -209,7 +209,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
     y = HEADER_HEIGHT + 60;
   }
   y += 30;
-  context.strokeStyle = GREEN_LINE;
+  context.strokeStyle = LINE;
   context.beginPath();
   context.moveTo(PAGE_WIDTH - MARGIN - 440, y);
   context.lineTo(PAGE_WIDTH - MARGIN, y);
@@ -218,8 +218,8 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   const drawTotal = (label: string, value: string, bold = false) => {
     if (bold) {
       y += 34;
-      context.fillStyle = GREEN;
-      fillRounded(context, PAGE_WIDTH - MARGIN - 460, y - 44, 460, 68, 34);
+      context.fillStyle = CRIMSON;
+      fillRounded(context, PAGE_WIDTH - MARGIN - 460, y - 44, 460, 68, 12);
       context.fillStyle = "#ffffff";
       context.font = `700 27px ${FONT}`;
       context.textAlign = "left";
@@ -246,13 +246,13 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
 
   for (let index = 0; index < pages.length; index++) {
     context = pages[index]!.getContext("2d")!;
-    context.strokeStyle = GREEN_LINE;
+    context.strokeStyle = LINE;
     context.beginPath();
     context.moveTo(MARGIN, PAGE_HEIGHT - 112);
     context.lineTo(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 112);
     context.stroke();
     context.textAlign = "center";
-    context.fillStyle = GREEN_DARK;
+    context.fillStyle = CRIMSON_DARK;
     context.font = `600 18px ${FONT}`;
     context.fillText("Thank you for ordering with HUNGRY Z  ·  hungryz.in", PAGE_WIDTH / 2, PAGE_HEIGHT - 72);
     context.fillStyle = "#8a8a8a";
@@ -334,7 +334,7 @@ export function downloadPdfBlob(blob: Blob, filename: string) {
 export async function downloadOrderBillPdf(order: OrderBill) {
   try {
     const logo = new Image();
-    logo.src = "/HUNGRY%20Z%20Q%20LOGO.png";
+    logo.src = "/hungryz-logo-h.webp";
     await logo.decode();
     const pdf = generateOrderBillPdf(order, () => document.createElement("canvas"), logo);
     return downloadPdfBlob(pdf, `HUNGRYZ-${order.orderNumber}-Bill.pdf`);

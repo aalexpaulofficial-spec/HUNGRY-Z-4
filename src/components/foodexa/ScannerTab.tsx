@@ -132,7 +132,7 @@ export function ScannerTab({ userId }: { userId?: string }) {
     </section>
 
     <section className="scanner-card p-5 sm:p-6">
-      <div className="flex items-end justify-between gap-3"><div><h3 className="text-base font-semibold">Your AI usage</h3><p className="mt-0.5 text-xs text-muted-foreground">Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p></div><Sparkles className="h-5 w-5 shrink-0 text-[var(--hz-rd-green-text)]" aria-hidden="true" /></div>
+      <div className="flex items-end justify-between gap-3"><div><h3 className="text-base font-semibold">Your AI usage</h3><p className="mt-0.5 text-xs text-muted-foreground">Every {SCANNER_ORDERS_PER_USAGE} completed food orders unlock one HUNGRY AI usage.</p></div><Sparkles className="h-5 w-5 shrink-0 text-[var(--primary-bright)]" aria-hidden="true" /></div>
       <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4" aria-label="HUNGRY AI usage">
         <UsageMetric label="Completed orders" value={access.completed_orders} />
         <UsageMetric label="Total AI usages" value={access.total_usages} />

@@ -8,7 +8,7 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "background_color": "#050505",
-  "theme_color": "#8bb521",
+  "theme_color": "#ff1f4f",
   "related_applications": [
     { "platform": "webapp", "id": "/?hungry_app=student", "url": "/manifest-student.webmanifest" },
     { "platform": "webapp", "id": "/canteen?hungry_app=canteen", "url": "/manifest-canteen.webmanifest" }

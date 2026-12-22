@@ -9,8 +9,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { ensureWelcomeEmail, sendRegistrationConfirmation } from "@/lib/hungry.functions";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
-import { ArrowRight, Check, ChevronLeft, Eye, EyeOff, IdCard, Lock, Mail, UserRound } from "lucide-react";
-import { FoodCarousel, FoodTicker, SwipeToStart } from "@/components/foodexa/AuthWelcome";
+import { Check, ChevronLeft, Eye, EyeOff, IdCard, Lock, Mail, UserRound } from "lucide-react";
+import { CrimsonBackdrop } from "@/components/foodexa/FoodArt";
 import { BackButton, useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
@@ -37,7 +37,7 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-const field = "hz-a5-input";
+const field = "fx-field-input";
 
 function AuthPage() {
   const { mode: initial, orderId } = Route.useSearch();
@@ -74,65 +74,50 @@ function AuthPage() {
   if (!backendConfigured) return <SetupNotice />;
 
   const welcome = mode === "welcome";
-  const homeLink = standaloneApp
-    ? <span className="hz-auth-brand" aria-label="HUNGRY Z"><img src="/hungryz-logo-h.webp" alt="" /></span>
-    : <a href="/" className="hz-auth-brand" aria-label="HUNGRY Z home"><img src="/hungryz-logo-h.webp" alt="" /></a>;
-
   const backButton = !standaloneApp
     ? <BackButton inline />
-    : <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="hz-auth-round"><ChevronLeft className="h-5 w-5" /></button>;
+    : <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="fx-round"><ChevronLeft className="h-5 w-5" /></button>;
 
   return (
-    <div className={cn("hz-auth-rd hz-a5 min-h-screen overflow-x-hidden", welcome ? "is-welcome" : "is-form")}>
-      <div className="hz-a5-shell">
-        <div className="hz-a5-bar">
-          <span className="hz-a5-bar-start">{welcome ? (!standaloneApp && <BackButton inline />) : backButton}</span>
-          {welcome ? homeLink : <span aria-hidden="true" />}
-          <ThemeToggle className="hz-auth-round" />
-        </div>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={mode} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28, ease: "easeOut" }}>
-            {welcome ? (
-              <section className="hz-a5-welcome" aria-label="HUNGRY Z">
-                <FoodTicker />
-                <FoodCarousel label={t("Popular on campus")} />
-                <div className="hz-a5-copy">
-                  <h1 className="hz-a5-title"><span className="is-accent">{t("Hungry?")}</span><br />{t("We've Got You Served!")}</h1>
-                  <p className="hz-a5-sub">{t("Order your favourite food. Skip the queues and enjoy every bite.")}</p>
-                  <SwipeToStart label={t("Swipe To Explore")} startLabel={t("Start")} onComplete={() => setMode("signup")} />
-                  <p className="hz-a5-switch">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Sign In")}</button></p>
-                  <button type="button" className="hz-a5-privacy" onClick={() => setLegalPage("privacy")}>{t("Privacy policy")}</button>
-                </div>
+    <div className={cn("fx-auth", welcome && "is-welcome")}>
+      <CrimsonBackdrop />
+      <div className="fx-auth-bar">{welcome ? (!standaloneApp ? <BackButton inline /> : <span />) : backButton}<ThemeToggle /></div>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.main key={mode} className="fx-auth-main" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28, ease: "easeOut" }}>
+          {welcome ? (
+            <>
+              <div className="fx-splash">
+                <motion.span className="fx-auth-logo is-large" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 16 }}><img src="/hungryz-logo-h.webp" alt="" /></motion.span>
+                <h1>HUNGRY Z</h1>
+                <p>{t("Order your favourite food. Skip the queues and enjoy every bite.")}</p>
+              </div>
+              <div className="fx-splash-actions">
+                <button type="button" className="fx-btn-white" onClick={() => setMode("signup")}>{t("Create Account")}</button>
+                <button type="button" className="fx-btn-ghost" onClick={() => setMode("login")}>{t("Sign In")}</button>
+                <button type="button" className="fx-splash-privacy" onClick={() => setLegalPage("privacy")}>{t("Privacy policy")}</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <span className="fx-auth-logo"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span>
+              <section className="fx-auth-card" aria-label={mode === "login" ? t("Sign In") : t("Create Account")}>
+                <h1 className="fx-auth-title">{mode === "login" ? <>Welcome to <b>HUNGRY Z</b></> : <>Create an account on <b>HUNGRY Z</b></>}</h1>
+                {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} />}
               </section>
-            ) : (
-              <section className="hz-a5-form-page" aria-label={mode === "login" ? t("Sign In") : t("Create Account")}>
-                <FoodTicker className="is-mini" />
-                <FoodCarousel compact label={t("Popular on campus")} />
-                <div className="hz-a5-form-head">
-                  <img className="hz-a5-logo" src="/hungryz-logo-h.webp" alt="HUNGRY Z" />
-                  <h1 className="hz-a5-title is-form">
-                    {mode === "login"
-                      ? <><span className="is-accent">{t("Welcome")}</span> {t("Back!")}</>
-                      : <><span className="is-accent">{t("Join")}</span> HUNGRY Z</>}
-                  </h1>
-                  <p className="hz-a5-sub">{mode === "login" ? t("Sign in to order from your campus canteen and skip the queue.") : t("Create your account as a student, faculty member or guest.")}</p>
-                </div>
-                {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} onCreate={() => setMode("signup")} />}
-                {mode === "signup" && (
-                  <p className="hz-a5-switch">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Sign In")}</button></p>
-                )}
-              </section>
-            )}
-          </motion.div>
-        </AnimatePresence>
-      </div>
+              {mode === "login"
+                ? <p className="fx-auth-foot">{t("Don't have an account?")} <button type="button" onClick={() => setMode("signup")}>{t("Create Account")}</button></p>
+                : <p className="fx-auth-foot">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Sign In")}</button></p>}
+            </>
+          )}
+        </motion.main>
+      </AnimatePresence>
       {legalPage && <LegalDialog design="user" legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
     </div>
   );
 }
 
 function ErrorText({ msg }: { msg?: string | undefined }) {
-  return msg ? <p className="hz-a5-error is-field">{msg}</p> : null;
+  return msg ? <p className="rd-form-error">{msg}</p> : null;
 }
 
 export function SignupForm({ onDone, orderId, language }: { onDone: () => void; orderId?: string; language: "en" | "hi" | "kn" }) {
@@ -212,15 +197,15 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
 
   if (sent)
     return (
-      <div className="hz-a5-sent py-6 text-center">
-        <span className="hz-a5-done" aria-hidden="true"><Check className="h-8 w-8" strokeWidth={2.5} /></span>
-        <div className="mt-4 text-2xl font-bold tracking-tight">Account created</div>
+      <div className="fx-sent">
+        <span className="fx-sent-icon" aria-hidden="true"><Check className="h-8 w-8" strokeWidth={2.5} /></span>
+        <div className="fx-auth-title mt-4">Account created</div>
         {sent.confirmationSent === true ? (
           <p role="status" className="mt-3 text-sm text-muted-foreground">
             Thank you for registering with HUNGRY Z! A confirmation email has been sent to your registered email address. Please check your Inbox. If you cannot find it, kindly check your Spam or Junk folder.
           </p>
         ) : sent.confirmationSent === false ? (
-          <p role="status" className="mt-3 text-sm text-[#c54910]">
+          <p role="status" className="mt-3 text-sm text-primary-bright">
             Your account was created successfully, but delivery of the confirmation email could not be confirmed. Please check your email later or contact HUNGRY Z support.
           </p>
         ) : (
@@ -228,30 +213,30 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
             {t("Log in with")} <span className="text-foreground">{sent.email}</span> {t("and your password to continue.")}
           </p>
         )}
-        <button onClick={onDone} className="hz-a5-btn mt-6">
+        <button onClick={onDone} className="rd-btn mt-6 w-full">
           {t("Go to Login")}
         </button>
       </div>
     );
 
   return (
-    <form onSubmit={submit} className="hz-a5-form" noValidate>
+    <form onSubmit={submit} className="fx-form" noValidate>
       <div role="group" aria-label={t("I am a")}>
-        <span className="hz-a5-label">{t("I am a")}</span>
-        <div className="hz-a5-roles">
+        <span className="fx-label">{t("I am a")}</span>
+        <div className="rd-segment">
           {roles.map((r) => (
-            <button type="button" key={r} aria-pressed={role === r} onClick={() => setRole(r)} className={cn("hz-a5-role", role === r && "is-on")}>
+            <button type="button" key={r} aria-pressed={role === r} onClick={() => setRole(r)}>
               {t(r)}
             </button>
           ))}
         </div>
       </div>
       <div>
-        <div className="hz-a5-field"><UserRound className="hz-a5-icon" aria-hidden="true" /><input name="fullName" aria-label={t("Full name")} placeholder={t("Full name")} className={field} autoComplete="name" /></div>
+        <div className="fx-field"><UserRound className="fx-field-icon" aria-hidden="true" /><input name="fullName" aria-label={t("Full name")} placeholder={t("Full name")} className={field} autoComplete="name" /></div>
         <ErrorText msg={errors.fullName} />
       </div>
       <div>
-        <div className="hz-a5-field"><IdCard className="hz-a5-icon" aria-hidden="true" /><input
+        <div className="fx-field"><IdCard className="fx-field-icon" aria-hidden="true" /><input
           name="registrationNumber"
           aria-label={t(role === "guest" ? "Registration number (optional)" : "Registration number")}
           placeholder={t(role === "guest" ? "Registration number (optional)" : "Registration number")}
@@ -260,20 +245,20 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
         <ErrorText msg={errors.registrationNumber} />
       </div>
       <div>
-        <div className="hz-a5-field"><Mail className="hz-a5-icon" aria-hidden="true" /><input name="email" type="email" aria-label={t("Email")} placeholder={t("Email")} className={field} autoComplete="email" /></div>
+        <div className="fx-field"><Mail className="fx-field-icon" aria-hidden="true" /><input name="email" type="email" aria-label={t("Email")} placeholder={t("Email")} className={field} autoComplete="email" /></div>
         <ErrorText msg={errors.email} />
       </div>
       <div>
-        <div className="hz-a5-field">
-          <Lock className="hz-a5-icon" aria-hidden="true" />
+        <div className="fx-field">
+          <Lock className="fx-field-icon" aria-hidden="true" />
           <input name="password" type={showPassword ? "text" : "password"} aria-label={t("Password")} placeholder={t("Password (8+ characters)")} className={field} autoComplete="new-password" />
-          <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="hz-a5-eye">
+          <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="fx-field-eye">
             {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
           </button>
         </div>
         <ErrorText msg={errors.password} />
       </div>
-      <label className="hz-a5-terms">
+      <label className="fx-terms">
         <input name="acceptedTerms" type="checkbox" checked={acceptedTerms} onChange={(event) => setAcceptedTerms(event.currentTarget.checked)} />
         <span>
           I agree to the{" "}
@@ -282,10 +267,10 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
           <button type="button" onClick={() => setLegalPage("terms")}>Terms &amp; Conditions</button>.
         </span>
       </label>
-      {!acceptedTerms && <p className="hz-a5-hint">Please agree to continue.</p>}
+      {!acceptedTerms && <p className="fx-note">Please agree to continue.</p>}
       <ErrorText msg={errors.acceptedTerms} />
-      {formError && <p className="hz-a5-error">{t(formError)}</p>}
-      <button disabled={busy || !acceptedTerms} className="hz-a5-btn">
+      {formError && <p className="rd-form-error">{t(formError)}</p>}
+      <button disabled={busy || !acceptedTerms} className="rd-btn w-full">
         {busy ? t("Creating account…") : t("Create Account")}
       </button>
       <GoogleAuthButton orderId={orderId} language={language} onLegal={setLegalPage} />
@@ -329,15 +314,15 @@ function GoogleAuthButton({ orderId, language, onLegal }: { orderId?: string; la
     }
   }
   return (
-    <div className="hz-a5-google">
-      <div className="hz-a5-or" aria-hidden="true"><span>{t("or continue with")}</span></div>
-      <button type="button" onClick={() => void start()} disabled={busy} className="hz-a5-btn-google">
+    <div className="fx-google-wrap">
+      <div className="fx-or" aria-hidden="true"><span>{t("or continue with")}</span></div>
+      <button type="button" onClick={() => void start()} disabled={busy} className="fx-google">
         <GoogleMark />
         <span>{busy ? t("Opening Google…") : t("Continue with Google")}</span>
       </button>
-      {message && <p role="status" className="hz-a5-hint is-center">{t(message)}</p>}
+      {message && <p role="status" className="fx-note text-center">{t(message)}</p>}
       {onLegal && (
-        <p className="hz-a5-fineprint">
+        <p className="fx-fine">
           By continuing with Google, you agree to the{" "}
           <button type="button" onClick={() => onLegal("privacy")}>Privacy Policy</button>
           {" and "}
@@ -348,7 +333,7 @@ function GoogleAuthButton({ orderId, language, onLegal }: { orderId?: string; la
   );
 }
 
-export function LoginForm({ orderId, language, onCreate }: { orderId?: string; language: "en" | "hi" | "kn"; onCreate?: () => void }) {
+export function LoginForm({ orderId, language }: { orderId?: string; language: "en" | "hi" | "kn" }) {
   const navigate = useNavigate();
   const [errors, setErrors] = useState<Partial<Record<"fullName"|"registrationNumber"|"email"|"password"|"accessCode"|"role", string>>>({});
   const [busy, setBusy] = useState(false);
@@ -382,35 +367,33 @@ export function LoginForm({ orderId, language, onCreate }: { orderId?: string; l
 
   return (
     <>
-    <form onSubmit={submit} className="hz-a5-form" noValidate>
+    <form onSubmit={submit} className="fx-form" noValidate>
       <div>
         <label htmlFor="login-email" className="sr-only">{t("Email")}</label>
-        <div className="hz-a5-field">
-          <Mail className="hz-a5-icon" aria-hidden="true" />
+        <div className="fx-field">
+          <Mail className="fx-field-icon" aria-hidden="true" />
           <input id="login-email" name="email" type="email" placeholder={t("Email address")} className={field} autoComplete="email" />
         </div>
         <ErrorText msg={errors.email} />
       </div>
       <div>
         <label htmlFor="login-password" className="sr-only">{t("Password")}</label>
-        <div className="hz-a5-field">
-          <Lock className="hz-a5-icon" aria-hidden="true" />
+        <div className="fx-field">
+          <Lock className="fx-field-icon" aria-hidden="true" />
           <input id="login-password" name="password" type={showPassword ? "text" : "password"} placeholder={t("Password")} className={field} autoComplete="current-password" />
-          <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="hz-a5-eye">
+          <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="fx-field-eye">
             {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
           </button>
         </div>
         <ErrorText msg={errors.password} />
       </div>
-      <div className="hz-a5-forgot-row"><button type="button" className="hz-a5-forgot" onClick={() => setResetOpen(true)}>{t("Forgot password?")}</button></div>
-      {formError && <p className="hz-a5-error">{t(formError)}</p>}
-      <button disabled={busy} className="hz-a5-btn">
-        <span>{busy ? t("Signing in…") : t("Sign In")}</span>
-        <span className="hz-a5-btn-arrow" aria-hidden="true"><ArrowRight className="h-4 w-4" /></span>
+      {formError && <p className="rd-form-error">{t(formError)}</p>}
+      <button disabled={busy} className="rd-btn w-full">
+        {busy ? t("Signing in…") : t("Sign In")}
       </button>
+      <button type="button" className="fx-forgot" onClick={() => setResetOpen(true)}>{t("Forgot password?")}</button>
       <GoogleAuthButton orderId={orderId} language={language} />
-      {onCreate && <p className="hz-a5-switch">{t("Don't have an account?")} <button type="button" onClick={onCreate}>{t("Create Account")}</button></p>}
-      <div className="hz-a5-social">
+      <div className="fx-social">
         <p>{t("Follow & Join HUNGRY Z")}</p>
         <SocialIconLinks />
       </div>
@@ -444,16 +427,16 @@ function ForgotPasswordDialog({ initialEmail, onClose }: { initialEmail: string;
   }
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" className="hz-a5-dialog relative w-full max-w-sm p-6">
+    <div className="fx-scope fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" className="rd-dialog relative w-full max-w-sm p-6">
         <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full text-xl text-muted-foreground transition hover:bg-primary/10 hover:text-foreground">×</button>
         <h2 id="forgot-password-title" className="pr-8 text-lg font-semibold">Reset your password</h2>
         {sent ? <p role="status" className="mt-4 text-sm leading-relaxed text-foreground">If an account exists for that email, we’ve sent a password reset link.</p> : (
           <form onSubmit={submit} className="mt-4 space-y-4">
             <label htmlFor="reset-email" className="block text-sm text-muted-foreground">Enter your registered email address.</label>
-            <input id="reset-email" name="resetEmail" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.currentTarget.value)} className={field} />
-            {error && <p role="alert" className="hz-a5-error">{error}</p>}
-            <button disabled={busy} className="hz-a5-btn">{busy ? "Sending…" : "Send reset link"}</button>
+            <input id="reset-email" name="resetEmail" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.currentTarget.value)} className="rd-input" />
+            {error && <p role="alert" className="rd-form-error">{error}</p>}
+            <button disabled={busy} className="rd-btn w-full">{busy ? "Sending…" : "Send reset link"}</button>
           </form>
         )}
       </section>
