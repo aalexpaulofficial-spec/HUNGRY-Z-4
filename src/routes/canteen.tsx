@@ -5,10 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
 import { z } from "zod";
-import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, Image as ImageIcon, ChartNoAxesCombined, CircleHelp, Store, ArrowUpRight, Clock3, ChevronLeft, ChevronRight, LockKeyhole, Copy, UserRound, CreditCard, Maximize2, Minimize2, Check, Timer, Bell, MoreVertical, PackageCheck } from "lucide-react";
+import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, Image as ImageIcon, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, Keyboard as KeyboardIcon, MessageSquareText, ShieldCheck, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenTemplatePreview } from "@/components/foodexa/CanteenTemplatePreview";
-import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { DEFAULT_BANNER_CROP, normalizeBannerCrop } from "@/lib/banner-crop";
 import { createCanteenBannerUpload, createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_DELAY_STEPS, ORDER_TYPE_LABELS, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
@@ -32,6 +31,12 @@ import { clearSessionState, useSessionState } from "@/lib/session-state";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel";
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
+import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
+import { FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
+import burgerPhoto from "@/assets/oz-burger.webp";
+import platePhoto from "@/assets/oz-plate.webp";
+import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
+import "@/components/canteen/canteen.css";
 
 export const Route = createFileRoute("/canteen")({
   ssr: false,
@@ -167,20 +172,10 @@ function CanteenPage() {
   if (state === "ok" && canteen) return <Dashboard canteen={canteen} ownerUserId={ownerUserId ?? ""} notificationOrderId={notificationOrderId} notificationEventId={notificationEventId} onSignOut={signOut} language={language} onLanguageChange={saveLanguage} />;
 
   return (
-    <div className="hz-canteen-login grain relative min-h-screen overflow-hidden bg-background px-4 py-10">
-      {siteNavigationEnabled && (state === "auth" || state === "missing") && <BackButton />}
-      <div className="ember anim-pulse-glow pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2" />
-      <div className="relative mx-auto w-full max-w-md">
-        {siteNavigationEnabled ? (
-          <Link to="/" className="mb-8 flex items-center justify-center gap-2 display text-[15px] tracking-[0.3em]" aria-label="HUNGRY Z home"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-10 w-10 rounded-full object-contain" />HUNGRY Z</Link>
-        ) : (
-          <span className="mb-8 flex items-center justify-center gap-2 display text-[15px] tracking-[0.3em]" aria-label="HUNGRY Z"><img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-10 w-10 rounded-full object-contain" />HUNGRY Z</span>
-        )}
-        <div className="glass-red anim-rise rounded-[2rem] p-6 sm:p-8">
-          <p className="text-xs font-semibold uppercase tracking-widest text-primary-bright">Canteen Dashboard</p>
+    <CanteenAuthShell back={siteNavigationEnabled && (state === "auth" || state === "missing") ? <BackButton /> : null} home={siteNavigationEnabled}>
           {state === "auth" || state === "missing" ? (
             <div className="mt-4 space-y-4">
-              <h1 className="display text-2xl">Canteen Owner Login</h1>
+              <div><h1 className="display text-2xl">Canteen Owner Login</h1><p className="mt-1 text-sm text-muted-foreground">Sign in with the ID and password code we emailed you.</p></div>
               <CanteenOwnerLoginForm initialError={err} onRegister={() => {
                 window.location.href = isStandaloneApp() ? "/register-canteen?hungry_app=canteen" : "/register-canteen";
               }} />
@@ -206,112 +201,10 @@ function CanteenPage() {
               <button type="button" onClick={signOut} className="w-full rounded-full border border-border py-3 text-sm text-muted-foreground hover:text-foreground">Sign out</button>
             </div>
           ) : null}
-        </div>
-      </div>
-    </div>
+    </CanteenAuthShell>
   );
 }
 
-type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null };
-
-
-function useSecondTicker(active: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!active) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [active]);
-  return now;
-}
-
-/** One online order on the board: countdown, pickup code, items and two big actions. */
-function OnlineOrderCard({ order, highlighted, busy, printing, onPrint, onReprint, onCollected, onCancel, onDelay }: {
-  order: Order; highlighted: boolean; busy: boolean; printing: boolean;
-  onPrint: () => void; onReprint: () => void; onCollected: () => void; onCancel: () => void; onDelay: (minutes: 5 | 10 | 15) => void;
-}) {
-  const lane = orderLane(order);
-  const active = lane !== "completed";
-  const counting = order.status === "placed" || order.status === "preparing";
-  const end = counting ? orderCountdownEnd(order) : null;
-  const now = useSecondTicker(end !== null);
-  const remaining = end === null ? null : Math.max(0, end - now);
-  const timeUp = order.status === "ready" || remaining === 0;
-  const seconds = Math.ceil((remaining ?? 0) / 1000);
-  const clock = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  const delayed = Number(order.prep_delay_minutes) || 0;
-  const counterOrder = order.payment_method === "counter" && order.payment_status !== "paid";
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false); };
-    const esc = (event: KeyboardEvent) => { if (event.key === "Escape") setMenuOpen(false); };
-    document.addEventListener("pointerdown", close);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
-  }, [menuOpen]);
-  const time = new Date(order.created_at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  const stage = order.status === "cancelled" ? "cancelled" : lane === "completed" ? "completed" : timeUp ? "collect" : "cooking";
-
-  return (
-    <article className="hz-order-card" data-stage={stage} data-highlighted={highlighted || undefined} aria-label={`Order ${order.order_number}`}>
-      <header className="hz-order-card-head">
-        <div className="min-w-0">
-          <p className="hz-order-card-id">{order.order_number}</p>
-          <p className="hz-order-card-customer"><UserRound aria-hidden="true" /><span className="truncate">{order.customer_name}</span><em>{order.customer_role ?? "guest"}</em></p>
-        </div>
-        <div className="hz-order-card-menu" ref={menuRef}>
-          <button type="button" aria-label={`More actions for ${order.order_number}`} aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><MoreVertical aria-hidden="true" /></button>
-          {menuOpen && <div role="menu" className="hz-order-card-menu-list">
-            {order.bill_print_confirmed_at && order.status !== "cancelled" && <button type="button" role="menuitem" disabled={printing || busy} onClick={() => { setMenuOpen(false); onReprint(); }}><Printer aria-hidden="true" /> Reprint bill</button>}
-            {counting && !timeUp && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={busy || delayed >= 60} onClick={() => { setMenuOpen(false); onDelay(minutes); }}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
-            {active && <button type="button" role="menuitem" className="is-danger" disabled={busy} onClick={() => { setMenuOpen(false); onCancel(); }}><X aria-hidden="true" /> {order.payment_method === "razorpay" && order.payment_status === "paid" ? "Cancel & refund" : "Cancel order"}</button>}
-            {!order.bill_print_confirmed_at && !active && order.status !== "cancelled" && <p>No more actions for this order.</p>}
-            {order.status === "cancelled" && <p>This order was cancelled.</p>}
-          </div>}
-        </div>
-      </header>
-
-      <div className="hz-order-card-timer" role={counting ? "timer" : undefined} aria-live="off">
-        {stage === "cooking" && <><Timer aria-hidden="true" /><div><small>Ready in</small><strong>{remaining === null ? "—" : clock}</strong></div></>}
-        {stage === "collect" && <><Bell aria-hidden="true" /><div><small>Customer notified</small><strong>Time to collect</strong></div></>}
-        {stage === "completed" && <><Check aria-hidden="true" /><div><small>Order</small><strong>Completed</strong></div></>}
-        {stage === "cancelled" && <><X aria-hidden="true" /><div><small>Order</small><strong>Cancelled</strong></div></>}
-        <span className="hz-order-card-pickup"><small>Pickup</small><b>{order.pickup_code}</b></span>
-      </div>
-      {delayed > 0 && active && <p className="hz-order-card-delay">Delayed by {delayed} min · customer told</p>}
-
-      <ul className="hz-order-card-items" data-no-translate>
-        {order.lines.map((line, index) => <li key={`${line.name}-${index}`}><span>{line.qty}×</span>{line.name}</li>)}
-      </ul>
-
-      <div className="hz-order-card-meta">
-        <OrderTypeBadge orderType={order.order_type} />
-        <span>{order.counter || "Counter"}</span>
-        <span>{time}</span>
-        <strong>₹{order.total.toLocaleString("en-IN")}</strong>
-      </div>
-      <p className={cn("hz-order-card-pay", counterOrder && "is-due")}>{order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter") : order.payment_status === "refund_pending" || order.payment_status === "refunded" ? "Refund started" : order.payment_method === "counter" ? "Collect payment at counter" : "Payment pending"}</p>
-
-      {active && (
-        <div className="hz-order-card-actions">
-          {order.bill_print_confirmed_at
-            ? <span className="hz-order-card-printed"><Check aria-hidden="true" /> Bill printed</span>
-            : <button type="button" disabled={printing || busy} onClick={onPrint} className="hz-order-card-btn"><Printer aria-hidden="true" /> Print Bill</button>}
-          <button type="button" disabled={busy} onClick={onCollected} className="hz-order-card-btn is-primary"><PackageCheck aria-hidden="true" /> {counterOrder ? "Paid & Collected" : "Mark Collected"}</button>
-        </div>
-      )}
-    </article>
-  );
-}
-
-function OrderTypeBadge({ orderType }: { orderType: string }) {
-  const isParcel = orderType === "parcel";
-  const Icon = isParcel ? ShoppingBag : UtensilsCrossed;
-  return <span className={cn("hz-order-type-badge", isParcel ? "is-parcel" : "is-dine-in")}><Icon aria-hidden="true" />{isParcel ? "Parcel" : "Dine In"}</span>;
-}
 type ReceiptPaperWidth = "auto" | "58" | "80";
 type POSLine = Pick<MenuItem, "id" | "name" | "price" | "image" | "category" | "stock"> & { qty: number };
 type OfflinePaymentMethod = "cash" | "upi" | "card";
@@ -443,54 +336,54 @@ function OfflinePOSTab({
   }, [isKeyboardOpen]);
 
   return (
-    <section className="hz-pos mt-5" aria-labelledby="offline-pos-title">
-      <header className="hz-pos-header mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div><p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary">Counter billing · {canteenName}</p><h2 id="offline-pos-title" className="display mt-2 text-2xl sm:text-3xl">Offline POS</h2><p className="mt-2 text-xs text-muted-foreground">Quick sale using your published canteen menu and current prices.</p></div>
-        <div className="hz-pos-header-actions">
-          <button type="button" onClick={onToggleFullScreen} aria-pressed={isFullScreen} className="hz-pos-header-action">{isFullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{isFullScreen ? " Exit full screen" : " Full screen"}</button>
-          <div className="rounded-2xl border border-border bg-card px-4 py-2 text-right"><p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Items in bill</p><p className="text-xl font-black tabular-nums">{itemCount}</p></div>
+    <section className="co-pos" aria-labelledby="canteen-page-title">
+      <header className="co-pos-header">
+        <p>Quick sale using your published canteen menu and current prices.</p>
+        <div className="co-pos-header-actions">
+          <span className="co-chip"><Receipt aria-hidden="true" /><span>Items in bill</span> <b>{itemCount}</b></span>
+          <button type="button" onClick={onToggleFullScreen} aria-pressed={isFullScreen} className="co-chip">{isFullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{isFullScreen ? " Exit full screen" : " Full screen"}</button>
         </div>
       </header>
 
-      <div className="hz-pos-layout grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,.9fr)]">
-        <div className="hz-pos-menu-panel min-w-0 rounded-3xl border border-border bg-card p-4 shadow-[var(--shadow-device)] sm:p-5">
+      <div className="co-pos-layout grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(19rem,.9fr)]">
+        <div className="co-pos-menu-panel hz-pos-menu-panel min-w-0 rounded-3xl border border-border bg-card p-4 shadow-[var(--shadow-device)] sm:p-5">
           <div ref={searchAreaRef}>
-            <label className="hz-pos-search-wrap relative block">
+            <label className="co-pos-search-wrap relative block">
               <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input ref={searchInputRef} aria-label="Search POS menu" type="search" inputMode="search" onFocus={() => setIsKeyboardOpen(true)} value={search} onChange={(event) => onSearch(event.currentTarget.value)} placeholder="Search dishes by name or category" className="hz-pos-search w-full rounded-2xl border border-input bg-ink-soft py-3 pl-11 pr-12 text-sm text-foreground outline-none focus:border-primary" />
-              <button type="button" aria-label="Clear search" onClick={() => { onSearch(""); searchInputRef.current?.focus(); }} className="hz-pos-clear grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-primary hover:bg-primary/10"><X className="h-4 w-4" /></button>
+              <input ref={searchInputRef} aria-label="Search POS menu" type="search" inputMode="search" onFocus={() => setIsKeyboardOpen(true)} value={search} onChange={(event) => onSearch(event.currentTarget.value)} placeholder="Search dishes by name or category" className="co-pos-search w-full rounded-2xl border border-input bg-ink-soft py-3 pl-11 pr-12 text-sm text-foreground outline-none focus:border-primary" />
+              <button type="button" aria-label="Clear search" onClick={() => { onSearch(""); searchInputRef.current?.focus(); }} className="co-pos-clear grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full text-primary hover:bg-primary/10"><X className="h-4 w-4" /></button>
             </label>
-            {isKeyboardOpen && <div role="group" className="hz-pos-keyboard mt-3 rounded-3xl border border-border bg-ink-soft p-2.5 sm:p-3" aria-label="On-screen search keyboard">
-              <div className="hz-pos-keyboard-rows">
-                <div className="hz-pos-key-row">{(isSymbols ? "!@#$%^&*()" : "1234567890").split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + key)} className="hz-pos-key">{key}</button>)}</div>
-                <div className="hz-pos-key-row">{"QWERTYUIOP".split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + (isShifted ? key.toLowerCase() : key))} className="hz-pos-key">{isShifted ? key.toLowerCase() : key}</button>)}</div>
-                <div className="hz-pos-key-row hz-pos-key-row-home">{"ASDFGHJKL".split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + (isShifted ? key.toLowerCase() : key))} className="hz-pos-key">{isShifted ? key.toLowerCase() : key}</button>)}</div>
-                <div className="hz-pos-key-row">
-                  <button type="button" aria-label="Shift case" aria-pressed={isShifted} onClick={() => setIsShifted((shifted) => !shifted)} className="hz-pos-key hz-pos-key-action">&#8679;</button>
-                  {"ZXCVBNM".split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + (isShifted ? key.toLowerCase() : key))} className="hz-pos-key">{isShifted ? key.toLowerCase() : key}</button>)}
-                  <button type="button" aria-label="Backspace" onClick={() => onSearch(Array.from(search).slice(0, -1).join(""))} className="hz-pos-key hz-pos-key-action">&#9003;</button>
+            {isKeyboardOpen && <div role="group" className="co-pos-keyboard mt-3 rounded-3xl border border-border bg-ink-soft p-2.5 sm:p-3" aria-label="On-screen search keyboard">
+              <div className="co-pos-keyboard-rows">
+                <div className="co-pos-key-row">{(isSymbols ? "!@#$%^&*()" : "1234567890").split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + key)} className="co-pos-key">{key}</button>)}</div>
+                <div className="co-pos-key-row">{"QWERTYUIOP".split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + (isShifted ? key.toLowerCase() : key))} className="co-pos-key">{isShifted ? key.toLowerCase() : key}</button>)}</div>
+                <div className="co-pos-key-row co-pos-key-row-home">{"ASDFGHJKL".split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + (isShifted ? key.toLowerCase() : key))} className="co-pos-key">{isShifted ? key.toLowerCase() : key}</button>)}</div>
+                <div className="co-pos-key-row">
+                  <button type="button" aria-label="Shift case" aria-pressed={isShifted} onClick={() => setIsShifted((shifted) => !shifted)} className="co-pos-key co-pos-key-action">&#8679;</button>
+                  {"ZXCVBNM".split("").map((key) => <button key={key} type="button" onClick={() => onSearch(search + (isShifted ? key.toLowerCase() : key))} className="co-pos-key">{isShifted ? key.toLowerCase() : key}</button>)}
+                  <button type="button" aria-label="Backspace" onClick={() => onSearch(Array.from(search).slice(0, -1).join(""))} className="co-pos-key co-pos-key-action">&#9003;</button>
                 </div>
-                <div className="hz-pos-key-row hz-pos-key-row-bottom">
-                  <button type="button" onClick={() => setIsSymbols((symbols) => !symbols)} className="hz-pos-key hz-pos-key-action">{isSymbols ? "ABC" : "123"}</button>
-                  <button type="button" onClick={() => onSearch(search + " ")} className="hz-pos-key hz-pos-key-space">Space</button>
-                  <button type="button" aria-label="Hide keypad" onClick={() => setIsKeyboardOpen(false)} className="hz-pos-key hz-pos-key-cancel"><X aria-hidden="true" /> Hide Keypad</button>
+                <div className="co-pos-key-row co-pos-key-row-bottom">
+                  <button type="button" onClick={() => setIsSymbols((symbols) => !symbols)} className="co-pos-key co-pos-key-action">{isSymbols ? "ABC" : "123"}</button>
+                  <button type="button" onClick={() => onSearch(search + " ")} className="co-pos-key co-pos-key-space">Space</button>
+                  <button type="button" aria-label="Hide keypad" onClick={() => setIsKeyboardOpen(false)} className="co-pos-key co-pos-key-cancel"><X aria-hidden="true" /> Hide Keypad</button>
                 </div>
               </div>
             </div>}
           </div>
-          <div className="hz-pos-categories mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Food categories">
+          <div className="co-pos-categories mt-4 flex gap-2 overflow-x-auto pb-1" aria-label="Food categories">
             {categories.map((name) => <button key={name} type="button" onClick={() => { setIsKeyboardOpen(false); onCategory(name); }} aria-pressed={category === name} className={cn("min-h-10 shrink-0 rounded-full border px-4 text-xs font-bold transition", category === name ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground")}>{name}</button>)}
           </div>
           {filtered.length ? <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
-            {filtered.map((item) => <button key={item.id} type="button" onClick={() => { setIsKeyboardOpen(false); onAdd(item); }} aria-label={`Add ${item.name}, ₹${item.price}`} className="hz-pos-item flex touch-manipulation flex-col text-left">
-              <span className="hz-pos-item-photo">{foodImage(item.image) ? <img src={foodImage(item.image)} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" className="hz-photo-fallback" />}{item.category && <em data-no-translate>{item.category}</em>}</span>
-              <span data-no-translate className="hz-pos-item-name line-clamp-2 block">{item.name}</span>
-              <span className="hz-pos-item-foot"><span className="hz-pos-item-price">₹{item.price}</span><span className="hz-pos-item-add" aria-hidden="true"><Plus /></span></span>
+            {filtered.map((item) => <button key={item.id} type="button" onClick={() => { setIsKeyboardOpen(false); onAdd(item); }} aria-label={`Add ${item.name}, ₹${item.price}`} className="co-pos-item flex touch-manipulation flex-col text-left">
+              <span className="co-pos-item-photo">{foodImage(item.image) ? <img src={foodImage(item.image)} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" className="co-photo-fallback" />}{item.category && <em data-no-translate>{item.category}</em>}</span>
+              <span data-no-translate className="co-pos-item-name line-clamp-2 block">{item.name}</span>
+              <span className="co-pos-item-foot"><span className="co-pos-item-price">₹{item.price}</span><span className="co-pos-item-add" aria-hidden="true"><Plus /></span></span>
             </button>)}
           </div> : <div className="mt-5 rounded-2xl border border-dashed border-border px-5 py-12 text-center"><UtensilsCrossed className="mx-auto h-7 w-7 text-muted-foreground" /><p className="mt-3 text-sm font-bold">{items.length ? "No matching dishes" : "No available menu items"}</p><p className="mt-1 text-xs text-muted-foreground">{items.length ? "Try another search or category." : "Add and publish items from the Menu section to use Offline POS."}</p></div>}
         </div>
 
-        <aside className="hz-pos-bill rounded-3xl border border-border bg-card p-4 shadow-[var(--shadow-device)] sm:p-5" aria-label="Current counter bill">
+        <aside className="co-pos-bill rounded-3xl border border-border bg-card p-4 shadow-[var(--shadow-device)] sm:p-5" aria-label="Current counter bill">
           <div className="flex items-start justify-between gap-3"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">Current bill</p><h3 className="display mt-1 text-xl">Selected items</h3></div><Receipt className="mt-1 h-5 w-5 text-primary" /></div>
           <div className="mt-4 space-y-2 pr-1">
             {current.map((line) => <div key={line.id} className="flex items-center gap-3 rounded-2xl border border-border bg-background p-3">
@@ -554,8 +447,17 @@ const uid = () => Math.random().toString(36).slice(2);
 const NEXT: Record<string, string | undefined> = { placed: "preparing", ready: "collected" };
 const BANNER_IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
 export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificationEventId, onSignOut, language, onLanguageChange }: { canteen: Canteen; ownerUserId: string; notificationOrderId?: string; notificationEventId?: string; onSignOut: () => void; language: "en" | "hi" | "kn"; onLanguageChange: (language: "en" | "hi" | "kn") => void }) {
-  const [tab, setTab] = useSessionState<"overview" | "menu" | "orders" | "pos" | "template" | "analytics" | "events" | "settings">(`hungry-canteen-dashboard-tab-v2-${canteen.id}`, "overview");
+  const [tab, setTab] = useSessionState<"overview" | "menu" | "orders" | "pos" | "template" | "analytics" | "events" | "notifications" | "settings" | "help">(`hungry-canteen-dashboard-tab-v2-${canteen.id}`, "overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const [trackOpen, setTrackOpen] = useState(false);
+  const closeTrack = useCallback(() => setTrackOpen(false), []);
+  const [menuSearch, setMenuSearch] = useState("");
+  const [menuCategory, setMenuCategory] = useState("All");
+  const [notificationHost, setNotificationHost] = useState<HTMLElement | null>(null);
+  const [spot, setSpot] = useState<CanteenSpot | null | undefined>(undefined);
   const [pendingEventRequests, setPendingEventRequests] = useState(0);
   const [activeOrderCount, setActiveOrderCount] = useState(0);
   const [eventUpdateNotice, setEventUpdateNotice] = useState(false);
@@ -585,6 +487,25 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const [bannerCrop, setBannerCrop] = useState(DEFAULT_BANNER_CROP);
   useBackStep(tab !== "overview", () => setTab("overview"));
   useBackStep(!!editing, () => setEditing(null));
+  useBackStep(trackOpen, closeTrack);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const { data } = await supabase.from("canteens").select("address,latitude,longitude").eq("id", canteen.id).maybeSingle();
+        if (live) setSpot(data?.address && data.latitude != null && data.longitude != null ? { address: data.address, latitude: data.latitude, longitude: data.longitude } : null);
+      } catch { if (live) setSpot(null); }
+    })();
+    return () => { live = false; };
+  }, [canteen.id]);
+  useEffect(() => {
+    if (!profileOpen) return;
+    const close = (event: PointerEvent) => { if (!profileRef.current?.contains(event.target as Node)) setProfileOpen(false); };
+    const esc = (event: KeyboardEvent) => { if (event.key === "Escape") setProfileOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
+  }, [profileOpen]);
   useEffect(() => {
     if (notificationOrderId) {
       setTab("orders");
@@ -687,17 +608,54 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     { key: "events", label: "Faculty Events", icon: CalendarDays, count: pendingEventRequests },
     { key: "template", label: "Change Template", icon: ImageIcon },
     { key: "analytics", label: "Analytics", icon: ChartNoAxesCombined },
+    { key: "notifications", label: "Notifications", icon: Bell },
+    { key: "settings", label: "Settings", icon: Settings },
+    { key: "help", label: "Help & Support", icon: CircleHelp },
   ] as const;
 
-  useEffect(() => {
-    if (!window.matchMedia("(max-width: 800px)").matches) return;
-    const nav = document.querySelector<HTMLElement>(".hz-canteen-sidebar-nav");
-    const active = nav?.querySelector<HTMLElement>(".hz-canteen-side-link.is-active");
-    if (nav && active) nav.scrollTo({ left: Math.max(0, nav.scrollLeft + active.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - active.clientWidth) / 2), behavior: "smooth" });
-  }, [tab]);
+  const photoOf = useDishPhotos(menu);
+  // The panel follows the chosen order, or else the one that must be collected soonest.
+  const nextOrder = useMemo(() => orders.filter((order) => orderLane(order) !== "completed").sort((a, b) => (orderCountdownEnd(a) ?? Date.parse(a.created_at)) - (orderCountdownEnd(b) ?? Date.parse(b.created_at)))[0] ?? null, [orders]);
+  const chosenOrder = orders.find((order) => order.id === selectedOrderId) ?? null;
+  const trackedOrder = tab === "orders" ? chosenOrder ?? filteredOrders[0] ?? null : chosenOrder ?? nextOrder;
+  const menuCategories = ["All", ...Array.from(new Set(menu.map((item) => item.category)))];
+  const shownMenu = menu.filter((item) => (menuCategory === "All" || !menuCategories.includes(menuCategory) || item.category === menuCategory) && `${item.name} ${item.category} ${item.description ?? ""}`.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()));
+  const pageTitle = sidebarSections.find((item) => item.key === tab)?.label ?? "Dashboard";
 
-  function selectSection(key: typeof sidebarSections[number]["key"] | "settings") {
+  useEffect(() => {
+    document.body.classList.add("hz-owner");
+    return () => document.body.classList.remove("hz-owner");
+  }, []);
+
+  function closeDishForm() {
+    setEditing(null); setFoodImageFile(null); setFoodImagePreview(null);
+  }
+
+  function openNewDish() {
+    selectSection("menu");
+    setErr(""); setFoodImageFile(null); setFoodImagePreview(null);
+    setEditing({ veg: true, available: true });
+  }
+
+  function orderActions(order: Order): OrderActions {
+    return {
+      busy: busyOrder === order.id,
+      printing,
+      onPrint: () => void startReceiptPrint({ kind: "order", order }),
+      onReprint: () => { if (window.confirm(`Reprint the bill for ${order.order_number}? This does not create another print record or notification.`)) void startReceiptPrint({ kind: "order", order }); },
+      onCollected: () => void setStatus(order, "collected"),
+      onCancel: () => void setStatus(order, "cancelled"),
+      onDelay: (minutes) => void delayOrder(order, minutes),
+    };
+  }
+
+  function selectSection(key: typeof sidebarSections[number]["key"]) {
     setTab(key);
+    setDrawerOpen(false);
+    setProfileOpen(false);
+    setTrackOpen(false);
+    if (key === "overview") setSelectedOrderId(null);
+    window.scrollTo({ top: 0 });
     if (key !== "orders") setOrderKeyboardOpen(false);
     if (key === "orders") void refreshActiveOrderCount();
     if (key === "events") { setEventUpdateNotice(false); void refreshPendingEventRequests(); }
@@ -1378,166 +1336,149 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   }
 
   return (
-    <div ref={canteenAppRef} className={cn("hz-canteen-app min-h-screen bg-background", posFullScreen && "is-pos-fullscreen")}>
-      <div className={cn("hz-canteen-layout mx-auto w-full max-w-[1760px]", sidebarCollapsed && "is-sidebar-collapsed")}>
-        <aside id="hz-canteen-sidebar" className="hz-canteen-sidebar" aria-label="Canteen dashboard navigation">
-          <div className="hz-canteen-sidebar-brand"><span className="hz-cs-logo"><img src="/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" alt="HUNGRY Z" /></span><span className="hz-cs-brand-copy"><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span><button type="button" className="hz-canteen-sidebar-toggle" aria-controls="hz-canteen-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button></div>
-          <button type="button" className="hz-cs-store" title={sidebarCollapsed ? canteen.name : undefined} onClick={() => selectSection("overview")}><span className="hz-cs-store-icon"><Store aria-hidden="true" /></span><span className="hz-cs-store-copy"><small>Store</small><strong data-no-translate>{canteen.name}</strong></span><span className={cn("hz-cs-store-dot", availability.is_active && availability.visibility !== "maintenance" ? "is-live" : "is-paused")} aria-hidden="true" /></button>
-          <p className="hz-cs-section-label">Workspace</p>
-          <nav className="hz-canteen-sidebar-nav" aria-label="Canteen dashboard sections">
-            {sidebarSections.map((item) => { const { key, label, icon: Icon } = item; const count = "count" in item ? item.count : 0; return <button key={key} type="button" title={sidebarCollapsed ? label : undefined} aria-current={tab === key ? "page" : undefined} onClick={() => selectSection(key)} className={cn("hz-canteen-side-link", tab === key && "is-active")}><Icon aria-hidden="true" /><span>{label}</span>{count > 0 && <span className="hz-canteen-side-count">{count}</span>}</button>; })}
-          </nav>
-          <div className="hz-canteen-sidebar-footer">
-            <p className="hz-cs-section-label">Others</p>
-            <button type="button" aria-current={tab === "settings" ? "page" : undefined} onClick={() => selectSection("settings")} className={cn("hz-canteen-side-link", tab === "settings" && "is-active")}><Settings aria-hidden="true" /><span>Settings</span></button>
-            <button type="button" onClick={() => setOwnerFeedbackOpen(true)} className="hz-canteen-side-link"><CircleHelp aria-hidden="true" /><span>Help &amp; Support</span></button>
-            <div className="hz-canteen-plan-card"><span className="hz-cs-avatar" aria-hidden="true">{(canteen.name.trim()[0] ?? "H").toUpperCase()}</span><div><strong data-no-translate>{canteen.name}</strong><span>Canteen owner</span></div><button type="button" className="hz-cs-owner-logout" onClick={onSignOut} aria-label="Log out" title="Log out"><LogOut aria-hidden="true" /></button></div>
-          </div>
-        </aside>
-        <main className="hz-canteen-main"><div className="hz-canteen-content">
-        <header className="hz-canteen-header grid grid-cols-1 gap-4 rounded-3xl border border-border bg-card p-4 sm:p-5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-6">
-          <div className="hz-canteen-brand flex min-w-0 items-start gap-3 sm:gap-4">
-            <BackButton inline />
-            <div className="hz-canteen-brand-copy min-w-0 flex-1">
-              <p className="mb-0.5 text-[10px] font-semibold tracking-[0.22em] text-primary-bright">CANTEEN DASHBOARD</p>
-              <h1 data-no-translate className="display truncate text-xl leading-tight sm:text-2xl">{canteen.name}</h1>
-              <button type="button" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }} className="hz-canteen-code-button mt-1.5 inline-flex min-h-10 max-w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-primary/35 bg-primary/10 px-3 py-1.5 font-sans text-sm font-medium tracking-normal text-primary" aria-label="Copy HUNGRY Z Canteen Code"><span>CANTEEN CODE</span><span aria-hidden="true">·</span><span data-no-translate>{canteen.code}</span><span>{canteenCodeCopied ? "COPIED" : "COPY"}</span></button>
-              <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs leading-snug text-muted-foreground sm:text-sm"><span data-no-translate className="break-words">{canteen.university_name}</span><span aria-hidden="true">·</span><span className="capitalize">{canteen.visibility}</span></p>
+    <div ref={canteenAppRef} className={cn("hz-owner co-app", sidebarCollapsed && "is-collapsed", posFullScreen && "is-pos-fullscreen")}>
+      <div className="co-scrim" data-open={drawerOpen || undefined} onClick={() => setDrawerOpen(false)} />
+      <aside id="co-sidebar" className="co-sidebar" data-open={drawerOpen || undefined} aria-label="Canteen dashboard navigation">
+        <div className="co-brand"><img src="/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" alt="" /><span><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span><button type="button" className="co-collapse" aria-controls="co-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button><button type="button" className="co-drawer-close" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}><X aria-hidden="true" /></button></div>
+        <nav className="co-nav" aria-label="Canteen dashboard sections">
+          {sidebarSections.map((item) => { const { key, label, icon: Icon } = item; const count = "count" in item ? item.count : 0; return <button key={key} type="button" title={sidebarCollapsed ? label : undefined} aria-current={tab === key ? "page" : undefined} onClick={() => selectSection(key)} className={cn("co-nav-link", tab === key && "is-active")}><Icon aria-hidden="true" /><span>{label}</span>{count > 0 && <span className="co-nav-count">{count}</span>}</button>; })}
+        </nav>
+        <div className="co-promo">
+          <div className="co-promo-photo" aria-hidden="true"><img src={platePhoto} alt="" /><img src={burgerPhoto} alt="" /></div>
+          <p>Add a new dish to your menu</p>
+          <button type="button" className="co-primary" onClick={openNewDish}>Add Now</button>
+        </div>
+        <FlamesoneLine className="co-flamesone" product={false} />
+      </aside>
+      <main className="co-main">
+        <header className="co-header">
+          <button type="button" className="co-round co-burger" aria-label="Open navigation" aria-controls="co-sidebar" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><MenuIcon aria-hidden="true" /></button>
+          <span className="co-back"><BackButton inline /></span>
+          <div className="co-title"><h1 id="canteen-page-title">{pageTitle}</h1><span aria-hidden="true">😋</span></div>
+          <form className="co-search" role="search" onSubmit={(event) => { event.preventDefault(); if (tab !== "menu" && tab !== "orders") selectSection("orders"); }}>
+            <Search aria-hidden="true" />
+            {tab === "menu"
+              ? <input type="search" aria-label="Search your menu" placeholder="Search your menu" value={menuSearch} onChange={(event) => setMenuSearch(event.currentTarget.value)} />
+              : <input ref={orderSearchInputRef} type="search" inputMode="search" aria-label="Search by order ID or customer" placeholder="Search orders" value={orderSearch} onChange={(event) => { setOrderSearch(event.currentTarget.value); setSelectedOrderId(null); }} />}
+            {tab === "orders" && <button type="button" className={cn(orderKeyboardOpen && "is-open")} aria-label={orderKeyboardOpen ? "Hide on-screen search keyboard" : "Show on-screen search keyboard"} aria-expanded={orderKeyboardOpen} aria-controls="online-orders-keyboard" onClick={() => setOrderKeyboardOpen((open) => !open)}><KeyboardIcon aria-hidden="true" /></button>}
+            {(tab === "menu" ? menuSearch : orderSearch) && <button type="button" aria-label={tab === "menu" ? "Clear search" : "Clear order search"} onClick={() => { if (tab === "menu") setMenuSearch(""); else { setOrderSearch(""); setSelectedOrderId(null); orderSearchInputRef.current?.focus(); } }}><X aria-hidden="true" /></button>}
+          </form>
+          <div className="co-header-actions">
+            <button type="button" className="co-round co-mail" aria-label="Feedback & Report" title="Feedback & Report" onClick={() => setOwnerFeedbackOpen(true)}><Mail aria-hidden="true" /></button>
+            <div className="co-bell"><NotificationBell userId={ownerUserId} language={language} pageHost={tab === "notifications" ? notificationHost : null} /></div>
+            <div className="co-profile" ref={profileRef}>
+              <button type="button" className="co-profile-button" aria-label="Canteen account" aria-haspopup="true" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}><span className={cn("co-avatar", availability.is_active && availability.visibility !== "maintenance" && "is-live")} aria-hidden="true">{(canteen.name.trim()[0] ?? "H").toUpperCase()}</span><span className="co-profile-name"><strong data-no-translate>{canteen.name}</strong><small>Canteen owner</small></span></button>
+              {profileOpen && <div className="co-profile-card">
+                <div><strong data-no-translate>{canteen.name}</strong><small data-no-translate>{canteen.university_name}</small><small className="capitalize">{canteen.visibility}</small></div>
+                <button type="button" className="co-code" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }} aria-label="Copy HUNGRY Z Canteen Code"><span><small>CANTEEN CODE</small><b data-no-translate>{canteen.code}</b></span><em>{canteenCodeCopied ? "COPIED" : "COPY"}</em></button>
+                <div className="co-profile-row"><LanguageSelect language={language} onChange={onLanguageChange} className="co-language" /><ThemeToggle scope="canteen" /></div>
+                <button type="button" className="co-secondary" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
+              </div>}
             </div>
-          </div>
-          <div className="hz-canteen-actions flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3 lg:justify-self-end">
-            <NotificationBell userId={ownerUserId} language={language} />
-            <ThemeToggle scope="canteen" />
-            <LanguageSelect language={language} onChange={onLanguageChange} className="hz-canteen-header-control" />
-            <button onClick={onSignOut} className="hz-canteen-header-control flex min-h-10 shrink-0 items-center gap-2 rounded-full border border-border px-4 py-2 text-xs text-muted-foreground hover:text-foreground"><LogOut className="h-3.5 w-3.5" /> Log out</button>
           </div>
         </header>
-        {canteen.visibility === "maintenance" && <p className="mt-4 rounded-2xl border border-primary/40 bg-primary/10 p-3 text-sm text-primary-bright">Your canteen is in maintenance mode — customers can't place orders.</p>}
-        {tab === "overview" && <section className="hz-canteen-overview-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} /></section>}
-        {tab === "overview" && <div id="canteen-availability"><CanteenAvailabilityPanel
-          isActive={availability.is_active}
-          visibility={availability.visibility}
-          settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }}
-          saving={availabilitySaving}
-          onSave={updateAvailability}
-        /></div>}
-        {tab === "overview" && <section className="hz-canteen-overview" aria-label="Dashboard overview">
-          <div className="hz-canteen-metric-grid">
-            <button type="button" onClick={() => selectSection("orders")} className="hz-canteen-metric hz-metric-online"><span className="hz-canteen-metric-icon"><ShoppingBag aria-hidden="true" /></span><span><small>ONLINE ORDERS · TODAY</small><strong>{todayOnlineOrderCount === null ? "?" : todayOnlineOrderCount.toLocaleString(language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : "en-IN")}</strong></span><ArrowUpRight aria-hidden="true" className="hz-canteen-metric-arrow" /></button>
-            <button type="button" onClick={() => selectSection("pos")} className="hz-canteen-metric hz-metric-offline"><span className="hz-canteen-metric-icon"><Receipt aria-hidden="true" /></span><span><small>OFFLINE POS BILLS - TODAY</small><strong>{todayOfflineBills.length.toLocaleString(language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : "en-IN")}</strong></span><ArrowUpRight aria-hidden="true" className="hz-canteen-metric-arrow" /></button>
-            <button type="button" onClick={() => { setAnalyticsMode("online"); selectSection("analytics"); }} className="hz-canteen-metric hz-metric-sales"><span className="hz-canteen-metric-icon"><ChartNoAxesCombined aria-hidden="true" /></span><span><small>PAID ONLINE REVENUE · TODAY</small><strong>{todayOnlineCollected === null ? "?" : `${"\u20b9"}${todayOnlineCollected.toLocaleString("en-IN")}`}</strong></span><ArrowUpRight aria-hidden="true" className="hz-canteen-metric-arrow" /></button>
-            <button type="button" onClick={() => { setAnalyticsMode("offline"); selectSection("analytics"); }} className="hz-canteen-metric hz-metric-offline-sales"><span className="hz-canteen-metric-icon"><Store aria-hidden="true" /></span><span><small>OFFLINE REVENUE - TODAY</small><strong>{`\u20b9${todayOfflineRevenue.toLocaleString("en-IN")}`}</strong></span><ArrowUpRight aria-hidden="true" className="hz-canteen-metric-arrow" /></button>
-          </div>
-          <div className="hz-canteen-overview-panels">
-            <section className="hz-canteen-overview-panel hz-canteen-sales-panel" aria-labelledby="online-sales-heading">
-              <div className="hz-canteen-panel-heading"><div><p className="hz-canteen-eyebrow">ONLINE SALES</p><h2 id="online-sales-heading">Today's Sales</h2></div><div className="hz-canteen-chart-total"><strong>{todayOnlineCollected === null ? "?" : `\u20b9${todayOnlineCollected.toLocaleString("en-IN")}`}</strong><span>ONLINE - TODAY</span></div></div>
-              {todayOnlineSales === null ? <p className="hz-canteen-chart-state">{todayOnlineSalesError ? "Could not load online sales." : "Online sales are loading."}</p> : <div className="hz-canteen-sales-chart" role="img" aria-label="Online collected sales by time today">
-                <div className="hz-canteen-chart-axis"><span>{`\u20b9${maxOnlineSales.toLocaleString("en-IN")}`}</span><span>{`\u20b9${Math.round(maxOnlineSales * .5).toLocaleString("en-IN")}`}</span><span>{`\u20b9${Math.round(maxOnlineSales * .25).toLocaleString("en-IN")}`}</span><span>0</span></div>
-                {onlineSalesBuckets.map(({ hour, start, revenue }) => <div key={hour} className="hz-canteen-sales-column"><div className="hz-canteen-sales-track"><i style={{ height: `${Math.max(revenue ? revenue / maxOnlineSales * 100 : 2, 2)}%` }} /></div><small>{start.toLocaleTimeString(language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : "en-IN", { hour: "numeric", hour12: true }).replace(" ", "")}</small></div>)}
+        <div className="co-content" data-tab={tab}>
+        {canteen.visibility === "maintenance" && <p className="co-notice">Your canteen is in maintenance mode — customers can't place orders.</p>}
+        {orderMsg && tab === "overview" && <p className="co-notice" role="status">{orderMsg}</p>}
+        {tab === "overview" && <div className="co-split">
+          <section className="co-overview" aria-label="Dashboard overview">
+            <div className="co-metrics">
+              {([
+                ["Online Orders", todayOnlineOrderCount === null ? "—" : todayOnlineOrderCount.toLocaleString("en-IN"), ShoppingBag, () => selectSection("orders")],
+                ["Offline POS bills", todayOfflineBills.length.toLocaleString("en-IN"), Receipt, () => selectSection("pos")],
+                ["Paid online revenue", todayOnlineCollected === null ? "—" : `₹${todayOnlineCollected.toLocaleString("en-IN")}`, ChartNoAxesCombined, () => { setAnalyticsMode("online"); selectSection("analytics"); }],
+                ["Offline revenue", `₹${todayOfflineRevenue.toLocaleString("en-IN")}`, Store, () => { setAnalyticsMode("offline"); selectSection("analytics"); }],
+              ] as const).map(([label, value, Icon, open]) => <button key={label} type="button" onClick={open} className="co-card co-metric"><span className="co-metric-top"><span className="co-metric-icon"><Icon aria-hidden="true" /></span><em>Today</em></span><strong data-no-translate>{value}</strong><small>{label}</small></button>)}
+            </div>
+            <section className="co-card co-sales" aria-labelledby="online-sales-heading">
+              <header><div><h2 id="online-sales-heading">Today's Sales</h2><p>Online collected sales by time today</p></div><span className="co-badge"><b data-no-translate>{todayOnlineCollected === null ? "—" : `₹${todayOnlineCollected.toLocaleString("en-IN")}`}</b></span></header>
+              {todayOnlineSales === null ? <p className="co-chart-state">{todayOnlineSalesError ? "Could not load online sales." : "Online sales are loading."}</p> : <div className="co-chart" role="img" aria-label="Online collected sales by time today">
+                <div className="co-chart-axis" data-no-translate><span>{`₹${maxOnlineSales.toLocaleString("en-IN")}`}</span><span>{`₹${Math.round(maxOnlineSales * .5).toLocaleString("en-IN")}`}</span><span>0</span></div>
+                {onlineSalesBuckets.map(({ hour, start, revenue }) => <div key={hour} className="co-chart-bar" title={`₹${(revenue ?? 0).toLocaleString("en-IN")}`}><div><i data-filled={revenue ? true : undefined} style={{ height: `${Math.max(revenue ? revenue / maxOnlineSales * 100 : 3, 3)}%` }} /></div><small>{start.toLocaleTimeString(language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : "en-IN", { hour: "numeric", hour12: true }).replace(" ", "")}</small></div>)}
               </div>}
             </section>
-            <section className="hz-canteen-overview-panel hz-canteen-orders-panel" aria-labelledby="recent-online-heading">
-              <div className="hz-canteen-panel-heading"><div><p className="hz-canteen-eyebrow">ONLINE</p><h2 id="recent-online-heading">Recent Online Orders</h2></div><button type="button" onClick={() => selectSection("orders")} className="hz-canteen-text-action">View all <ArrowUpRight aria-hidden="true" /></button></div>
-              {!orders.length ? <div className="hz-canteen-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here.</span></div> : <div className="hz-canteen-recent-orders">{orders.slice(0, 4).map((order) => <button key={order.id} type="button" onClick={() => selectSection("orders")} className="hz-canteen-recent-order"><span className="hz-canteen-recent-id">{order.order_number}</span><span className="hz-canteen-recent-items" data-no-translate>{order.lines.slice(0, 2).map((line) => `${line.qty} \u00d7 ${line.name}`).join(", ")}{order.lines.length > 2 ? ` +${order.lines.length - 2}` : ""}</span><strong>{`\u20b9${order.total.toLocaleString("en-IN")}`}</strong><span className={cn("hz-canteen-order-status", `is-${order.status}`)}>{ORDER_LABELS[order.status] ?? order.status}</span><time dateTime={order.created_at}>{new Date(order.created_at).toLocaleTimeString(language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : "en-IN", { hour: "numeric", minute: "2-digit" })}</time></button>)}</div>}
+            <div id="canteen-availability"><CanteenAvailabilityPanel isActive={availability.is_active} visibility={availability.visibility} settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }} saving={availabilitySaving} onSave={updateAvailability} /></div>
+            <section className="co-card co-recent" aria-labelledby="recent-online-heading">
+              <header><h2 id="recent-online-heading">Recent Online Orders</h2><button type="button" className="co-link" onClick={() => selectSection("orders")}>View all</button></header>
+              {!orders.length ? <div className="co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here.</span></div> : <ul>{orders.slice(0, 5).map((order) => <li key={order.id}><button type="button" aria-pressed={trackedOrder?.id === order.id} onClick={() => { setSelectedOrderId(order.id); setTrackOpen(true); }}><FoodPhoto image={order.lines[0] ? photoOf(order.lines[0]) : null} /><span className="co-line-name" data-no-translate><strong>{order.order_number}</strong><small>{order.lines.map((line) => `${line.qty} × ${line.name}`).join(", ")}</small></span><time dateTime={order.created_at} data-no-translate>{orderTime(order.created_at)}</time><b data-no-translate>{`₹${order.total.toLocaleString("en-IN")}`}</b><span className={cn("co-status", `is-${order.status}`)}>{ORDER_LABELS[order.status] ?? order.status}</span></button></li>)}</ul>}
             </section>
-          </div>
-        </section>}
+            <section className="co-card co-storefront" aria-label="Student Home Banner"><header><h2>Student Home Banner</h2><button type="button" className="co-link" onClick={() => selectSection("template")}>Edit banner</button></header><div className="co-banner-row">{template.banner_image_url ? <span className="co-banner-photo"><img src={template.banner_image_url} alt="" loading="lazy" style={{ objectPosition: `${template.banner_crop_x}% ${template.banner_crop_y}%` }} /></span> : <span className="co-banner-photo"><ImageIcon aria-hidden="true" /></span>}<div><strong data-no-translate={template.heading ? true : undefined}>{template.heading || "Browse campus food."}</strong><p data-no-translate={template.description ? true : undefined}>{template.description || "Set the image and message students see when they open this canteen."}</p></div></div></section>
+          </section>
+          <TrackOrderPanel order={trackedOrder} photoOf={photoOf} spot={spot} actions={trackedOrder && orderActions(trackedOrder)} open={trackOpen} onClose={closeTrack} onAddLocation={() => selectSection("settings")} empty={<p>No orders are waiting right now.</p>} />
+        </div>}
 
-        {orderMsg && tab === "orders" && <p className="mt-4 rounded-2xl border border-primary/40 bg-primary/10 p-3 text-sm">{orderMsg}</p>}
-        {tab === "settings" && printerSettingsOpen && (
-          <section id="printer-settings-panel" className="hz-printer-settings mt-3" aria-labelledby="printer-settings-title">
-            <div className="hz-printer-settings-heading">
-              <span className="hz-printer-settings-icon"><Printer aria-hidden="true" /></span>
-              <div><p className="hz-printer-settings-eyebrow">RECEIPT SETUP</p><h2 id="printer-settings-title" className="display">Printer Settings</h2><p>Use any printer available to this device through its browser or operating-system print dialog. Web pages cannot enumerate installed printers, read printer names/capabilities, or silently save a hardware destination. Choose your printer in the print dialog; your browser or device may remember its last choice. If no printer appears, connect or install it in your device's printer settings, then reopen the dialog.</p></div>
-              <button type="button" onClick={() => { setPrinterSettingsOpen(false); setPrinterSettingsMsg(""); }} aria-label="Close Printer Settings" title="Close Printer Settings" className="hz-printer-settings-close"><X aria-hidden="true" /></button>
+        {tab === "pos" ? <OfflinePOSTab canteenName={canteen.name} menu={menu} current={posState.current} held={posState.held} pendingSyncCount={posState.completed.filter((sale) => sale.syncStatus !== "synced").length} search={posSearch} category={posCategory} message={posMessage} printing={printing} paymentMethod={posState.paymentMethod} paymentStatus={posState.paymentStatus} isFullScreen={posFullScreen} onToggleFullScreen={() => { void togglePOSFullScreen(); }} onPaymentMethod={(paymentMethod) => setPOSState((current) => ({ ...current, paymentMethod }))} onPaymentStatus={(paymentStatus) => setPOSState((current) => ({ ...current, paymentStatus }))} onSearch={setPOSSearch} onCategory={setPOSCategory} onAdd={addPOSItem} onQuantity={setPOSQuantity} onHold={holdPOSOrder} onResume={resumePOSOrder} onClear={clearPOSOrder} onPrint={printPOSBill} /> : tab === "orders" ? (
+          <div className="co-split co-orders-page">
+            <div className="co-orders-main">
+            <div className="co-tabs" role="group" aria-label="Filter online orders">
+              {(["new", "awaiting", "completed"] as const).map((filter) => {
+                const labels = { new: "New Orders", awaiting: "Awaiting Collection", completed: "Completed" };
+                return <button key={filter} type="button" aria-pressed={orderStatusFilter === filter} onClick={() => { setOrderStatusFilter(filter); setSelectedOrderId(null); }}>{labels[filter]} <span>{orderStatusCounts[filter]}</span></button>;
+              })}
+              <span className="co-live"><i aria-hidden="true" /> Live Orders <strong>{activeOrderCount.toLocaleString("en-IN")}</strong></span>
             </div>
-            <div className="hz-printer-availability" role="status">
-              <span className={cn("hz-printer-availability-indicator", printDialogAvailable && "is-ready")} aria-hidden="true" />
+            {orderKeyboardOpen && <div id="online-orders-keyboard" className="co-pos-keyboard co-orders-keyboard" role="group" aria-label="On-screen order search keyboard">
+              <div className="co-pos-keyboard-rows">
+                <div className="co-pos-key-row">{(orderKeyboardSymbols ? "!@#$%^&*()" : "1234567890").split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + key); setSelectedOrderId(null); }} className="co-pos-key">{key}</button>)}</div>
+                <div className="co-pos-key-row">{"QWERTYUIOP".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
+                <div className="co-pos-key-row co-pos-key-row-home">{"ASDFGHJKL".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
+                <div className="co-pos-key-row">
+                  <button type="button" aria-label="Shift letter case" aria-pressed={orderKeyboardShifted} onClick={() => setOrderKeyboardShifted((shifted) => !shifted)} className="co-pos-key co-pos-key-action">⇧</button>
+                  {"ZXCVBNM".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}
+                  <button type="button" aria-label="Backspace" onClick={() => { setOrderSearch((value) => Array.from(value).slice(0, -1).join("")); setSelectedOrderId(null); }} className="co-pos-key co-pos-key-action">⌫</button>
+                </div>
+                <div className="co-pos-key-row co-pos-key-row-bottom">
+                  <button type="button" onClick={() => setOrderKeyboardSymbols((symbols) => !symbols)} className="co-pos-key co-pos-key-action">{orderKeyboardSymbols ? "ABC" : "123"}</button>
+                  <button type="button" onClick={() => { setOrderSearch((value) => value + " "); setSelectedOrderId(null); }} className="co-pos-key co-pos-key-space">Space</button>
+                  <button type="button" aria-label="Hide keypad" onClick={() => setOrderKeyboardOpen(false)} className="co-pos-key co-pos-key-cancel"><X aria-hidden="true" /> Hide Keypad</button>
+                </div>
+              </div>
+            </div>}
+            {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
+            {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here the moment they are paid.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{orderSearch ? "No matching orders." : orderStatusFilter === "new" ? "No new orders right now." : orderStatusFilter === "awaiting" ? "Nothing waiting for collection." : "No completed orders yet."}</p><span>{orderSearch ? "Try another search term." : "Orders move here automatically."}</span></div> : (
+              <div className="co-grid" aria-label="Online orders">
+                {filteredOrders.map((order) => <OrderCard key={order.id} order={order} photoOf={photoOf} selected={trackedOrder?.id === order.id} highlighted={notificationOrderId === order.id} onSelect={() => { setSelectedOrderId(order.id); setTrackOpen(true); }} actions={orderActions(order)} />)}
+              </div>
+            )}
+            </div>
+            <TrackOrderPanel order={trackedOrder} photoOf={photoOf} spot={spot} actions={trackedOrder && orderActions(trackedOrder)} open={trackOpen} onClose={closeTrack} onAddLocation={() => selectSection("settings")} />
+          </div>) : tab === "settings" ? (
+          <section className="co-owner-settings-page" aria-labelledby="owner-settings-title">
+            <h2 id="owner-settings-title" className="sr-only">Canteen Settings</h2>
+            <div className="co-owner-settings-grid">
+              <div className="co-stack">
+              <CanteenAvailabilityPanel isActive={availability.is_active} visibility={availability.visibility} settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }} saving={availabilitySaving} onSave={updateAvailability} />
+        {printerSettingsOpen ? (
+          <section id="printer-settings-panel" className="co-printer-settings" aria-labelledby="printer-settings-title">
+            <div className="co-printer-settings-heading">
+              <span className="co-printer-settings-icon"><Printer aria-hidden="true" /></span>
+              <div><p className="co-printer-settings-eyebrow">RECEIPT SETUP</p><h2 id="printer-settings-title" className="display">Printer Settings</h2><p>Use any printer available to this device through its browser or operating-system print dialog. Web pages cannot enumerate installed printers, read printer names/capabilities, or silently save a hardware destination. Choose your printer in the print dialog; your browser or device may remember its last choice. If no printer appears, connect or install it in your device's printer settings, then reopen the dialog.</p></div>
+              <button type="button" onClick={() => { setPrinterSettingsOpen(false); setPrinterSettingsMsg(""); }} aria-label="Close Printer Settings" title="Close Printer Settings" className="co-printer-settings-close"><X aria-hidden="true" /></button>
+            </div>
+            <div className="co-printer-availability" role="status">
+              <span className={cn("co-printer-availability-indicator", printDialogAvailable && "is-ready")} aria-hidden="true" />
               <div><strong>{printDialogAvailable ? "Device print dialog available" : "Print dialog unavailable"}</strong><p>{printDialogAvailable ? "Open the test receipt below to see and choose printers installed or connected on this device." : "This browser does not provide the standard print dialog. Try a current browser on this device."}</p></div>
             </div>
-            <fieldset className="hz-printer-widths">
+            <fieldset className="co-printer-widths">
               <legend>Receipt paper width</legend>
               {(["auto", "58", "80"] as const).map((width) => (
-                <label key={width} className={cn("hz-printer-width-option", printerPaperWidth === width && "is-selected")}>
+                <label key={width} className={cn("co-printer-width-option", printerPaperWidth === width && "is-selected")}>
                   <input type="radio" name="receipt-paper-width" value={width} checked={printerPaperWidth === width} onChange={() => { setPrinterPaperWidth(width); setPrinterSettingsMsg(""); }} />
                   <span><strong>{width === "auto" ? "Device default" : `${width} mm`}</strong><small>{width === "auto" ? "Use the paper size selected in the print dialog" : `For ${width} mm receipt rolls on any compatible printer`}</small></span>
                 </label>
               ))}
             </fieldset>
-            <div className="hz-printer-settings-actions">
-              <button type="button" onClick={savePrinterPreferences} className="hz-printer-save">Save Receipt Preferences</button>
-              <button type="button" disabled={printing || !printDialogAvailable} onClick={() => startReceiptPrint({ kind: "test", counterName: canteen.name, createdAt: new Date().toISOString() })} className="hz-printer-test"><Printer aria-hidden="true" /> Choose Printer / Test Receipt</button>
+            <div className="co-printer-settings-actions">
+              <button type="button" onClick={savePrinterPreferences} className="co-printer-save">Save Receipt Preferences</button>
+              <button type="button" disabled={printing || !printDialogAvailable} onClick={() => startReceiptPrint({ kind: "test", counterName: canteen.name, createdAt: new Date().toISOString() })} className="co-printer-test"><Printer aria-hidden="true" /> Choose Printer / Test Receipt</button>
               {printerSettingsMsg && <p role="status">{printerSettingsMsg}</p>}
             </div>
           </section>
-        )}
-        {tab === "pos" ? <OfflinePOSTab canteenName={canteen.name} menu={menu} current={posState.current} held={posState.held} pendingSyncCount={posState.completed.filter((sale) => sale.syncStatus !== "synced").length} search={posSearch} category={posCategory} message={posMessage} printing={printing} paymentMethod={posState.paymentMethod} paymentStatus={posState.paymentStatus} isFullScreen={posFullScreen} onToggleFullScreen={() => { void togglePOSFullScreen(); }} onPaymentMethod={(paymentMethod) => setPOSState((current) => ({ ...current, paymentMethod }))} onPaymentStatus={(paymentStatus) => setPOSState((current) => ({ ...current, paymentStatus }))} onSearch={setPOSSearch} onCategory={setPOSCategory} onAdd={addPOSItem} onQuantity={setPOSQuantity} onHold={holdPOSOrder} onResume={resumePOSOrder} onClear={clearPOSOrder} onPrint={printPOSBill} /> : tab === "orders" ? (
-          <div className="hz-orders-page mt-6">
-            <section className="hz-orders-banner" aria-labelledby="online-orders-title">
-              <div className="hz-orders-banner-icon"><LockKeyhole aria-hidden="true" /></div>
-              <div className="hz-orders-banner-copy"><h2 id="online-orders-title">Online Orders</h2><p>Orders start their countdown automatically. Print the bill, then mark it collected when the customer picks it up.</p></div>
-              <div className="hz-orders-live"><span /> Live Orders <strong>{activeOrderCount.toLocaleString("en-IN")}</strong></div>
-            </section>
-            <div className="hz-orders-summary hz-orders-summary-3" aria-label="Orders by stage">
-              {([
-                ["new", "New Orders", orderStatusCounts.new, Clock3],
-                ["awaiting", "Awaiting Collection", orderStatusCounts.awaiting, Printer],
-                ["completed", "Completed", orderStatusCounts.completed, Check],
-              ] as const).map(([lane, label, value, Icon]) => <article key={lane} data-lane={lane}><span><Icon aria-hidden="true" /></span><div><strong>{value.toLocaleString("en-IN")}</strong><small>{label}</small></div></article>)}
-            </div>
-            <div className="hz-orders-toolbar">
-              <div className="hz-orders-filters" role="group" aria-label="Filter online orders">
-                {(["new", "awaiting", "completed"] as const).map((filter) => {
-                  const labels = { new: "New Orders", awaiting: "Awaiting Collection", completed: "Completed" };
-                  return <button key={filter} type="button" aria-pressed={orderStatusFilter === filter} onClick={() => { setOrderStatusFilter(filter); setSelectedOrderId(null); }} className={cn("hz-orders-filter", orderStatusFilter === filter && "is-active")}>{labels[filter]} <span>{orderStatusCounts[filter]}</span></button>;
-                })}
+        ) : <button type="button" className="co-secondary" onClick={() => setPrinterSettingsOpen(true)}><Printer aria-hidden="true" /> Printer Settings</button>}
               </div>
-              <div className="hz-orders-search"><button type="button" className={cn("hz-orders-search-trigger", orderKeyboardOpen && "is-open")} aria-label={orderKeyboardOpen ? "Hide on-screen search keyboard" : "Show on-screen search keyboard"} aria-expanded={orderKeyboardOpen} aria-controls="online-orders-keyboard" onClick={() => setOrderKeyboardOpen((open) => !open)}><Search aria-hidden="true" /></button><input ref={orderSearchInputRef} type="search" inputMode="search" aria-label="Search by order ID or customer" value={orderSearch} onFocus={() => setOrderKeyboardOpen(true)} onChange={(event) => { setOrderSearch(event.currentTarget.value); setSelectedOrderId(null); }} placeholder="Search Order ID, Customer..." /><button type="button" aria-label="Clear order search" onClick={() => { setOrderSearch(""); setSelectedOrderId(null); orderSearchInputRef.current?.focus(); }} disabled={!orderSearch}><X aria-hidden="true" /></button></div>
-            </div>
-            {orderKeyboardOpen && <div id="online-orders-keyboard" className="hz-pos-keyboard hz-orders-keyboard" role="group" aria-label="On-screen order search keyboard">
-              <div className="hz-pos-keyboard-rows">
-                <div className="hz-pos-key-row">{(orderKeyboardSymbols ? "!@#$%^&*()" : "1234567890").split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + key); setSelectedOrderId(null); }} className="hz-pos-key">{key}</button>)}</div>
-                <div className="hz-pos-key-row">{"QWERTYUIOP".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="hz-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
-                <div className="hz-pos-key-row hz-pos-key-row-home">{"ASDFGHJKL".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="hz-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
-                <div className="hz-pos-key-row">
-                  <button type="button" aria-label="Shift letter case" aria-pressed={orderKeyboardShifted} onClick={() => setOrderKeyboardShifted((shifted) => !shifted)} className="hz-pos-key hz-pos-key-action">⇧</button>
-                  {"ZXCVBNM".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="hz-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}
-                  <button type="button" aria-label="Backspace" onClick={() => { setOrderSearch((value) => Array.from(value).slice(0, -1).join("")); setSelectedOrderId(null); }} className="hz-pos-key hz-pos-key-action">⌫</button>
-                </div>
-                <div className="hz-pos-key-row hz-pos-key-row-bottom">
-                  <button type="button" onClick={() => setOrderKeyboardSymbols((symbols) => !symbols)} className="hz-pos-key hz-pos-key-action">{orderKeyboardSymbols ? "ABC" : "123"}</button>
-                  <button type="button" onClick={() => { setOrderSearch((value) => value + " "); setSelectedOrderId(null); }} className="hz-pos-key hz-pos-key-space">Space</button>
-                  <button type="button" aria-label="Hide keypad" onClick={() => setOrderKeyboardOpen(false)} className="hz-pos-key hz-pos-key-cancel"><X aria-hidden="true" /> Hide Keypad</button>
-                </div>
-              </div>
-            </div>}
-            {orderMsg && <p className="hz-orders-message" role="status">{orderMsg}</p>}
-            {!orders.length ? <div className="hz-canteen-empty hz-orders-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here the moment they are paid.</span></div> : !filteredOrders.length ? <div className="hz-canteen-empty hz-orders-empty"><Search aria-hidden="true" /><p>{orderSearch ? "No matching orders." : orderStatusFilter === "new" ? "No new orders right now." : orderStatusFilter === "awaiting" ? "Nothing waiting for collection." : "No completed orders yet."}</p><span>{orderSearch ? "Try another search term." : "Orders move here automatically."}</span></div> : (
-              <div className="hz-order-board" aria-label="Online orders">
-                {filteredOrders.map((order) => (
-                  <OnlineOrderCard
-                    key={order.id}
-                    order={order}
-                    highlighted={selectedOrderId === order.id}
-                    busy={busyOrder === order.id}
-                    printing={printing}
-                    onPrint={() => void startReceiptPrint({ kind: "order", order })}
-                    onReprint={() => { if (window.confirm(`Reprint the bill for ${order.order_number}? This does not create another print record or notification.`)) void startReceiptPrint({ kind: "order", order }); }}
-                    onCollected={() => void setStatus(order, "collected")}
-                    onCancel={() => void setStatus(order, "cancelled")}
-                    onDelay={(minutes) => void delayOrder(order, minutes)}
-                  />
-                ))}
-              </div>
-            )}
-          </div>) : tab === "settings" ? (
-          <section className="hz-owner-settings-page mt-6" aria-labelledby="owner-settings-title">
-            <header className="hz-owner-settings-header"><span><Settings aria-hidden="true" /></span><div><p>ACCOUNT &amp; OPERATIONS</p><h2 id="owner-settings-title" className="display">Canteen Settings</h2><small>Manage service hours, receipt printing, and your canteen details.</small></div></header>
-            <div className="hz-owner-settings-grid">
-              <CanteenAvailabilityPanel isActive={availability.is_active} visibility={availability.visibility} settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }} saving={availabilitySaving} onSave={updateAvailability} />
-              <section className="hz-owner-settings-profile" aria-label="Canteen profile">
-                <div className="hz-owner-settings-card-icon"><Store aria-hidden="true" /></div>
-                <div className="hz-owner-settings-profile-heading"><p>PROFILE</p><h3>{canteen.name}</h3><span>{canteen.university_name}</span></div>
+              <section className="co-owner-settings-profile" aria-label="Canteen profile">
+                <div className="co-owner-settings-card-icon"><Store aria-hidden="true" /></div>
+                <div className="co-owner-settings-profile-heading"><p>PROFILE</p><h3>{canteen.name}</h3><span>{canteen.university_name}</span></div>
                 <dl>
                   <div><dt>Canteen code</dt><dd>{canteen.code}</dd></div>
                   <div><dt>Listing visibility</dt><dd className="capitalize">{canteen.visibility}</dd></div>
@@ -1550,31 +1491,31 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             <CanteenLocationPanel canteenId={canteen.id} />
           </section>
         ) : tab === "template" ? (
-          <form onSubmit={saveTemplate} className="hz-template-editor mt-6">
-            <header className="hz-template-editor-header"><span><ImageIcon aria-hidden="true" /></span><div><p>STUDENT STORE FRONT</p><h2 className="display">Student Home Banner</h2><small>Set the image and message students see when they open this canteen.</small></div></header>
-            <div className="hz-template-editor-layout">
-              <div className="hz-template-edit-fields">
-                <label className="hz-template-upload-field">
+          <form onSubmit={saveTemplate} className="co-template-editor">
+            <header className="co-template-editor-header"><span><ImageIcon aria-hidden="true" /></span><div><p>STUDENT STORE FRONT</p><h2 className="display">Student Home Banner</h2><small>Set the image and message students see when they open this canteen.</small></div></header>
+            <div className="co-template-editor-layout">
+              <div className="co-template-edit-fields">
+                <label className="co-template-upload-field">
                   <span><strong>Banner image</strong><small>JPG, PNG, WebP, or AVIF · Max 8 MB</small></span>
                   <input type="file" name="templateImage" accept="image/jpeg,image/png,image/webp,image/avif" aria-label="Choose canteen banner image" onChange={(event) => { setTemplateImage(event.currentTarget.files?.[0] ?? null); setBannerCrop(DEFAULT_BANNER_CROP); }} className={cn(field, "file:mr-3 file:rounded-full file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-foreground")} />
                 </label>
-                <label className="hz-template-copy-field"><span>Banner heading <small>Optional</small></span><input name="templateHeading" maxLength={120} value={templateHeading} onChange={(event) => setTemplateHeading(event.currentTarget.value)} placeholder="Browse campus food." className={field} /></label>
-                <label className="hz-template-copy-field"><span>Description <small>Optional</small></span><textarea name="templateDescription" maxLength={500} value={templateDescription} onChange={(event) => setTemplateDescription(event.currentTarget.value)} placeholder="Add a short message for students" rows={4} className={field} /></label>
+                <label className="co-template-copy-field"><span>Banner heading <small>Optional</small></span><input name="templateHeading" maxLength={120} value={templateHeading} onChange={(event) => setTemplateHeading(event.currentTarget.value)} placeholder="Browse campus food." className={field} /></label>
+                <label className="co-template-copy-field"><span>Description <small>Optional</small></span><textarea name="templateDescription" maxLength={500} value={templateDescription} onChange={(event) => setTemplateDescription(event.currentTarget.value)} placeholder="Add a short message for students" rows={4} className={field} /></label>
               </div>
-              <section className="hz-template-preview-card" aria-label="Student banner live preview"><header><div><p>LIVE PREVIEW</p><h3>Student dashboard banner</h3></div><span>Preview each size before saving</span></header><CanteenTemplatePreview imageUrl={templatePreview ?? template.banner_image_url} heading={templateHeading} description={templateDescription} canteenName={canteen.name} universityName={canteen.university_name} crop={bannerCrop} onCropChange={setBannerCrop} /></section>
+              <section className="co-template-preview-card" aria-label="Student banner live preview"><header><div><p>LIVE PREVIEW</p><h3>Student dashboard banner</h3></div><span>Preview each size before saving</span></header><CanteenTemplatePreview imageUrl={templatePreview ?? template.banner_image_url} heading={templateHeading} description={templateDescription} canteenName={canteen.name} universityName={canteen.university_name} crop={bannerCrop} onCropChange={setBannerCrop} /></section>
             </div>
             {templateError && <p role="alert" className="text-sm text-primary-bright">{templateError}</p>}
-            <div className="hz-template-editor-actions">
+            <div className="co-template-editor-actions">
               <p>Your existing banner will stay live until you save these changes.</p>
               <div><button disabled={savingTemplate} className="rounded-full bg-primary px-6 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60">{savingTemplate ? "Saving template…" : "Save template"}</button><button type="button" disabled={savingTemplate} onClick={() => { setTemplateImage(null); setTemplateError(""); setTab("menu"); }} className="rounded-full border border-border px-6 py-2.5 text-xs text-muted-foreground disabled:opacity-60">Cancel</button></div>
             </div>
           </form>
         ) : tab === "analytics" ? (
-          <section className="mt-5" aria-label="Select analytics mode">
-            <div className="hz-analytics-revenue" aria-label="Today's online, offline, and total revenue">
-              <article><span className="hz-analytics-revenue-icon"><ShoppingBag aria-hidden="true" /></span><div><p>ONLINE REVENUE · TODAY</p><strong>{todayOnlineCollected === null ? "Loading…" : `₹${todayOnlineCollected.toLocaleString("en-IN")}`}</strong><small>Paid online orders</small></div></article>
-              <article><span className="hz-analytics-revenue-icon"><Receipt aria-hidden="true" /></span><div><p>OFFLINE REVENUE · TODAY</p><strong>₹{todayOfflineRevenue.toLocaleString("en-IN")}</strong><small>Paid POS bills on this device</small></div></article>
-              <article className="is-total"><span className="hz-analytics-revenue-icon"><ChartNoAxesCombined aria-hidden="true" /></span><div><p>TOTAL REVENUE · TODAY</p><strong>{todayOnlineCollected === null ? "Loading…" : `₹${(todayOnlineCollected + todayOfflineRevenue).toLocaleString("en-IN")}`}</strong><small>Online plus offline collected sales</small></div></article>
+          <section className="co-analytics" aria-label="Select analytics mode">
+            <div className="co-analytics-revenue" aria-label="Today's online, offline, and total revenue">
+              <article><span className="co-analytics-revenue-icon"><ShoppingBag aria-hidden="true" /></span><div><p>ONLINE REVENUE · TODAY</p><strong>{todayOnlineCollected === null ? "Loading…" : `₹${todayOnlineCollected.toLocaleString("en-IN")}`}</strong><small>Paid online orders</small></div></article>
+              <article><span className="co-analytics-revenue-icon"><Receipt aria-hidden="true" /></span><div><p>OFFLINE REVENUE · TODAY</p><strong>₹{todayOfflineRevenue.toLocaleString("en-IN")}</strong><small>Paid POS bills on this device</small></div></article>
+              <article className="is-total"><span className="co-analytics-revenue-icon"><ChartNoAxesCombined aria-hidden="true" /></span><div><p>TOTAL REVENUE · TODAY</p><strong>{todayOnlineCollected === null ? "Loading…" : `₹${(todayOnlineCollected + todayOfflineRevenue).toLocaleString("en-IN")}`}</strong><small>Online plus offline collected sales</small></div></article>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3">
               <div><p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Separate reports</p><p className="mt-1 text-xs text-muted-foreground">Choose one sales channel to view its statistics and order history.</p></div>
@@ -1585,82 +1526,66 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             {analyticsMode === "online" ? <CanteenAnalytics canteenId={canteen.id} canteenName={canteen.name} liveOrders={orders as AnalyticsOrder[]} /> : <OfflinePOSAnalytics sales={posState.completed} />}
           </section>
         ) : tab === "events" ? (
-          <div className="mt-6"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} /></div>
+          <div className="co-events-page"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} /></div>
         ) : tab === "menu" ? (
-          <div className="mt-6">
-            <div className="hz-menu-toolbar"><div><p className="hz-canteen-eyebrow">Menu</p><h2 className="hz-page-title">Product List</h2><p className="hz-page-sub">{menu.length} items · {menu.filter((item) => item.available).length} available</p></div><button disabled={menuSaving} onClick={() => { setErr(""); setFoodImageFile(null); setFoodImagePreview(null); setEditing({ veg: true, available: true }); }} className="hz-primary-pill flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"><Plus className="h-4 w-4" /> Add item</button></div>
-            {editing && (
-              <form key={editing.id ?? "new"} onSubmit={save} className="glass-red mt-4 grid gap-3 rounded-3xl p-5 sm:grid-cols-2">
-                <input name="name" defaultValue={editing.name} placeholder="Item name" className={field} />
-                <input name="price" type="number" min={0} defaultValue={editing.price} placeholder="Price (₹)" className={field} />
-                <input name="category" defaultValue={editing.category} placeholder="Category (e.g. Meals)" className={field} />
-                <input name="prep_minutes" type="number" min={1} max={180} defaultValue={editing.prep_minutes ?? ""} placeholder="Preparation minutes" className={field} />
-                <input name="counter" defaultValue={editing.counter} placeholder="Counter (e.g. Counter 1)" className={field} />
-                <input name="tag" defaultValue={editing.tag ?? ""} placeholder="Tag (optional, e.g. Bestseller)" className={field} />
-                <input name="stock" type="number" min={0} max={100000} defaultValue={editing.stock ?? ""} placeholder="Stock (empty = unlimited)" aria-label="Stock" className={field} />
-                <textarea name="description" defaultValue={editing.description} placeholder="Description" rows={2} className={cn(field, "sm:col-span-2")} />
-                <div className="space-y-2 sm:col-span-2">
-                  <label htmlFor="food-image-upload" className="block text-xs font-semibold text-foreground">Upload Food Image</label>
-                  <input
-                    id="food-image-upload"
-                    name="food_image"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/avif"
-                    aria-label="Choose food image file"
-                    onChange={(event) => {
-                      const file = event.currentTarget.files?.[0] ?? null;
-                      setFoodImageFile(file);
-                      setFoodImagePreview(file ? URL.createObjectURL(file) : null);
-                    }}
-                    className={cn(field, "file:mr-4 file:rounded-full file:border-0 file:bg-primary file:px-4 file:py-2 file:text-xs file:font-semibold file:text-primary-foreground")}
-                  />
-                  {(foodImagePreview || editing.image) && <img src={foodImagePreview ?? foodImage(editing.image)} alt={foodImagePreview ? "Selected food image preview" : "Current food image"} className="h-32 w-32 rounded-2xl border border-border object-cover" />}
-                  <p className="text-xs text-muted-foreground">Choose a JPG, PNG, WEBP, or AVIF image (up to 8 MB).</p>
-                </div>
-                <div className="flex items-center gap-5 text-sm">
-                  <label className="flex items-center gap-2"><input type="checkbox" name="veg" defaultChecked={editing.veg} /> Veg</label>
-                  <label className="flex items-center gap-2"><input type="checkbox" name="available" defaultChecked={editing.available} /> Available</label>
-                </div>
-                {err && <p className="text-xs text-primary-bright sm:col-span-2">{err}</p>}
-                <div className="flex gap-2 sm:col-span-2">
-                  <button disabled={menuSaving} className="rounded-full bg-primary px-6 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60">{menuSaving ? "Saving…" : "Save"}</button>
-                  <button type="button" disabled={menuSaving} onClick={() => { setEditing(null); setFoodImageFile(null); setFoodImagePreview(null); }} className="rounded-full border border-border px-6 py-2.5 text-xs text-muted-foreground disabled:opacity-60">Cancel</button>
-                </div>
-              </form>
-            )}
-            {menuActionError && <p role="alert" className="mt-3 rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-primary-bright">{menuActionError}</p>}
-            <div className="hz-menu-board mt-5">
-              {!menu.length && <p className="hz-menu-empty rounded-3xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Your menu is empty. Add your first item — it goes live for customers instantly.</p>}
-              {menu.map((m) => (
-                <article key={m.id} className={cn("hz-menu-card", !m.available && "is-sold-out")}>
-                  <div className="hz-menu-card-photo">{foodImage(m.image) ? <img src={foodImage(m.image)} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" className="hz-photo-fallback" />}{m.tag && <em data-no-translate>{m.tag}</em>}<span className={cn("hz-menu-card-veg", m.veg ? "is-veg" : "is-nonveg")} aria-label={m.veg ? "Veg" : "Non-veg"} /></div>
-                  <div className="hz-menu-card-body">
-                    <p className="hz-menu-card-category" data-no-translate>{m.category}</p>
-                    <p className="hz-menu-card-name truncate">{m.name}</p>
-                    <p className="hz-menu-card-meta">{m.prep_minutes}m{m.stock != null && <> · {m.stock} <span>in stock</span></>}</p>
-                    <div className="hz-menu-card-foot">
-                      <strong>₹{m.price}</strong>
-                      <div className="hz-menu-card-actions">
-                        <button disabled={menuSaving} aria-label={`Edit ${m.name}`} onClick={() => { setFoodImageFile(null); setFoodImagePreview(null); setEditing(m); }} className="hz-menu-icon-btn"><Pencil className="h-3.5 w-3.5" /></button>
-                        <button disabled={pendingMenuMutations.has(m.id)} aria-label={`Delete ${m.name}`} onClick={() => void deleteMenuItem(m)} className="hz-menu-icon-btn"><Trash2 className="h-3.5 w-3.5" /></button>
-                      </div>
-                    </div>
-                    <button disabled={pendingMenuMutations.has(m.id)} onClick={() => void toggleMenuAvailability(m)} className={cn("hz-menu-availability", m.available ? "is-available" : "is-sold-out")}>{m.available ? "Available" : "Sold out"}</button>
-                  </div>
+          <div className="co-menu-page">
+            <div className="co-menu-bar">
+              <div className="co-tabs" role="group" aria-label="Food categories">{menuCategories.map((name) => <button key={name} type="button" aria-pressed={menuCategory === name} onClick={() => setMenuCategory(name)}>{name}</button>)}</div>
+              <p className="co-menu-count">{menu.length} items · {menu.filter((item) => item.available).length} available</p>
+              <button type="button" disabled={menuSaving} onClick={openNewDish} className="co-primary"><Plus aria-hidden="true" /> Add item</button>
+            </div>
+            {menuActionError && <p role="alert" className="co-notice">{menuActionError}</p>}
+            {!menu.length ? <div className="co-card co-empty"><UtensilsCrossed aria-hidden="true" /><p>Your menu is empty. Add your first item — it goes live for customers instantly.</p></div> : !shownMenu.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>No matching dishes</p><span>Try another search or category.</span></div> : null}
+            <div className="co-grid is-menu">
+              {shownMenu.map((m) => (
+                <article key={m.id} className="co-card co-dish" data-sold-out={!m.available || undefined}>
+                  <header className="co-order-head"><h3 className="co-order-id">{m.name}</h3><span className="co-badge"><b data-no-translate>₹{m.price}</b></span><p className="co-order-date"><span className={cn("co-veg", m.veg ? "is-veg" : "is-nonveg")} role="img" aria-label={m.veg ? "Veg" : "Non-veg"} /><span>{m.category}</span>{m.tag && <em data-no-translate>{m.tag}</em>}</p></header>
+                  <FoodPhoto image={m.image} className="is-large" />
+                  <dl className="co-band"><div><dt>Preparation time</dt><dd data-no-translate>{m.prep_minutes} Min</dd></div><div><dt>In stock</dt><dd>{m.stock == null ? "Unlimited" : m.stock}</dd></div></dl>
+                  <footer className="co-order-foot">
+                    <div className="co-dish-tools"><button type="button" disabled={menuSaving} aria-label={`Edit ${m.name}`} onClick={() => { setErr(""); setFoodImageFile(null); setFoodImagePreview(null); setEditing(m); }}><Pencil aria-hidden="true" /></button><button type="button" disabled={pendingMenuMutations.has(m.id)} aria-label={`Delete ${m.name}`} onClick={() => void deleteMenuItem(m)}><Trash2 aria-hidden="true" /></button></div>
+                    <button type="button" disabled={pendingMenuMutations.has(m.id)} onClick={() => void toggleMenuAvailability(m)} className={cn("co-outline", m.available ? "is-green" : "is-red")}>{m.available ? <Check aria-hidden="true" /> : <X aria-hidden="true" />} {m.available ? "Available" : "Sold out"}</button>
+                  </footer>
                 </article>
               ))}
             </div>
+            {editing && <div className="co-modal" onMouseDown={(event) => { if (event.target === event.currentTarget && !menuSaving) closeDishForm(); }}>
+              <form key={editing.id ?? "new"} onSubmit={save} className="co-card co-dish-form" role="dialog" aria-modal="true" aria-labelledby="dish-form-title">
+                <header><h2 id="dish-form-title">{editing.id ? "Edit item" : "Add item"}</h2><button type="button" className="co-round" aria-label="Close" disabled={menuSaving} onClick={closeDishForm}><X aria-hidden="true" /></button></header>
+                <div className="co-form-grid">
+                  <label className="co-upload is-wide"><FoodPhoto image={foodImagePreview ?? editing.image} className="is-large" /><span><strong>Upload Food Image</strong><small>Choose a JPG, PNG, WEBP, or AVIF image (up to 8 MB).</small>
+                    <input id="food-image-upload" name="food_image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" aria-label="Choose food image file" onChange={(event) => { const file = event.currentTarget.files?.[0] ?? null; setFoodImageFile(file); setFoodImagePreview(file ? URL.createObjectURL(file) : null); }} /></span></label>
+                  <label>Item name<input name="name" required defaultValue={editing.name} /></label>
+                  <label>Price (₹)<input name="price" type="number" required min={0} defaultValue={editing.price} /></label>
+                  <label>Category<input name="category" list="dish-categories" defaultValue={editing.category} placeholder="Meals" /></label>
+                  <datalist id="dish-categories">{menuCategories.slice(1).map((name) => <option key={name} value={name} />)}</datalist>
+                  <label>Preparation minutes<input name="prep_minutes" type="number" min={1} max={180} defaultValue={editing.prep_minutes ?? ""} placeholder="10" /></label>
+                  <label>Counter<input name="counter" defaultValue={editing.counter} placeholder="Counter 1" /></label>
+                  <label>Stock (empty = unlimited)<input name="stock" type="number" min={0} max={100000} defaultValue={editing.stock ?? ""} /></label>
+                  <label className="is-wide">Tag (optional, e.g. Bestseller)<input name="tag" defaultValue={editing.tag ?? ""} /></label>
+                  <label className="is-wide">Description<textarea name="description" defaultValue={editing.description} rows={3} /></label>
+                  <div className="co-checks is-wide"><label><input type="checkbox" name="veg" defaultChecked={editing.veg} /> Veg</label><label><input type="checkbox" name="available" defaultChecked={editing.available} /> Available</label></div>
+                  {err && <p role="alert" className="is-wide">{err}</p>}
+                </div>
+                <footer><button type="button" className="co-secondary" disabled={menuSaving} onClick={closeDishForm}>Cancel</button><button className="co-primary" disabled={menuSaving}>{menuSaving ? "Saving…" : "Save"}</button></footer>
+              </form>
+            </div>}
           </div>
+        ) : tab === "notifications" ? (
+          <div className="co-notifications" ref={setNotificationHost} />
+        ) : tab === "help" ? (
+          <section className="co-help" aria-label="Canteen owner support and legal information">
+            {([
+              ["Feedback & Report", "For order, payment and canteen operations support.", MessageSquareText, () => setOwnerFeedbackOpen(true)],
+              ["Privacy Policy", "How HUNGRY Z handles your data.", ShieldCheck, () => setOwnerLegalPage("privacy")],
+              ["Terms & Conditions", "The rules for using HUNGRY Z.", FileText, () => setOwnerLegalPage("terms")],
+            ] as const).map(([label, detail, Icon, open]) => <article key={label} className="co-card co-help-card"><span className="co-metric-icon"><Icon aria-hidden="true" /></span><h2>{label}</h2><p>{detail}</p><button type="button" className="co-outline is-green" onClick={open} aria-label={label}>Open</button></article>)}
+            <article className="co-card co-help-contact"><div><h2>Payment support</h2><p>Include the Order ID and payment reference.</p></div><a className="co-primary" href="mailto:official@flamesone.com"><Mail aria-hidden="true" /> official@flamesone.com</a></article>
+            <article className="co-card co-help-contact"><div><h2>HUNGRY Z</h2><p><FlamesoneLine /></p></div><a className="co-secondary" href="https://www.flamesone.com/" target="_blank" rel="noopener">www.flamesone.com</a></article>
+          </section>
         ) : null}
-        <section className="mt-4 rounded-3xl border border-border bg-card p-4 sm:p-5" aria-label="Canteen owner support and legal information">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="display text-base">Owner Help &amp; Legal</h2><p className="mt-1 text-[11px] text-muted-foreground">For order, payment and canteen operations support.</p></div>
-          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setOwnerLegalPage("privacy")} className="rounded-full border border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground">Privacy Policy</button><button type="button" onClick={() => setOwnerLegalPage("terms")} className="rounded-full border border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground">Terms &amp; Conditions</button><button type="button" onClick={() => setOwnerFeedbackOpen(true)} className="rounded-full border border-primary/50 px-3 py-2 text-xs font-semibold text-foreground hover:bg-primary/10">Feedback &amp; Report</button></div>
         </div>
-        <p className="mt-3 text-[11px] text-muted-foreground">Payment support: <a href="mailto:official@flamesone.com" className="text-primary-bright underline">official@flamesone.com</a>. Include the Order ID and payment reference.</p>
-      </section>
-        </div></main>
-      </div>
+      </main>
 
       {ownerFeedbackOpen && <FeedbackDialog mode="canteen-report" onClose={() => setOwnerFeedbackOpen(false)} />}
       {ownerLegalPage && <LegalDialog legalDocument={ownerLegalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setOwnerLegalPage(null)} themeScope="canteen" />}

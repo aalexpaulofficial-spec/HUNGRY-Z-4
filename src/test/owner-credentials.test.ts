@@ -71,7 +71,7 @@ describe("canteen owner approval credentials", () => {
     expect(email.text).toContain("Download HUNGRY Z Canteen Dashboard: https://app.example/install/canteen");
     expect(email.html).toContain('href="https://app.example/install/canteen"');
     expect(email.html).toContain("Download HUNGRY Z Canteen Dashboard");
-    expect(email.html).toContain("hungryz-email-logo.png");
+    expect(email.html).toContain("icons/canteen-192.png");
     expect(email.text).not.toContain("sent to that registered email");
   });
 });

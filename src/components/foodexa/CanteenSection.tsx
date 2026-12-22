@@ -5,11 +5,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { createCanteenApplicationPhotoUploadUrl, getCanteenOwnerAccess, submitCanteenApplication } from "@/lib/hungry.functions";
 import { applicationSchema } from "@/lib/access";
-import { cn } from "@/lib/utils";
 import { backendConfigured } from "@/lib/backend-config";
 import { LocationPicker, emptyLocation, type PickedLocation } from "@/components/maps/LocationPicker";
 import { canteenLocationSchema } from "@/lib/geo";
 import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginForm";
+import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
 
 const field =
   "w-full rounded-2xl border border-input bg-ink-soft px-4 py-3.5 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition focus:border-primary";
@@ -31,39 +31,22 @@ const labels = {
   campusLocation: "Campus address / city",
 };
 
-export function CanteenSection() {
+export function CanteenSection({ home = true }: { home?: boolean } = {}) {
   const [mode, setMode] = useState<"register" | "login">("register");
   return (
-    <section id="canteens" className="relative isolate overflow-hidden bg-background pb-24 pt-32">
-      <div aria-hidden className="ember pointer-events-none absolute -right-40 top-10 -z-10 h-[420px] w-[420px] opacity-40" />
-      <div className="mx-auto max-w-5xl px-5">
-        <p className="text-[10px] tracking-[0.3em] text-primary-bright">FOR CANTEENS</p>
-        <h2 className="display mt-3 text-4xl sm:text-6xl">Register your canteen.</h2>
-        <p className="mt-4 max-w-xl text-sm text-muted-foreground">
-          Bring your campus canteen to HUNGRY Z. Our team reviews every application before the canteen can accept orders.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <p className="inline-flex rounded-full border border-primary/40 bg-primary/10 px-4 py-2 text-[10px] font-bold tracking-[0.16em] text-primary-bright">
-            FREE FOR CANTEEN OWNERS
-          </p>
-          <p className="inline-flex rounded-full border border-primary/40 bg-primary/10 px-4 py-2 text-[10px] font-bold tracking-[0.12em] text-primary-bright">
-            OWNER CREDENTIALS EMAILED WITHIN 1 MINUTE OF APPROVAL
-          </p>
-        </div>
-        <div className="mt-10 grid max-w-md grid-cols-2 rounded-full bg-ink p-1">
-          {([["register", "Register a Canteen", Store], ["login", "Canteen Login", KeyRound]] as const).map(([k, l, Icon]) => (
-            <button key={k} onClick={() => setMode(k)} className={cn("flex items-center justify-center gap-2 rounded-full py-2.5 text-xs font-semibold transition sm:text-sm", mode === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
-              <Icon className="h-4 w-4" /> {l}
-            </button>
-          ))}
-        </div>
-        <AnimatePresence mode="wait">
-          <motion.div key={mode} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }} className="glass-red mt-6 rounded-[2rem] p-6 sm:p-8">
-            {mode === "register" ? <RegisterForm /> : <DashboardLogin onRegister={() => setMode("register")} />}
-          </motion.div>
-        </AnimatePresence>
+    <CanteenAuthShell wide={mode === "register"} home={home}>
+      <div className="co-auth-title"><h1>{mode === "register" ? "Register your canteen" : "Canteen Owner Login"}</h1><p>{mode === "register" ? "Our team reviews every application before the canteen can accept orders. Registration is free." : "Use the 7-character Owner ID and Password Code we email within one minute after your canteen is approved."}</p></div>
+      <div className="co-auth-switch" role="group" aria-label="Register or log in">
+        {([["register", "Register a Canteen", Store], ["login", "Canteen Login", KeyRound]] as const).map(([k, l, Icon]) => (
+          <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}><Icon aria-hidden="true" /> {l}</button>
+        ))}
       </div>
-    </section>
+      <AnimatePresence mode="wait">
+        <motion.div key={mode} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -12 }} transition={{ duration: 0.25 }}>
+          {mode === "register" ? <RegisterForm /> : <DashboardLogin onRegister={() => setMode("register")} />}
+        </motion.div>
+      </AnimatePresence>
+    </CanteenAuthShell>
   );
 }
 
@@ -166,7 +149,8 @@ function RegisterForm() {
     <form onSubmit={submit} noValidate className="grid gap-4 sm:grid-cols-2">
       {fields.map(([name, type]) => (
         <div key={name}>
-          <input name={name} type={type} placeholder={labels[name]} aria-label={labels[name]} className={field} />
+          <label className="mb-1.5 block text-[13px] font-semibold" htmlFor={`canteen-${name}`}>{labels[name]}</label>
+          <input id={`canteen-${name}`} name={name} type={type} className={field} />
           {errors[name] && <p className="mt-1.5 text-xs text-primary-bright">{errors[name]}</p>}
         </div>
       ))}
@@ -238,9 +222,6 @@ function DashboardLogin({ onRegister }: { onRegister: () => void }) {
 
   return (
     <div className="mx-auto max-w-md space-y-4 text-center">
-      <p className="text-sm text-muted-foreground">
-        Sign in with your 7-character Canteen Owner ID and Password Code. We’ll email both within one minute after your canteen is approved.
-      </p>
       <CanteenOwnerLoginForm submitLabel="Open dashboard" onRegister={onRegister} />
     </div>
   );

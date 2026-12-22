@@ -43,7 +43,7 @@ function AdminPage() {
       if (roleError) throw new Error("Could not verify your Admin role in Supabase. Please try again.");
       setAdminUserId(isAdmin ? data.user.id : "");
       setState(isAdmin ? "ok" : "login");
-      if (!isAdmin) setGateError("This account does not have HUNGRY Z Admin access.");
+      if (!isAdmin) setGateError(`This device is signed in as ${data.user.email ?? "another account"}, which is not an admin. Log in below with the admin account.`);
     } catch (error) {
       setState("login");
       setGateError(error instanceof Error ? error.message : "Could not connect to the Admin backend. Please try again.");

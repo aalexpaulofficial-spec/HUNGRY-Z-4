@@ -26,7 +26,7 @@ vi.mock("@/lib/back-nav", () => ({ BackButton: () => null, useBackStep: () => {}
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: {
-      getUser: async () => ({ data: { user: mocks.signedIn ? { id: "test-admin-user" } : null }, error: mocks.getUserError }),
+      getUser: async () => ({ data: { user: mocks.signedIn ? { id: "test-admin-user", email: "student@example.com" } : null }, error: mocks.getUserError }),
       signInWithPassword: mocks.signInWithPassword,
       signOut: mocks.signOut,
       resetPasswordForEmail: mocks.resetPasswordForEmail,
@@ -111,7 +111,7 @@ describe("admin login flow", () => {
     render(<AdminPage />);
     await submitLogin();
 
-    expect(await screen.findByText("This account does not have HUNGRY Z Admin access.")).toBeInTheDocument();
+    expect(await screen.findByText(/password is correct, but this account does not have the Admin role/)).toBeInTheDocument();
     expect(mocks.rpc).toHaveBeenCalledWith("has_role", { _user_id: "student", _role: "admin" });
     expect(mocks.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
@@ -128,6 +128,15 @@ describe("admin login flow", () => {
     expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
     expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "test-admin@example.invalid", password: "test-only-password" });
     await waitFor(() => expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1));
+  });
+
+  it("says which account is already signed in instead of blaming the password", async () => {
+    mocks.signedIn = true;
+    mocks.rpc.mockResolvedValue({ data: false, error: null });
+    render(<AdminPage />);
+
+    expect(await screen.findByText(/signed in as student@example.com, which is not an admin/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Admin Password")).not.toHaveAttribute("aria-invalid");
   });
 
   it("emails a password reset link without revealing whether the account exists", async () => {

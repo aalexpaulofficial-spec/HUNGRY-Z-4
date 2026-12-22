@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { AuthFrame } from "@/components/foodexa/UserKit";
 
 const RESET_REDIRECT_URL = "https://hungryz.in/reset-password";
-const NO_ACCESS = "This account does not have HUNGRY Z Admin access.";
+const NO_ACCESS = "Your password is correct, but this account does not have the Admin role yet. Run the admin role SQL in Supabase, then log in again.";
 
 function signInMessage(error: { code?: string | undefined; status?: number | undefined; message: string }) {
   if (error.code === "invalid_credentials" || /invalid login credentials/i.test(error.message)) return "Wrong email or password.";
@@ -17,6 +17,7 @@ function signInMessage(error: { code?: string | undefined; status?: number | und
 export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promise<void>; initialError?: string }) {
   const [mode, setMode] = useState<"login" | "reset">("login");
   const [err, setErr] = useState(initialError);
+  const [rejected, setRejected] = useState(false);
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -29,6 +30,7 @@ export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promis
     const password = String(form.get("password") ?? "");
     if (!email || (mode === "login" && !password)) return setErr(mode === "login" ? "Enter your admin email and password." : "Enter your admin email.");
     setErr("");
+    setRejected(false);
     setBusy(true);
     try {
       if (mode === "reset") {
@@ -38,7 +40,10 @@ export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promis
         return;
       }
       const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) throw new Error(signInMessage(error));
+      if (error) {
+        setRejected(true);
+        throw new Error(signInMessage(error));
+      }
       const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
       if (roleError || !isAdmin) {
         // Don't leave a non-admin signed in from the admin page.
@@ -53,7 +58,7 @@ export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promis
     }
   }
 
-  const switchTo = (next: "login" | "reset") => { setMode(next); setErr(""); setSent(false); };
+  const switchTo = (next: "login" | "reset") => { setMode(next); setErr(""); setRejected(false); setSent(false); };
   const login = mode === "login";
   return (
     <AuthFrame
@@ -67,12 +72,12 @@ export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promis
       <form onSubmit={submit} className="fx-form" noValidate>
         <div className="fx-field">
           <Mail className="fx-field-icon" aria-hidden="true" />
-          <input name="email" type="email" placeholder="Admin email" aria-label="Admin Email" aria-invalid={err ? true : undefined} autoComplete="username" className="fx-field-input" />
+          <input name="email" type="email" placeholder="Admin email" aria-label="Admin Email" aria-invalid={rejected ? true : undefined} autoComplete="username" className="fx-field-input" />
         </div>
         {login && (
           <div className="fx-field">
             <Lock className="fx-field-icon" aria-hidden="true" />
-            <input name="password" type={showPassword ? "text" : "password"} placeholder="Password" aria-label="Admin Password" aria-invalid={err ? true : undefined} autoComplete="current-password" data-no-draft className="fx-field-input" />
+            <input name="password" type={showPassword ? "text" : "password"} placeholder="Password" aria-label="Admin Password" aria-invalid={rejected ? true : undefined} autoComplete="current-password" data-no-draft className="fx-field-input" />
             <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="fx-field-eye">
               {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
             </button>

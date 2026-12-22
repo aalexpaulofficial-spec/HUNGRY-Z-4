@@ -1,6 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Navbar } from "@/components/foodexa/Navbar";
-import { Footer } from "@/components/foodexa/Footer";
 import { CanteenSection } from "@/components/foodexa/CanteenSection";
 import { useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -53,12 +51,6 @@ function RegisterCanteenPage() {
   }, [getOwnerAccess, navigate]);
 
   return (
-    <>
-      <Navbar />
-      <main>
-        <CanteenSection />
-      </main>
-      {siteNavigationEnabled && <Footer />}
-    </>
+    <CanteenSection home={siteNavigationEnabled} />
   );
 }

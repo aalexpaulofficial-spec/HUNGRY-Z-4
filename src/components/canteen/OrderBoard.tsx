@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, Clock3, MapPin, Plus, Printer, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
+import { LeafletMap } from "@/components/maps/LeafletMap";
+import { ORDER_DELAY_STEPS, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { foodImage } from "@/lib/foodexa-images";
+import type { MenuItem } from "@/lib/access";
+import { cn } from "@/lib/utils";
+
+export type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { id?: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null };
+
+export type OrderActions = {
+  busy: boolean; printing: boolean;
+  onPrint: () => void; onReprint: () => void; onCollected: () => void; onCancel: () => void; onDelay: (minutes: 5 | 10 | 15) => void;
+};
+export type CanteenSpot = { address: string; latitude: number; longitude: number };
+
+const rupees = (value: number) => `\u20b9${Number(value || 0).toLocaleString("en-IN")}`;
+const typeLabel = (type: string) => type === "parcel" ? "Parcel" : "Dine In";
+export const orderTime = (value: string) => new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+function useSecondTicker(active: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return now;
+}
+
+/** Where an order stands right now, including its live countdown. */
+function useOrderStage(order: Order) {
+  const lane = orderLane(order);
+  const counting = order.status === "placed" || order.status === "preparing";
+  const end = counting ? orderCountdownEnd(order) : null;
+  const now = useSecondTicker(end !== null);
+  const remaining = end === null ? null : Math.max(0, end - now);
+  const timeUp = order.status === "ready" || remaining === 0;
+  const seconds = Math.ceil((remaining ?? 0) / 1000);
+  const clock = remaining === null ? "\u2014" : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const stage = order.status === "cancelled" ? "cancelled" as const : lane === "completed" ? "completed" as const : timeUp ? "collect" as const : "cooking" as const;
+  return {
+    stage, clock, counting, timeUp,
+    active: lane !== "completed",
+    delayed: Number(order.prep_delay_minutes) || 0,
+    /** The customer still has to pay at the counter. */
+    due: order.payment_method === "counter" && order.payment_status !== "paid",
+  };
+}
+
+const paymentText = (order: Order) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
+  : order.payment_status === "refund_pending" || order.payment_status === "refunded" ? "Refund started"
+  : order.payment_method === "counter" ? "Collect payment at counter" : "Payment pending";
+
+export function FoodPhoto({ image, className }: { image?: string | null | undefined; className?: string }) {
+  const src = image ? foodImage(image) : undefined;
+  return <span className={cn("co-photo", className)}>{src ? <img src={src} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" />}</span>;
+}
+
+/** Finds the canteen's own photo for an ordered dish. */
+export function useDishPhotos(menu: MenuItem[]) {
+  return useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const item of menu) if (item.image) { byKey.set(item.id, item.image); byKey.set(item.name.trim().toLowerCase(), item.image); }
+    return (line: { id?: string; name: string }) => (line.id && byKey.get(line.id)) || byKey.get(line.name.trim().toLowerCase()) || null;
+  }, [menu]);
+}
+
+/** Less frequent actions: running late, reprint and cancel. */
+function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) {
+  const { active, counting, timeUp, delayed } = useOrderStage(order);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => { if (!ref.current?.contains(event.target as Node)) setOpen(false); };
+    const esc = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  const run = (action: () => void) => () => { setOpen(false); action(); };
+  return (
+    <div className="co-order-menu" ref={ref}>
+      <button type="button" aria-label={`More actions for ${order.order_number}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}><SlidersHorizontal aria-hidden="true" /></button>
+      {open && <div role="menu" className="co-menu-list">
+        {order.bill_print_confirmed_at && order.status !== "cancelled" && <button type="button" role="menuitem" disabled={actions.printing || actions.busy} onClick={run(actions.onReprint)}><Printer aria-hidden="true" /> Reprint bill</button>}
+        {counting && !timeUp && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
+        {active && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> {order.payment_method === "razorpay" && order.payment_status === "paid" ? "Cancel & refund" : "Cancel order"}</button>}
+        {!order.bill_print_confirmed_at && !active && order.status !== "cancelled" && <p>No more actions for this order.</p>}
+        {order.status === "cancelled" && <p>This order was cancelled.</p>}
+      </div>}
+    </div>
+  );
+}
+
+export function OrderCard({ order, photoOf, selected, highlighted, onSelect, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; selected: boolean; highlighted: boolean; onSelect: () => void; actions: OrderActions }) {
+  const { stage, clock, active, delayed, due } = useOrderStage(order);
+  const items = order.lines.reduce((sum, line) => sum + line.qty, 0);
+  const shown = order.lines.length > 4 ? order.lines.slice(0, 3) : order.lines;
+  return (
+    <article className="co-card co-order" data-stage={stage} data-selected={selected || undefined} data-highlighted={highlighted || undefined} aria-label={`Order ${order.order_number}`} onClick={(event) => { if (!(event.target as HTMLElement).closest(".co-order-foot button")) onSelect(); }}>
+      <header className="co-order-head">
+        <button type="button" className="co-order-id" aria-pressed={selected} data-no-translate>{order.order_number}</button>
+        <span className="co-badge" title="Pickup code"><Ticket aria-hidden="true" /><span className="sr-only">Pickup code</span><b data-no-translate>{order.pickup_code}</b></span>
+        <p className="co-order-date"><span data-no-translate>{orderTime(order.created_at)}</span></p>
+      </header>
+      <ul className="co-lines">
+        {shown.map((line, index) => <li key={`${line.name}-${index}`}><FoodPhoto image={photoOf(line)} /><span className="co-line-name" data-no-translate><strong>{line.name}</strong><small>x{line.qty}</small></span><b data-no-translate>{rupees(line.price * line.qty)}</b></li>)}
+        {shown.length < order.lines.length && <li className="co-lines-more"><span>+{order.lines.length - shown.length} more items</span></li>}
+      </ul>
+      <dl className="co-band">
+        <div><dt data-no-translate className="co-band-name">{order.customer_name}</dt><dd>{typeLabel(order.order_type)}</dd></div>
+        {stage === "cooking" ? <div><dt>Ready in</dt><dd role="timer" aria-live="off" className="co-clock">{delayed > 0 && <small>+{delayed} min</small>}{clock}</dd></div>
+          : stage === "collect" ? <div><dt>Status</dt><dd className="is-now">Time to collect</dd></div>
+          : <div><dt>Payment</dt><dd>{paymentText(order)}</dd></div>}
+      </dl>
+      <footer className="co-order-foot">
+        <div className="co-order-total"><small className={cn(active && due && "is-due")}>{active && due ? "Unpaid" : `x${items} Item`}</small><strong data-no-translate>{rupees(order.total)}</strong></div>
+        {active ? <div className="co-order-buttons">
+          {!order.bill_print_confirmed_at && <button type="button" disabled={actions.printing || actions.busy} onClick={actions.onPrint} className="co-outline is-print" title="Print Bill"><Printer aria-hidden="true" /><span>Print Bill</span></button>}
+          <button type="button" disabled={actions.busy} onClick={actions.onCollected} className="co-outline is-green" aria-label={due ? "Paid & Collected" : "Mark Collected"} title={due ? "Paid & Collected" : "Mark Collected"}><Check aria-hidden="true" /><span>{due ? "Paid & Collected" : "Collected"}</span></button>
+        </div> : stage === "cancelled" ? <span className="co-outline is-red"><X aria-hidden="true" /> Cancelled</span> : <span className="co-outline is-green"><Check aria-hidden="true" /> Completed</span>}
+      </footer>
+    </article>
+  );
+}
+
+const HEADLINE = { cooking: "The order is being prepared", collect: "The order is ready to collect!", completed: "The order was collected", cancelled: "This order was cancelled." } as const;
+
+function PickupMap({ spot, onAddLocation }: { spot: CanteenSpot | null | undefined; onAddLocation: () => void }) {
+  if (spot === undefined) return <div className="co-track-map" aria-hidden="true" />;
+  if (!spot) return <div className="co-track-map is-empty"><MapPin aria-hidden="true" /><p>No approved map location yet.</p><button type="button" onClick={onAddLocation}><Plus aria-hidden="true" /> Add location</button></div>;
+  return <div className="co-track-map"><LeafletMap className="h-full" label="Pickup location map" center={[spot.latitude, spot.longitude]} zoom={16} onReady={({ L, map }) => {
+    L.marker([spot.latitude, spot.longitude], { icon: L.divIcon({ className: "co-map-dot", iconSize: [18, 18], html: "" }), alt: "Pickup location" }).addTo(map);
+  }} /></div>;
+}
+
+/** The right-hand "Track Order" panel. On small screens it opens as a sheet. */
+export function TrackOrderPanel({ order, photoOf, spot, actions, open, onClose, onAddLocation, empty }: { order: Order | null; photoOf: ReturnType<typeof useDishPhotos>; spot: CanteenSpot | null | undefined; actions: OrderActions | null; open: boolean; onClose: () => void; onAddLocation: () => void; empty?: ReactNode }) {
+  useEffect(() => {
+    if (!open) return;
+    const esc = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [open, onClose]);
+  return (
+    <div className="co-track-wrap" data-open={open || undefined} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <aside className="co-card co-track" aria-label="Track Order">
+        <header><h2>Track Order</h2>{order && actions && <OrderMenu key={order.id} order={order} actions={actions} />}<button type="button" className="co-track-close" aria-label="Close order details" onClick={onClose}><X aria-hidden="true" /></button></header>
+        <PickupMap spot={spot} onAddLocation={onAddLocation} />
+        {order && actions ? <TrackBody order={order} photoOf={photoOf} actions={actions} /> : <div className="co-track-empty">{empty ?? <p>Select an order to see its details.</p>}</div>}
+      </aside>
+    </div>
+  );
+}
+
+function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; actions: OrderActions }) {
+  const { stage, clock, active, due, delayed } = useOrderStage(order);
+  const printed = !!order.bill_print_confirmed_at;
+  return <>
+    <p className="co-track-headline">{HEADLINE[stage]}</p>
+    <ol className="co-timeline" data-stage={stage}>
+      <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "cooking" ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
+      <li className={cn(printed && "is-done")}><i aria-hidden="true" /><span>{printed ? "Bill printed" : "Bill not printed"}</span></li>
+      <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "completed" ? "Collected" : "Awaiting Collection"}</span></li>
+    </ol>
+    <dl className="co-track-facts">
+      <div><dt>Pickup code</dt><dd data-no-translate>{order.pickup_code}</dd></div>
+      <div><dt>Payment</dt><dd className={cn(active && due && "is-due")}>{paymentText(order)}</dd></div>
+    </dl>
+    <h3>Order Selections</h3>
+    <ul className="co-selections" data-no-translate>{order.lines.map((line, index) => <li key={`${line.name}-${index}`}><FoodPhoto image={photoOf(line)} className="is-square" /><span><strong>{line.name}</strong><small>{line.qty} × {rupees(line.price)}</small></span></li>)}</ul>
+    {active && <div className="co-track-actions">
+      {!printed && <button type="button" className="co-primary" disabled={actions.printing || actions.busy} onClick={actions.onPrint}><Printer aria-hidden="true" /> Print Bill</button>}
+      <button type="button" className={printed ? "co-primary" : "co-secondary"} disabled={actions.busy} onClick={actions.onCollected}><Check aria-hidden="true" /> {due ? "Paid & Collected" : "Mark Collected"}</button>
+    </div>}
+  </>;
+}

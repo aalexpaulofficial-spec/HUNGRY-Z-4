@@ -131,11 +131,14 @@ export function NotificationBell({
   userId,
   language = "en",
   appearance = "default",
+  pageHost,
 }: {
   userId: string;
   language?: DashboardLanguage;
   /** "customer" renders the panel in the student/faculty/guest dashboard design. */
   appearance?: "default" | "customer";
+  /** Show the list inside this element (the canteen Notifications page) instead of a pop-up. */
+  pageHost?: HTMLElement | null;
 }) {
   const customer = appearance === "customer";
   const labels = COPY[language];
@@ -379,28 +382,10 @@ export function NotificationBell({
     await refresh();
   }
 
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        aria-label={`${labels.notifications}${unreadCount ? `, ${unreadCount} unread` : ""}`}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        onClick={() => setOpen((value) => !value)}
-        className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground transition hover:border-primary/50 hover:text-primary"
-      >
-        <Bell className="h-4 w-4" aria-hidden="true" />
-        {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
-            {unreadCount > 99 ? "99+" : unreadCount}
-          </span>
-        )}
-      </button>
-      {open && createPortal(
-        <div className={cn(customer && "hz-rd hz-rd-portal rd-notify", "fixed inset-0 z-[120] flex items-start justify-center bg-black/55 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:p-6")} onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+  const panel = (
         <section
-          role="dialog"
-          aria-modal="true"
+          role={pageHost ? "region" : "dialog"}
+          aria-modal={pageHost ? undefined : true}
           aria-label={labels.notifications}
           className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-border bg-card text-card-foreground shadow-2xl sm:max-h-[min(85dvh,44rem)]"
         >
@@ -417,14 +402,14 @@ export function NotificationBell({
                   {labels.markAll}
                 </button>
               )}
-              <button
+              {!pageHost && <button
                 type="button"
                 onClick={() => setOpen(false)}
                 className="grid h-8 w-8 place-items-center rounded-full hover:bg-muted"
                 aria-label={labels.close}
               >
                 <X className="h-4 w-4" />
-              </button>
+              </button>}
             </div>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -442,7 +427,7 @@ export function NotificationBell({
                   )}
                 >
                   <span className="flex items-start gap-2">
-                    {customer && <NotificationIcon type={notification.notification_type} />}
+                    {(customer || pageHost) && <NotificationIcon type={notification.notification_type} />}
                     <span
                       className={cn(
                         "mt-1.5 h-2 w-2 shrink-0 rounded-full",
@@ -506,6 +491,28 @@ export function NotificationBell({
             )}
           </footer>
         </section>
+  );
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label={`${labels.notifications}${unreadCount ? `, ${unreadCount} unread` : ""}`}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((value) => !value)}
+        className="relative grid h-10 w-10 shrink-0 place-items-center rounded-full border border-border bg-card text-foreground transition hover:border-primary/50 hover:text-primary"
+      >
+        <Bell className="h-4 w-4" aria-hidden="true" />
+        {unreadCount > 0 && (
+          <span className="absolute -right-1 -top-1 grid min-h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+            {unreadCount > 99 ? "99+" : unreadCount}
+          </span>
+        )}
+      </button>
+      {pageHost ? createPortal(<div className="co-notify-page">{panel}</div>, pageHost) : open && createPortal(
+        <div className={cn(customer && "hz-rd hz-rd-portal rd-notify", "fixed inset-0 z-[120] flex items-start justify-center bg-black/55 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm sm:items-center sm:p-6")} onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+          {panel}
         </div>, document.body,
       )}
     </div>

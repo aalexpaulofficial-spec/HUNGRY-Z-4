@@ -19,4 +19,4 @@
 - Pure business rules (coupons, payment-method rules, signatures) live in client-safe modules (`coupons.ts`, `order-rules.ts`, `razorpay-signature.ts`) with unit tests. Why: testable and shared by UI + server.
 - All application emails go through `src/lib/mailer.server.ts` (Resend SMTP: worker-mailer on Workers, nodemailer in dev), logging every attempt to `email_logs`; content in `src/lib/email-templates.ts`. The only allowed sender is `HUNGRY Z <no-reply@hungryz.in>`; never add Gmail SMTP or send directly from another mail transport. Supabase Auth uses the separately configured Resend SMTP settings. Why: one place for delivery, retries and logs.
 - Customer data is scoped by `profiles.current_canteen_id`; canteen owners are linked via `canteens.owner_user_id` (matched to the application's contact email).
-- Admin password lives only in the `ADMIN_PASSWORD` secret; the admin auth user and role are provisioned server-side on successful login.
+- Admins sign in with Supabase Auth and need the `admin` role in `user_roles` (`has_role`); every admin server function checks that role again. Why: no shared password in code or environment variables.
