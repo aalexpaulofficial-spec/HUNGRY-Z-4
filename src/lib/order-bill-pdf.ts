@@ -20,11 +20,11 @@ const PAGE_WIDTH = 1240;
 const PAGE_HEIGHT = 1754;
 const MARGIN = 88;
 const encoder = new TextEncoder();
-const FONT = "Roboto, Arial, sans-serif";
-const CRIMSON = "#ff1f4f";
-const CRIMSON_DARK = "#c30a34";
-const CANVAS = "#f3f2f7";
-const LINE = "#e4e3ea";
+const FONT = "'HZ Inter', Arial, sans-serif";
+const RED = "#d92400";
+const RED_LIGHT = "#e8583c";
+const CANVAS = "#f6f6f6";
+const LINE = "#ededed";
 const HEADER_HEIGHT = 232;
 
 /** Rounded rectangle where the browser supports it; plain rectangle otherwise. */
@@ -85,7 +85,10 @@ function createCanvas(factory: () => HTMLCanvasElement) {
   if (!context) throw new Error("Canvas drawing is unavailable in this browser.");
   context.fillStyle = "#ffffff";
   context.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
-  context.fillStyle = CRIMSON;
+  const hero = context.createLinearGradient(0, 0, 0, HEADER_HEIGHT);
+  hero.addColorStop(0, RED);
+  hero.addColorStop(1, RED_LIGHT);
+  context.fillStyle = hero;
   context.fillRect(0, 0, PAGE_WIDTH, HEADER_HEIGHT);
   return { canvas, context };
 }
@@ -98,7 +101,7 @@ function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolea
   }
   const textX = MARGIN + (logo ? 120 : 0);
   context.fillStyle = "#ffffff";
-  context.font = `700 52px ${FONT}`;
+  context.font = `400 46px Aclonica, ${FONT}`;
   context.fillText("HUNGRY Z", textX, 116);
   context.font = `600 17px ${FONT}`;
   context.fillText("NO QUEUES. SAVE TIME. SAVE FOOD.", textX, 150);
@@ -113,7 +116,7 @@ function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolea
 function drawTableHeading(context: CanvasRenderingContext2D, y: number) {
   context.fillStyle = CANVAS;
   fillRounded(context, MARGIN, y - 36, PAGE_WIDTH - MARGIN * 2, 54, 14);
-  context.fillStyle = CRIMSON_DARK;
+  context.fillStyle = RED;
   context.font = `700 18px ${FONT}`;
   context.textAlign = "left";
   context.fillText("ITEM", MARGIN + 18, y);
@@ -167,7 +170,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   context.lineTo(PAGE_WIDTH - MARGIN, y - 10);
   context.stroke();
   y += 42;
-  context.fillStyle = CRIMSON_DARK;
+  context.fillStyle = RED;
   context.font = `700 24px ${FONT}`;
   context.fillText("FOOD ITEMS", MARGIN, y);
   y += 55;
@@ -185,7 +188,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
       y = drawTableHeading(context, HEADER_HEIGHT + 80);
     }
     if (index % 2 === 0) {
-      context.fillStyle = "#fafafc";
+      context.fillStyle = "#fafafa";
       context.fillRect(MARGIN, y - 28, PAGE_WIDTH - MARGIN * 2, rowHeight);
     }
     context.fillStyle = "#242424";
@@ -218,8 +221,8 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   const drawTotal = (label: string, value: string, bold = false) => {
     if (bold) {
       y += 34;
-      context.fillStyle = CRIMSON;
-      fillRounded(context, PAGE_WIDTH - MARGIN - 460, y - 44, 460, 68, 12);
+      context.fillStyle = "#0a0a0b";
+      fillRounded(context, PAGE_WIDTH - MARGIN - 460, y - 44, 460, 68, 34);
       context.fillStyle = "#ffffff";
       context.font = `700 27px ${FONT}`;
       context.textAlign = "left";
@@ -252,7 +255,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
     context.lineTo(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 112);
     context.stroke();
     context.textAlign = "center";
-    context.fillStyle = CRIMSON_DARK;
+    context.fillStyle = RED;
     context.font = `600 18px ${FONT}`;
     context.fillText("Thank you for ordering with HUNGRY Z  ·  hungryz.in", PAGE_WIDTH / 2, PAGE_HEIGHT - 72);
     context.fillStyle = "#8a8a8a";

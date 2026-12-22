@@ -7,7 +7,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 
 type LegalDocument = { title: string; intro: string; sections: LegalSection[] };
 
-/** `design="user"` renders the Student/Faculty/Guest dashboard look (white cards, Poppins, green accents). */
+/** `design="user"` renders the Student/Faculty/Guest dashboard look (white pages, black pill buttons). */
 export function LegalDialog({ legalDocument, onClose, themeScope = "site", design = "default" }: { legalDocument: LegalDocument; onClose: () => void; themeScope?: "site" | "canteen"; design?: "default" | "user" }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const close = useModalDismiss(onClose);
@@ -27,19 +27,19 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
   }, [close]);
 
   if (design === "user") return createPortal((
-    <div className="hz-rd-portal fixed inset-0 z-[110] flex items-end justify-center bg-black/45 backdrop-blur-[2px] sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+    <div className="hz-rd-portal oz-modal fixed inset-0 z-[110] flex items-end justify-center sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="hungry-legal-dialog-title" className="rd-legal flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden">
         <header className="rd-legal-head">
-          <button ref={closeButton} type="button" onClick={close} aria-label="Close legal information" className="rd-legal-round"><X className="h-4 w-4" /></button>
+          <button ref={closeButton} type="button" onClick={close} aria-label="Close legal information" className="oz-round"><X aria-hidden="true" /></button>
           <div className="min-w-0 flex-1 text-center">
-            <h2 id="hungry-legal-dialog-title" className="truncate text-[1.05rem] font-semibold">{legalDocument.title}</h2>
-            <p className="text-[11px] text-muted-foreground">Last updated: November 19, 2026</p>
+            <h2 id="hungry-legal-dialog-title">{legalDocument.title}</h2>
+            <p>Last updated: November 19, 2026</p>
           </div>
-          <ThemeToggle scope={themeScope} className="rd-legal-round" />
+          <span className="oz-head-right" aria-hidden="true" />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-4">
           <p className="rd-legal-intro">{legalDocument.intro}</p>
-          <div className="mt-4 space-y-3">
+          <div>
             {legalDocument.sections.map((section) => (
               <section key={section.title} className="rd-legal-card">
                 <h3>{section.title}</h3>
@@ -48,7 +48,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
             ))}
           </div>
           <p className="mt-5 text-center text-xs text-muted-foreground">Questions or requests: <a className="font-semibold text-[var(--primary-bright)] underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a></p>
-          <button type="button" onClick={close} className="rd-legal-done">Close</button>
+          <button type="button" onClick={close} className="rd-btn mt-5 w-full">Close</button>
         </div>
       </section>
     </div>

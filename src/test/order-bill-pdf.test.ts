@@ -14,6 +14,7 @@ function fakeCanvasFactory(capturedText: string[]) {
       font: "",
       textAlign: "left",
       fillRect: vi.fn(),
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
       fillText: vi.fn((text: string) => capturedText.push(text)),
       measureText: (text: string) => ({ width: text.length * 12 }),
       beginPath: vi.fn(),

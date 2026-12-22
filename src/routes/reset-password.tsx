@@ -3,8 +3,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { ChevronLeft, Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { CrimsonBackdrop } from "@/components/foodexa/FoodArt";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { AuthFrame, TapRipple } from "@/components/foodexa/UserKit";
 
 export const Route = createFileRoute("/reset-password")({
   head: () => ({
@@ -132,13 +131,11 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <div className="fx-auth">
-      <CrimsonBackdrop />
-      <div className="fx-auth-bar"><Link to="/auth" search={{ mode: "login" }} aria-label="Back to Login" className="fx-round"><ChevronLeft className="h-5 w-5" /></Link><ThemeToggle /></div>
-      <main className="fx-auth-main">
-      <Link to="/" className="fx-auth-logo" aria-label="HUNGRY Z home"><img src="/hungryz-logo-h.webp" alt="" /></Link>
-      <section className="fx-auth-card">
-        <h1 className="fx-auth-title">Set a new <b>password</b></h1>
+    <div className="oz-page">
+      <TapRipple />
+      <AuthFrame headline={["Fresh", "Start"]} back={<Link to="/auth" search={{ mode: "login" }} aria-label="Back to Login" className="oz-round is-glass"><ChevronLeft aria-hidden="true" /></Link>}>
+      <section>
+        <h1 className="fx-auth-title">Set a new password</h1>
         <p className="fx-auth-sub">Choose a new password with at least 8 characters.</p>
         {!ready ? <p role="status" className="mt-5 text-center text-sm text-muted-foreground">Checking your secure reset link…</p> : hasSession ? (
           <form onSubmit={submit} className="mt-6 space-y-4">
@@ -167,7 +164,7 @@ export function ResetPasswordPage() {
         ) : <p role="alert" className="mt-5 text-center text-sm leading-relaxed text-muted-foreground">{error || "This reset link is invalid, expired, or has already been used. Request a new password reset email from the login page."}</p>}
         {ready && <p className="mt-5 text-center text-sm text-muted-foreground"><Link to="/auth" search={{ mode: "login" }} className="font-bold text-foreground underline underline-offset-4">Return to Login</Link></p>}
       </section>
-      </main>
+      </AuthFrame>
     </div>
   );
 }

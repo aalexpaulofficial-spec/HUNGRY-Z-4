@@ -7,14 +7,12 @@ describe("social thank-you dialog", () => {
     render(<SocialThankYouDialog open onClose={vi.fn()} />);
     expect(screen.getByRole("dialog", { name: /THANK YOU FOR CHOOSING HUNGRY Z/ })).toBeInTheDocument();
     expect(screen.getByText(/FREE discount coupons when available/)).toBeInTheDocument();
-    expect(screen.getByText(/Join us, comment/)).toHaveTextContent('"HUNGRYZ"');
+    expect(screen.getAllByRole("link")).toHaveLength(1);
     const links = [
-      ["Instagram", HUNGRY_SOCIAL_LINKS.instagram],
-      ["WhatsApp", HUNGRY_SOCIAL_LINKS.whatsapp],
-      ["LinkedIn", HUNGRY_SOCIAL_LINKS.linkedin],
+      ["YouTube", HUNGRY_SOCIAL_LINKS.youtube],
     ] as const;
     for (const [name, href] of links) {
-      const link = screen.getByRole("link", { name: `Follow HUNGRY Z on ${name}` });
+      const link = screen.getByRole("link", { name: `Subscribe to FLAMESONE on ${name}` });
       expect(link).toHaveAttribute("href", href);
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noopener noreferrer");

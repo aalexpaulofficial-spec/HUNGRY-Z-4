@@ -90,8 +90,8 @@ describe("multilingual mobile dashboard layout", () => {
     const addButton = screen.getByRole("button", { name: "Add Masala Dosa" });
     expect(card.className).toContain("min-w-0");
     expect(card.className).toContain("overflow-hidden");
-    expect(addButton.className).toContain("min-w-0");
-    expect(addButton.className).toContain("flex-1");
+    expect(addButton.className).toContain("rd-add");
+    expect(addButton).toBeVisible();
     for (const [language, stockLabel] of [["en", "Only 2 left"], ["hi", "केवल 2 बचे"], ["kn", "ಇನ್ನೂ 2 ಮಾತ್ರ"]] as const) {
       const stop = localizeDashboard(document.body, language);
       expect(screen.getByText(stockLabel)).toBeInTheDocument();

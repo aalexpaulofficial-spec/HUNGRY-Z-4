@@ -100,7 +100,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Roboto:wght@400;500;700;900&family=Sora:wght@400;600;700;800&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Aclonica&family=Manrope:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Poppins:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Sans+Kannada:wght@400;500;600;700;800&family=Raleway:wght@700&family=Roboto:wght@400;500;700;900&family=Sora:wght@400;600;700;800&display=swap",
       },
       {
         rel: "stylesheet",
@@ -122,7 +122,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
-        <script>{`try { var hungryPath = location.pathname; var hungryCanteenApp = /^\\/canteen(?:\\/|$)/.test(hungryPath); var hungryInstallPage = hungryPath === "/install/canteen"; var hungryCanteenLaunch = hungryCanteenApp && new URLSearchParams(location.search).get("hungry_app") === "canteen"; var hungryStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; var hungryThemeKey = hungryCanteenApp ? "hungry-canteen-theme" : "hungry-theme"; if (hungryInstallPage) { document.documentElement.dataset.theme = "dark"; localStorage.setItem("hungry-theme", "dark"); } else if (hungryCanteenLaunch || (hungryStandalone && hungryCanteenApp)) { document.documentElement.dataset.theme = "light"; localStorage.setItem("hungry-canteen-theme", "light"); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#ffffff"); } else { var hungryTheme = localStorage.getItem(hungryThemeKey); if (hungryTheme === "light" || hungryTheme === "dark") document.documentElement.dataset.theme = hungryTheme; else if (/^\\/(?:app|canteen|auth|reset-password)(?:\\/|$)/.test(hungryPath)) document.documentElement.dataset.theme = "light"; } } catch {}`}</script>
+        <script>{`try { var hungryPath = location.pathname; var hungryUserPage = /^\\/(?:app|auth|reset-password|event-token|privacy|terms)(?:\\/|$)/.test(hungryPath); var hungryCanteenApp = /^\\/canteen(?:\\/|$)/.test(hungryPath); var hungryInstallPage = hungryPath === "/install/canteen"; var hungryCanteenLaunch = hungryCanteenApp && new URLSearchParams(location.search).get("hungry_app") === "canteen"; var hungryStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; var hungryThemeKey = hungryCanteenApp ? "hungry-canteen-theme" : "hungry-theme"; if (hungryUserPage) { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#d92400"); } else if (hungryInstallPage) { document.documentElement.dataset.theme = "dark"; localStorage.setItem("hungry-theme", "dark"); } else if (hungryCanteenLaunch || (hungryStandalone && hungryCanteenApp)) { document.documentElement.dataset.theme = "light"; localStorage.setItem("hungry-canteen-theme", "light"); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#ffffff"); } else { var hungryTheme = localStorage.getItem(hungryThemeKey); if (hungryTheme === "light" || hungryTheme === "dark") document.documentElement.dataset.theme = hungryTheme; else if (/^\\/canteen(?:\\/|$)/.test(hungryPath)) document.documentElement.dataset.theme = "light"; } } catch {}`}</script>
         {/* Capture Chrome's one-shot install event before the hydrated app bundle loads. */}
         <script src="/pwa-install-capture.js" />
       </head>
@@ -194,10 +194,30 @@ function FullSiteRootComponent() {
         document.documentElement.dataset.theme = "light";
         try { window.localStorage.setItem("hungry-canteen-theme", "light"); } catch { /* Use the boot-time white theme if storage is unavailable. */ }
       }
-      const themeColor = app === "student" ? "#ff1f4f" : "#ffffff";
+      const themeColor = app === "student" ? "#d92400" : "#ffffff";
       document.querySelector('meta[name="theme-color"]')?.setAttribute("content", themeColor);
     }
   }, [appFromUrl, hasAppLaunchMarker]);
+
+  // Customer pages have one look only. Show them in it without changing the theme saved for the
+  // website or the canteen dashboard, and put that theme back when leaving.
+  const singleThemePage = studentAppContext || pathname === "/privacy" || pathname === "/terms";
+  useEffect(() => {
+    if (!singleThemePage) return;
+    const root = document.documentElement;
+    root.dataset.theme = "light";
+    const keep = new MutationObserver(() => { if (root.dataset.theme !== "light") root.dataset.theme = "light"; });
+    keep.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#d92400");
+    return () => {
+      keep.disconnect();
+      // Same rule as the boot script: the canteen dashboard starts white, the website starts dark.
+      const canteenApp = /^\/canteen(?:\/|$)/.test(window.location.pathname);
+      let saved: string | null = null;
+      try { saved = window.localStorage.getItem(canteenApp ? "hungry-canteen-theme" : "hungry-theme"); } catch { /* Use the default. */ }
+      root.dataset.theme = saved === "light" || saved === "dark" ? saved : canteenApp ? "light" : "dark";
+    };
+  }, [singleThemePage]);
 
   useEffect(() => {
     if (!routerLoading) {

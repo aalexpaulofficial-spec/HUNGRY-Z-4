@@ -184,12 +184,10 @@ describe("HUNGRY Z authentication", () => {
   it("keeps the existing login and social destinations", () => {
     render(<LoginForm language="en" />);
     const social = [
-      ["Instagram", HUNGRY_SOCIAL_LINKS.instagram, "/social-instagram-email.png?v=3"],
-      ["WhatsApp", HUNGRY_SOCIAL_LINKS.whatsapp, "/social-whatsapp-email.png?v=3"],
-      ["LinkedIn", HUNGRY_SOCIAL_LINKS.linkedin, "/social-linkedin-email.png?v=3"],
+      ["YouTube", HUNGRY_SOCIAL_LINKS.youtube, "/social-youtube-email.png?v=1"],
     ] as const;
     for (const [name, href, icon] of social) {
-      const link = screen.getByRole("link", { name: `Follow HUNGRY Z on ${name}` });
+      const link = screen.getByRole("link", { name: `Subscribe to FLAMESONE on ${name}` });
       expect(link).toHaveAttribute("href", href);
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noopener noreferrer");

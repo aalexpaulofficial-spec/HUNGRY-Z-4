@@ -132,38 +132,3 @@ export function CategoryArt({ category, className }: { category: string; classNa
 }
 
 /** Burger, fries and a cold drink for the Home banner. */
-export function BannerArt({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 132 112" className={className} aria-hidden="true">
-      <ellipse cx="70" cy="104" rx="54" ry="6" fill="#8E0A28" opacity=".45" />
-      <g transform="translate(66 8) scale(1.120)">{ART.fries}</g>
-      <g transform="translate(-4 -2) scale(1.200)">{ART.drink}</g>
-      <g transform="translate(26 32) scale(1.180)">{ART.burger}</g>
-    </svg>
-  );
-}
-
-/** Shopping bag with a tick, for a confirmed order. */
-export function OrderBagArt({ className, done = false }: { className?: string; done?: boolean }) {
-  return (
-    <svg viewBox="0 0 96 104" className={className} aria-hidden="true">
-      <path d="M31 42V26c0-10 7-18 17-18s17 8 17 18v16" stroke="currentColor" strokeWidth="7" strokeLinecap="round" fill="none" />
-      <path d="M17 34h62c4 0 6.500 2.500 7 6l6 48c.8 7-3.500 12-10 12H14C7.500 100 3.200 95 4 88l6-48c.5-3.500 3-6 7-6z" fill="currentColor" />
-      <circle cx="48" cy="67" r="19" fill="#fff" />
-      {done
-        ? <path d="M40 57v8c0 3 2 5 4 5v8M44 57v8M52 78V57c5 2 6 8 5 13h-5" stroke="currentColor" strokeWidth="3.600" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        : <path d="m39 67 7 7 12-13" stroke="currentColor" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" fill="none" />}
-    </svg>
-  );
-}
-
-// Real food photograph (Unsplash License), shown as a crimson duotone behind the sign-in screens.
-const BACKDROP = "https://images.unsplash.com/photo-1742281258189-3b933879867a";
-
-export function CrimsonBackdrop({ className }: { className?: string }) {
-  return (
-    <div className={cn("fx-backdrop", className)} aria-hidden="true">
-      <img src={`${BACKDROP}?w=1000&h=1600&fit=crop&fm=webp&q=70`} srcSet={`${BACKDROP}?w=1000&h=1600&fit=crop&fm=webp&q=70 1000w, ${BACKDROP}?w=1800&h=1200&fit=crop&fm=webp&q=70 1800w`} sizes="100vw" alt="" />
-    </div>
-  );
-}

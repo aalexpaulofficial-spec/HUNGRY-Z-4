@@ -4,15 +4,13 @@ import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { loginSchema, signupSchema, roles, type Role } from "@/lib/access";
-import { cn } from "@/lib/utils";
 import { useServerFn } from "@tanstack/react-start";
 import { ensureWelcomeEmail, sendRegistrationConfirmation } from "@/lib/hungry.functions";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
-import { Check, ChevronLeft, Eye, EyeOff, IdCard, Lock, Mail, UserRound } from "lucide-react";
-import { CrimsonBackdrop } from "@/components/foodexa/FoodArt";
+import { Check, ChevronLeft, Eye, EyeOff, IdCard, Lock, Mail, UserRound, X } from "lucide-react";
+import { AuthFrame, Onboarding, TapRipple } from "@/components/foodexa/UserKit";
 import { BackButton, useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
 import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
@@ -74,42 +72,38 @@ function AuthPage() {
   if (!backendConfigured) return <SetupNotice />;
 
   const welcome = mode === "welcome";
-  const backButton = !standaloneApp
-    ? <BackButton inline />
-    : <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="fx-round"><ChevronLeft className="h-5 w-5" /></button>;
+  const backButton = <button type="button" onClick={() => setMode("welcome")} aria-label="Back" className="oz-round is-glass"><ChevronLeft aria-hidden="true" /></button>;
 
   return (
-    <div className={cn("fx-auth", welcome && "is-welcome")}>
-      <CrimsonBackdrop />
-      <div className="fx-auth-bar">{welcome ? (!standaloneApp ? <BackButton inline /> : <span />) : backButton}<ThemeToggle /></div>
+    <div className="oz-page">
+      <TapRipple />
       <AnimatePresence mode="wait" initial={false}>
-        <motion.main key={mode} className="fx-auth-main" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.28, ease: "easeOut" }}>
+        <motion.div key={mode} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.28, ease: "easeOut" }}>
           {welcome ? (
-            <>
-              <div className="fx-splash">
-                <motion.span className="fx-auth-logo is-large" initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: "spring", stiffness: 200, damping: 16 }}><img src="/hungryz-logo-h.webp" alt="" /></motion.span>
-                <h1>HUNGRY Z</h1>
-                <p>{t("Order your favourite food. Skip the queues and enjoy every bite.")}</p>
-              </div>
-              <div className="fx-splash-actions">
-                <button type="button" className="fx-btn-white" onClick={() => setMode("signup")}>{t("Create Account")}</button>
-                <button type="button" className="fx-btn-ghost" onClick={() => setMode("login")}>{t("Sign In")}</button>
-                <button type="button" className="fx-splash-privacy" onClick={() => setLegalPage("privacy")}>{t("Privacy policy")}</button>
-              </div>
-            </>
+            <Onboarding
+              onStart={() => setMode("signup")}
+              onLogin={() => setMode("login")}
+              onPrivacy={() => setLegalPage("privacy")}
+              onTerms={() => setLegalPage("terms")}
+              corner={!standaloneApp ? <BackButton inline /> : undefined}
+              labels={{ start: t("Get Started"), login: t("I already have an account") }}
+            />
           ) : (
-            <>
-              <span className="fx-auth-logo"><img src="/hungryz-logo-h.webp" alt="HUNGRY Z" /></span>
-              <section className="fx-auth-card" aria-label={mode === "login" ? t("Sign In") : t("Create Account")}>
-                <h1 className="fx-auth-title">{mode === "login" ? <>Welcome to <b>HUNGRY Z</b></> : <>Create an account on <b>HUNGRY Z</b></>}</h1>
-                {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} />}
-              </section>
-              {mode === "login"
+            <AuthFrame
+              headline={mode === "login" ? ["Welcome", "Back"] : ["Join The", "Feast"]}
+              back={backButton}
+              foot={mode === "login"
                 ? <p className="fx-auth-foot">{t("Don't have an account?")} <button type="button" onClick={() => setMode("signup")}>{t("Create Account")}</button></p>
                 : <p className="fx-auth-foot">{t("Already have an account?")} <button type="button" onClick={() => setMode("login")}>{t("Sign In")}</button></p>}
-            </>
+            >
+              <section aria-label={mode === "login" ? t("Sign In") : t("Create Account")}>
+                <h1 className="fx-auth-title">{mode === "login" ? t("Log in to your account") : t("Create your account")}</h1>
+                <p className="fx-auth-sub">{mode === "login" ? t("Order campus food without the queue.") : t("It takes less than a minute.")}</p>
+                {mode === "signup" ? <SignupForm orderId={orderId} language={language} onDone={() => setMode("login")} /> : <LoginForm orderId={orderId} language={language} />}
+              </section>
+            </AuthFrame>
           )}
-        </motion.main>
+        </motion.div>
       </AnimatePresence>
       {legalPage && <LegalDialog design="user" legalDocument={legalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setLegalPage(null)} />}
     </div>
@@ -198,8 +192,8 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
   if (sent)
     return (
       <div className="fx-sent">
-        <span className="fx-sent-icon" aria-hidden="true"><Check className="h-8 w-8" strokeWidth={2.5} /></span>
-        <div className="fx-auth-title mt-4">Account created</div>
+        <span className="fx-sent-icon" aria-hidden="true"><Check strokeWidth={2.4} /></span>
+        <div className="fx-auth-title">Account created</div>
         {sent.confirmationSent === true ? (
           <p role="status" className="mt-3 text-sm text-muted-foreground">
             Thank you for registering with HUNGRY Z! A confirmation email has been sent to your registered email address. Please check your Inbox. If you cannot find it, kindly check your Spam or Junk folder.
@@ -394,7 +388,7 @@ export function LoginForm({ orderId, language }: { orderId?: string; language: "
       <button type="button" className="fx-forgot" onClick={() => setResetOpen(true)}>{t("Forgot password?")}</button>
       <GoogleAuthButton orderId={orderId} language={language} />
       <div className="fx-social">
-        <p>{t("Follow & Join HUNGRY Z")}</p>
+        <p>{t("Subscribe on YouTube")}</p>
         <SocialIconLinks />
       </div>
     </form>
@@ -427,9 +421,9 @@ function ForgotPasswordDialog({ initialEmail, onClose }: { initialEmail: string;
   }
 
   return (
-    <div className="fx-scope fixed inset-0 z-[110] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="hz-rd-portal oz-modal fixed inset-0 z-[110] flex items-center justify-center p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="forgot-password-title" className="rd-dialog relative w-full max-w-sm p-6">
-        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full text-xl text-muted-foreground transition hover:bg-primary/10 hover:text-foreground">×</button>
+        <button type="button" onClick={onClose} aria-label="Close" className="oz-x absolute right-4 top-4"><X aria-hidden="true" /></button>
         <h2 id="forgot-password-title" className="pr-8 text-lg font-semibold">Reset your password</h2>
         {sent ? <p role="status" className="mt-4 text-sm leading-relaxed text-foreground">If an account exists for that email, we’ve sent a password reset link.</p> : (
           <form onSubmit={submit} className="mt-4 space-y-4">

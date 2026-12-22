@@ -92,14 +92,14 @@ const scannerProductTranslations: Record<Exclude<DashboardLanguage, "en">, Recor
     "AI-powered food recognition and nutrition analysis.": "AI से भोजन की पहचान और पोषण विश्लेषण।", "Camera scanning": "कैमरे से स्कैन", "Gallery upload": "गैलरी से अपलोड", "Food identification": "भोजन की पहचान", "Portion estimation": "मात्रा का अनुमान", Calories: "कैलोरी", Protein: "प्रोटीन", Carbohydrates: "कार्बोहाइड्रेट", Fats: "वसा", Fibre: "फाइबर", Sugar: "शुगर",
     "Your personal AI nutrition coach.": "आपका व्यक्तिगत AI पोषण मार्गदर्शक।", "Daily nutrition tracking": "दैनिक पोषण ट्रैकिंग", "Personalised food recommendations": "आपके लिए भोजन सुझाव", "Meal planning": "भोजन की योजना", "Nutrition reports": "पोषण रिपोर्ट", "AI nutrition chat": "AI पोषण चैट",
     "Advanced AI-powered nutrition intelligence.": "उन्नत AI-संचालित पोषण जानकारी।", "Multiple food recognition": "कई खाद्य पदार्थों की पहचान", "Advanced portion analysis": "उन्नत मात्रा विश्लेषण", "Detailed nutritional insights": "पोषण की विस्तृत जानकारी", "Intelligent meal analysis": "स्मार्ट भोजन विश्लेषण",
-    "THANK YOU FOR CHOOSING HUNGRY Z! ❤️": "HUNGRY Z चुनने के लिए धन्यवाद! ❤️", "Enjoyed your experience? Follow us and join our community for exclusive updates and announcements about FREE discount coupons when available.": "आपका अनुभव अच्छा रहा? खास अपडेट और मुफ़्त डिस्काउंट कूपन उपलब्ध होने पर उनकी घोषणाओं के लिए हमें फ़ॉलो करें और समुदाय से जुड़ें।", "Follow & Join HUNGRY Z": "HUNGRY Z को फ़ॉलो करें और जुड़ें", "Join us, comment \"HUNGRYZ\" and stay connected for exclusive coupon announcements!": "हमसे जुड़ें, \"HUNGRYZ\" टिप्पणी करें और खास कूपन घोषणाओं के लिए जुड़े रहें!", "Close thank-you message": "धन्यवाद संदेश बंद करें", "Follow HUNGRY Z on Instagram": "Instagram पर HUNGRY Z को फ़ॉलो करें", "Follow HUNGRY Z on WhatsApp": "WhatsApp पर HUNGRY Z से जुड़ें", "Follow HUNGRY Z on LinkedIn": "LinkedIn पर HUNGRY Z को फ़ॉलो करें",
+    "THANK YOU FOR CHOOSING HUNGRY Z! ❤️": "HUNGRY Z चुनने के लिए धन्यवाद! ❤️", "Enjoyed your experience? Subscribe to our official YouTube channel for exclusive updates and announcements about FREE discount coupons when available.": "आपका अनुभव अच्छा रहा? खास अपडेट और मुफ़्त डिस्काउंट कूपन उपलब्ध होने पर उनकी घोषणाओं के लिए हमारे आधिकारिक YouTube चैनल को सब्सक्राइब करें।", "Subscribe on YouTube": "YouTube पर सब्सक्राइब करें", "Close thank-you message": "धन्यवाद संदेश बंद करें", "Subscribe to FLAMESONE on YouTube": "YouTube पर FLAMESONE को सब्सक्राइब करें",
   },
   kn: {
     "Version 1.0": "ಆವೃತ್ತಿ 1.0", "Version 2.0": "ಆವೃತ್ತಿ 2.0", "Version 3.0": "ಆವೃತ್ತಿ 3.0", "AVAILABLE NOW": "ಈಗ ಲಭ್ಯವಿದೆ", "COMING SOON": "ಶೀಘ್ರದಲ್ಲೇ ಬರಲಿದೆ", "Features:": "ವೈಶಿಷ್ಟ್ಯಗಳು:",
     "AI-powered food recognition and nutrition analysis.": "AI ಆಧಾರಿತ ಆಹಾರ ಗುರುತಿಸುವಿಕೆ ಮತ್ತು ಪೌಷ್ಟಿಕಾಂಶ ವಿಶ್ಲೇಷಣೆ.", "Camera scanning": "ಕ್ಯಾಮೆರಾ ಸ್ಕ್ಯಾನಿಂಗ್", "Gallery upload": "ಗ್ಯಾಲರಿಯಿಂದ ಅಪ್‌ಲೋಡ್", "Food identification": "ಆಹಾರ ಗುರುತಿಸುವಿಕೆ", "Portion estimation": "ಪ್ರಮಾಣದ ಅಂದಾಜು", Calories: "ಕ್ಯಾಲೊರಿಗಳು", Protein: "ಪ್ರೋಟೀನ್", Carbohydrates: "ಕಾರ್ಬೊಹೈಡ್ರೇಟ್‌ಗಳು", Fats: "ಕೊಬ್ಬುಗಳು", Fibre: "ನಾರು", Sugar: "ಸಕ್ಕರೆ",
     "Your personal AI nutrition coach.": "ನಿಮ್ಮ ವೈಯಕ್ತಿಕ AI ಪೌಷ್ಟಿಕಾಂಶ ಮಾರ್ಗದರ್ಶಿ.", "Daily nutrition tracking": "ದೈನಂದಿನ ಪೌಷ್ಟಿಕಾಂಶ ಟ್ರ್ಯಾಕಿಂಗ್", "Personalised food recommendations": "ನಿಮಗೆ ತಕ್ಕ ಆಹಾರ ಸಲಹೆಗಳು", "Meal planning": "ಊಟದ ಯೋಜನೆ", "Nutrition reports": "ಪೌಷ್ಟಿಕಾಂಶ ವರದಿಗಳು", "AI nutrition chat": "AI ಪೌಷ್ಟಿಕಾಂಶ ಚಾಟ್",
     "Advanced AI-powered nutrition intelligence.": "ಸುಧಾರಿತ AI ಆಧಾರಿತ ಪೌಷ್ಟಿಕಾಂಶ ಬುದ್ಧಿಮತ್ತೆ.", "Multiple food recognition": "ಹಲವು ಆಹಾರಗಳ ಗುರುತಿಸುವಿಕೆ", "Advanced portion analysis": "ಸುಧಾರಿತ ಪ್ರಮಾಣ ವಿಶ್ಲೇಷಣೆ", "Detailed nutritional insights": "ವಿಸ್ತೃತ ಪೌಷ್ಟಿಕಾಂಶ ಮಾಹಿತಿ", "Intelligent meal analysis": "ಬುದ್ಧಿವಂತ ಊಟದ ವಿಶ್ಲೇಷಣೆ",
-    "THANK YOU FOR CHOOSING HUNGRY Z! ❤️": "HUNGRY Z ಆಯ್ಕೆ ಮಾಡಿದಕ್ಕಾಗಿ ಧನ್ಯವಾದಗಳು! ❤️", "Enjoyed your experience? Follow us and join our community for exclusive updates and announcements about FREE discount coupons when available.": "ನಿಮ್ಮ ಅನುಭವ ಇಷ್ಟವಾಯಿತೇ? ವಿಶೇಷ ಸುದ್ದಿಗಳು ಮತ್ತು ಉಚಿತ ರಿಯಾಯಿತಿ ಕೂಪನ್‌ಗಳು ಲಭ್ಯವಾದಾಗ ಅವುಗಳ ಪ್ರಕಟಣೆಗಳಿಗಾಗಿ ನಮ್ಮನ್ನು ಫಾಲೋ ಮಾಡಿ, ಸಮುದಾಯಕ್ಕೆ ಸೇರಿ!", "Follow & Join HUNGRY Z": "HUNGRY Z ಅನ್ನು ಫಾಲೋ ಮಾಡಿ ಮತ್ತು ಸೇರಿ", "Join us, comment \"HUNGRYZ\" and stay connected for exclusive coupon announcements!": "ನಮ್ಮೊಂದಿಗೆ ಸೇರಿ, \"HUNGRYZ\" ಎಂದು ಕಾಮೆಂಟ್ ಮಾಡಿ ಮತ್ತು ವಿಶೇಷ ಕೂಪನ್ ಪ್ರಕಟಣೆಗಳಿಗಾಗಿ ಸಂಪರ್ಕದಲ್ಲಿರಿ!", "Close thank-you message": "ಧನ್ಯವಾದ ಸಂದೇಶ ಮುಚ್ಚಿ", "Follow HUNGRY Z on Instagram": "Instagram ನಲ್ಲಿ HUNGRY Z ಅನ್ನು ಫಾಲೋ ಮಾಡಿ", "Follow HUNGRY Z on WhatsApp": "WhatsApp ನಲ್ಲಿ HUNGRY Z ಗೆ ಸೇರಿ", "Follow HUNGRY Z on LinkedIn": "LinkedIn ನಲ್ಲಿ HUNGRY Z ಅನ್ನು ಫಾಲೋ ಮಾಡಿ",
+    "THANK YOU FOR CHOOSING HUNGRY Z! ❤️": "HUNGRY Z ಆಯ್ಕೆ ಮಾಡಿದಕ್ಕಾಗಿ ಧನ್ಯವಾದಗಳು! ❤️", "Enjoyed your experience? Subscribe to our official YouTube channel for exclusive updates and announcements about FREE discount coupons when available.": "ನಿಮ್ಮ ಅನುಭವ ಇಷ್ಟವಾಯಿತೇ? ವಿಶೇಷ ಸುದ್ದಿಗಳು ಮತ್ತು ಉಚಿತ ರಿಯಾಯಿತಿ ಕೂಪನ್‌ಗಳು ಲಭ್ಯವಾದಾಗ ಅವುಗಳ ಪ್ರಕಟಣೆಗಳಿಗಾಗಿ ನಮ್ಮ ಅಧಿಕೃತ YouTube ಚಾನಲ್‌ಗೆ ಚಂದಾದಾರರಾಗಿ.", "Subscribe on YouTube": "YouTube ನಲ್ಲಿ ಚಂದಾದಾರರಾಗಿ", "Close thank-you message": "ಧನ್ಯವಾದ ಸಂದೇಶ ಮುಚ್ಚಿ", "Subscribe to FLAMESONE on YouTube": "YouTube ನಲ್ಲಿ FLAMESONE ಗೆ ಚಂದಾದಾರರಾಗಿ",
   },
 };
 
@@ -112,8 +112,8 @@ const authTranslations: Record<Exclude<DashboardLanguage, "en">, Record<string, 
     "Logging in…": "लॉग इन हो रहा है…", "Please confirm your email first.": "पहले अपने ईमेल की पुष्टि करें।", "Wrong email or password.": "ईमेल या पासवर्ड गलत है।",
     "Forgot your password or having trouble logging in?": "पासवर्ड भूल गए हैं या लॉग इन करने में परेशानी हो रही है?", "Login help": "लॉग इन सहायता",
     "Please contact our support team at": "कृपया हमारी सहायता टीम से संपर्क करें:", "for assistance.": "सहायता के लिए।", "We're happy to help!": "हमें मदद करके खुशी होगी!",
-    "OK": "ठीक है", Close: "बंद करें", "Follow & Join HUNGRY Z": "HUNGRY Z को फ़ॉलो करें और जुड़ें",
-    "Follow HUNGRY Z on Instagram": "Instagram पर HUNGRY Z को फ़ॉलो करें", "Follow HUNGRY Z on WhatsApp": "WhatsApp पर HUNGRY Z से जुड़ें", "Follow HUNGRY Z on LinkedIn": "LinkedIn पर HUNGRY Z को फ़ॉलो करें",
+    "OK": "ठीक है", Close: "बंद करें", "Subscribe on YouTube": "YouTube पर सब्सक्राइब करें",
+    "Subscribe to FLAMESONE on YouTube": "YouTube पर FLAMESONE को सब्सक्राइब करें",
   },
   kn: {
     "Create Account": "ಖಾತೆ ರಚಿಸಿ", Login: "ಲಾಗಿನ್", "I am a": "ನಾನು", student: "ವಿದ್ಯಾರ್ಥಿ", faculty: "ಅಧ್ಯಾಪಕರು", guest: "ಅತಿಥಿ",
@@ -123,8 +123,8 @@ const authTranslations: Record<Exclude<DashboardLanguage, "en">, Record<string, 
     "Logging in…": "ಲಾಗಿನ್ ಆಗುತ್ತಿದೆ…", "Please confirm your email first.": "ಮೊದಲು ನಿಮ್ಮ ಇಮೇಲ್ ದೃಢೀಕರಿಸಿ.", "Wrong email or password.": "ಇಮೇಲ್ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್ ತಪ್ಪಾಗಿದೆ.",
     "Forgot your password or having trouble logging in?": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರಾ ಅಥವಾ ಲಾಗಿನ್ ಮಾಡಲು ತೊಂದರೆಯಾಗುತ್ತಿದೆಯೇ?", "Login help": "ಲಾಗಿನ್ ಸಹಾಯ",
     "Please contact our support team at": "ಸಹಾಯಕ್ಕಾಗಿ ನಮ್ಮ ಬೆಂಬಲ ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ:", "for assistance.": "ಸಹಾಯಕ್ಕಾಗಿ.", "We're happy to help!": "ಸಹಾಯ ಮಾಡಲು ನಮಗೆ ಸಂತೋಷ!",
-    "OK": "ಸರಿ", Close: "ಮುಚ್ಚಿ", "Follow & Join HUNGRY Z": "HUNGRY Z ಅನ್ನು ಫಾಲೋ ಮಾಡಿ ಮತ್ತು ಸೇರಿ",
-    "Follow HUNGRY Z on Instagram": "Instagram ನಲ್ಲಿ HUNGRY Z ಅನ್ನು ಫಾಲೋ ಮಾಡಿ", "Follow HUNGRY Z on WhatsApp": "WhatsApp ನಲ್ಲಿ HUNGRY Z ಗೆ ಸೇರಿ", "Follow HUNGRY Z on LinkedIn": "LinkedIn ನಲ್ಲಿ HUNGRY Z ಅನ್ನು ಫಾಲೋ ಮಾಡಿ",
+    "OK": "ಸರಿ", Close: "ಮುಚ್ಚಿ", "Subscribe on YouTube": "YouTube ನಲ್ಲಿ ಚಂದಾದಾರರಾಗಿ",
+    "Subscribe to FLAMESONE on YouTube": "YouTube ನಲ್ಲಿ FLAMESONE ಗೆ ಚಂದಾದಾರರಾಗಿ",
   },
 };
 

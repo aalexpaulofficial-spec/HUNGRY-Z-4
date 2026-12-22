@@ -27,10 +27,9 @@ export function SocialThankYouDialog({ open, onClose }: { open: boolean; onClose
         <button ref={closeButton} type="button" aria-label="Close thank-you message" onClick={onClose} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full border border-border text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button>
         <span className="rd-success-badge is-heart mt-2" aria-hidden="true"><Heart className="h-9 w-9 fill-current" /></span>
         <h2 id="social-thank-you-title" className="mt-5 text-xl font-semibold leading-tight">THANK YOU FOR CHOOSING HUNGRY Z! ❤️</h2>
-        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">Enjoyed your experience? Follow us and join our community for exclusive updates and announcements about FREE discount coupons when available.</p>
-        <p className="mt-6 text-sm font-semibold text-primary-bright">Follow &amp; Join HUNGRY Z</p>
-        <SocialIconLinks className="mt-4 gap-4" />
-        <p className="mt-6 text-xs leading-relaxed text-muted-foreground">Join us, comment &quot;HUNGRYZ&quot; and stay connected for exclusive coupon announcements!</p>
+        <p className="mt-4 text-sm leading-relaxed text-muted-foreground">Enjoyed your experience? Subscribe to our official YouTube channel for exclusive updates and announcements about FREE discount coupons when available.</p>
+        <p className="mt-6 text-sm font-semibold text-primary-bright">Subscribe on YouTube</p>
+        <SocialIconLinks className="mt-4 gap-4" />
       </motion.section>
     </motion.div>}
   </AnimatePresence>;

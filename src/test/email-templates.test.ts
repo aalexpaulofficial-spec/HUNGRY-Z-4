@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canteenDecisionEmail, canteenOrderEmail, orderConfirmationEmail, orderStatusEmail, paymentPendingEmail, refundFailedEmail, refundProcessingEmail, supportRequestEmail, withEmailTextFooter } from "@/lib/email-templates";
+import { canteenDecisionEmail, canteenOrderEmail, orderConfirmationEmail, orderStatusEmail, paymentPendingEmail, refundFailedEmail, refundProcessingEmail, registrationConfirmationEmail, supportRequestEmail, welcomeEmail, withEmailTextFooter } from "@/lib/email-templates";
 
 const order = {
   customerName: "Asha Student",
@@ -81,14 +81,12 @@ describe("HUNGRY Z order email content", () => {
       expect(email.html.match(/alt="Official HUNGRY Z logo"/g)).toHaveLength(2);
       expect(email.html.indexOf("Official HUNGRY Z logo")).toBeLessThan(email.html.indexOf("<h1"));
       expect(email.html).toContain("HUNGRY Z</p>");
-      expect(email.html).toContain('href="https://www.instagram.com/hungryz___?gwpx=MTBoOHp3ZjJzZW9tdg=="');
-      expect(email.html).toContain('href="https://whatsapp.com/channel/0029Vb9EpYJ0G0XmfZmSme1H"');
-      expect(email.html).toContain('href="https://www.linkedin.com/company/hungryz/"');
+      expect(email.html).toContain('href="https://www.youtube.com/@FLAMESONEOFFICIAL"');
+      expect(email.html).not.toMatch(/instagram|whatsapp|linkedin/i);
+      expect(email.html).not.toContain("Subscribe, Comment");
       expect(email.html).toContain('href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a>');
       expect(email.html).toContain('href="https://www.hungryz.in/#faq" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a>');
-      expect(email.html).toContain('style="color:#444;text-decoration:underline">Instagram</a>');
-      expect(email.html).toContain('style="color:#444;text-decoration:underline">WhatsApp</a>');
-      expect(email.html).toContain('style="color:#444;text-decoration:underline">LinkedIn</a>');
+      expect(email.html).toContain('style="color:#444;text-decoration:underline">YouTube</a>');
       expect(email.html).not.toContain("background-image");
       expect(email.html).toContain('width="64" height="64"');
       expect(email.html).toContain('width="42" height="42"');
@@ -97,11 +95,18 @@ describe("HUNGRY Z order email content", () => {
 
   it("adds social and legal destinations to plain-text email fallbacks only once", () => {
     const email = withEmailTextFooter({ subject: "Order", text: "Order confirmed", html: "<p>Order confirmed</p>" });
-    expect(email.text).toContain("Instagram: https://www.instagram.com/hungryz___?gwpx=MTBoOHp3ZjJzZW9tdg==");
-    expect(email.text).toContain("WhatsApp Community: https://whatsapp.com/channel/0029Vb9EpYJ0G0XmfZmSme1H");
+    expect(email.text).toContain("YouTube: https://www.youtube.com/@FLAMESONEOFFICIAL");
     expect(email.text).toContain("Privacy Policy: https://www.hungryz.in/privacy");
     expect(email.text).toContain("Terms & Conditions: https://www.hungryz.in/");
-    expect(email.text).toContain("LinkedIn: https://www.linkedin.com/company/hungryz/");
     expect(withEmailTextFooter(email).text).toBe(email.text);
+  });
+
+  it("shows the YouTube coupon giveaway in promotional customer emails only", () => {
+    for (const email of [welcomeEmail({ name: "Asha" }), registrationConfirmationEmail({ name: "Asha" })]) {
+      expect(email.html).toContain("Subscribe, Comment &amp; Win!");
+      expect(email.text).toContain("Subscribe Now: https://www.youtube.com/@FLAMESONEOFFICIAL");
+      expect(withEmailTextFooter(email).text).toContain("YouTube: https://www.youtube.com/@FLAMESONEOFFICIAL");
+    }
+    expect(registrationConfirmationEmail({ name: "Asha", registrationType: "canteen_owner" }).html).not.toContain("Subscribe, Comment");
   });
 });

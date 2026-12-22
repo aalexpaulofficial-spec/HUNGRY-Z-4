@@ -45,12 +45,12 @@ function PublicEventTokenPage() {
 
   if (!token && !error) return <GlobalLoadingScreen tone="student" />;
 
-  return <main className="hz-rd flex min-h-screen items-center justify-center bg-background px-4 py-20">
+  return <main className="hz-rd oz-page oz-token-page">
     <section className="fx-token ev-dialog w-full max-w-md">
       <header className="ev-head">
         {token?.event_logo_url
           ? <EventLogoImage src={token.event_logo_url} alt={`${token.event_name} event logo`} className="ev-head-image" />
-          : <a href="/" className="ev-brand"><img src="/hungryz-logo-h.webp" alt="" /><span>HUNGRY Z</span></a>}
+          : <a href="/" className="ev-brand"><img src="/hungryz-logo-h.webp" alt="" /><span className="oz-display">HUNGRY Z</span></a>}
       </header>
       {error && <div role="alert" className="ev-body text-center"><Ticket className="mx-auto h-9 w-9 text-primary" /><h1 className="ev-title mt-3">Token unavailable</h1><p className="ev-desc">{error}</p></div>}
       {token && <div className="ev-body">
@@ -60,7 +60,7 @@ function PublicEventTokenPage() {
         <EventFacts date={token.event_date} venue={token.venue} canteen={token.canteen_name} />
         <EventTicket serial={formatFacultyEventSerial(token.event_serial_number)} number={token.token_number} canteen={token.canteen_name} status={token.token_status} numberLabel="Event token number" />
         <a href="/" className="rd-btn mt-5 w-full">Open HUNGRY Z</a>
-        <div className="ev-follow"><p>Follow us</p><SocialIconLinks className="gap-3" /></div>
+        <div className="ev-follow"><p>Subscribe on YouTube</p><SocialIconLinks className="gap-3" /></div>
       </div>}
     </section>
   </main>;

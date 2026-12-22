@@ -1,5 +1,4 @@
+/** The only social channel shown on the website, in the app and in emails. */
 export const HUNGRY_SOCIAL_LINKS = {
-  instagram: "https://www.instagram.com/hungryz___?gwpx=MTBoOHp3ZjJzZW9tdg==",
-  whatsapp: "https://whatsapp.com/channel/0029Vb9EpYJ0G0XmfZmSme1H",
-  linkedin: "https://www.linkedin.com/company/hungryz/",
+  youtube: "https://www.youtube.com/@FLAMESONEOFFICIAL",
 } as const;

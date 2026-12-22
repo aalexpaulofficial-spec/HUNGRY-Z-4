@@ -188,7 +188,7 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
           {opened.is_event_creator && !opened.capacity_available && opened.my_tokens.length === 0 && <p role="status" className="rd-warn mt-4">This event has reached its token capacity.</p>}
           {opened.my_tokens.length > 0 ? <>
             {opened.my_tokens.map((item) => <EventTicket key={item.id} serial={formatFacultyEventSerial(opened.serial_number)} number={item.token_number} canteen={canteenName} numberLabel="Your event token number" />)}
-            <div className="ev-follow"><p>Follow us</p><SocialIconLinks className="gap-3" /></div>
+            <div className="ev-follow"><p>Subscribe on YouTube</p><SocialIconLinks className="gap-3" /></div>
           </> : <button type="button" disabled={issuing || (opened.is_event_creator && !opened.capacity_available)} onClick={() => void generateToken()} className="rd-btn mt-5 w-full">{issuing ? "Generating…" : opened.is_event_creator && !opened.capacity_available ? "Event full" : "Generate Token"}</button>}
           {error && <p role="alert" className="rd-notice mt-4">{error}</p>}
         </div>
