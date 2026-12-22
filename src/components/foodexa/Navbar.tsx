@@ -11,7 +11,6 @@ const links = [
   { label: "Analytics", href: "#analytics" },
   { label: "Pricing", href: "#pricing" },
   { label: "FAQ", href: "#faq" },
-  { label: "Login", href: "/auth?mode=login" },
 ];
 
 export function Navbar() {
@@ -96,13 +95,13 @@ export function Navbar() {
                   href="/register-canteen"
                   className="group hidden items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/60 bg-background px-4 py-2 text-[12px] font-semibold text-foreground transition-all duration-300 hover:scale-[1.04] hover:border-primary hover:shadow-[0_0_30px_-4px_var(--primary-bright)] sm:inline-flex"
                 >
-                  Register & Login Canteen
+                  Canteen Portal
                 </a>
                 <a
                   href="/auth"
                   className="group hidden items-center gap-1.5 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-[12px] font-semibold text-primary-foreground transition-all duration-300 hover:scale-[1.04] hover:shadow-[0_0_30px_-4px_var(--primary-bright)] sm:inline-flex"
                 >
-                  Start with HUNGRY
+                  Start Ordering
                   <span className="transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
                     ↗
                   </span>
@@ -129,7 +128,7 @@ export function Navbar() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-0 z-[60] flex flex-col bg-background/98 px-6 py-6 backdrop-blur-xl lg:hidden"
+            className="fixed inset-0 z-[90] flex flex-col bg-background/98 px-6 py-6 backdrop-blur-xl lg:hidden"
           >
             <div aria-hidden className="pointer-events-none absolute inset-x-0 top-1/3 h-72 ember" />
             <div className="relative flex items-center justify-between">
@@ -160,16 +159,27 @@ export function Navbar() {
               ))}
             </div>
 
-            <motion.a
-              href="/auth"
-              onClick={() => setOpen(false)}
+            <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.55, duration: 0.5 }}
-              className="relative mt-auto flex items-center justify-center gap-2 rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground"
+              className="relative mt-auto grid gap-3 pt-6 sm:grid-cols-2"
             >
-              Start with HUNGRY ↗
-            </motion.a>
+              <a
+                href="/auth"
+                onClick={() => setOpen(false)}
+                className="flex items-center justify-center gap-2 rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground"
+              >
+                Start Ordering ↗
+              </a>
+              <a
+                href="/register-canteen"
+                onClick={() => setOpen(false)}
+                className="flex items-center justify-center gap-2 rounded-full border border-primary/60 bg-background py-4 text-sm font-semibold text-foreground"
+              >
+                Canteen Portal
+              </a>
+            </motion.div>
           </motion.div>
         )}
       </AnimatePresence>

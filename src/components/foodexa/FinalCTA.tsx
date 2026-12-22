@@ -105,7 +105,7 @@ export function FinalCTA() {
             href="/auth"
             className="group inline-flex items-center gap-2 rounded-full bg-primary px-7 py-4 text-sm font-semibold text-primary-foreground transition-all duration-300 hover:scale-[1.04] hover:shadow-[0_0_50px_-6px_var(--primary-bright)]"
           >
-            Start with HUNGRY
+            Start Ordering
             <span className="transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1">
               ↗
             </span>
@@ -114,7 +114,7 @@ export function FinalCTA() {
             href="/register-canteen"
             className="inline-flex items-center gap-2 rounded-full border border-border px-7 py-4 text-sm font-medium text-foreground/85 transition-colors duration-300 hover:border-primary/50"
           >
-            Talk to your institution
+            Canteen Portal
           </a>
         </div>
 

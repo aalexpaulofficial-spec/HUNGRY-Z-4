@@ -197,13 +197,13 @@ describe("independent HUNGRY Z PWA install flows", () => {
     window.dispatchEvent(event);
     render(<HeroInstallButton app="student" />);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Download HUNGRY Z for Students, Faculty and Guests" }));
+      fireEvent.click(screen.getByRole("button", { name: "Download App for Students, Faculty and Guests" }));
       await Promise.resolve();
       await Promise.resolve();
     });
     expect(prompt).toHaveBeenCalledOnce();
     expect(window.location.pathname).toBe("/");
-    expect(screen.getByRole("button", { name: "Show the HUNGRY Z installation guide" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download App: show the installation guide" })).toBeInTheDocument();
     await act(async () => { window.dispatchEvent(new Event("appinstalled")); });
     expect(screen.getByRole("button", { name: "Already Installed" })).toHaveTextContent("Already Installed");
     expect(window.location.pathname).toBe("/");
@@ -212,7 +212,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
   it("opens a HUNGRY Z-branded guide instead of ignoring clicks when Chrome offers no prompt", async () => {
     Object.defineProperty(navigator, "getInstalledRelatedApps", { configurable: true, value: undefined });
     render(<HeroInstallButton app="student" />);
-    const guideButton = await screen.findByRole("button", { name: "Show the HUNGRY Z installation guide" });
+    const guideButton = await screen.findByRole("button", { name: "Download App: show the installation guide" });
     fireEvent.click(guideButton);
     expect(screen.getByRole("dialog", { name: "Install HUNGRY Z" })).toBeInTheDocument();
     expect(screen.getByText(/Your browser has not offered an installation prompt/)).toBeInTheDocument();
@@ -229,7 +229,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
     window.dispatchEvent(event);
     render(<HeroInstallButton app="student" />);
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Download HUNGRY Z for Students, Faculty and Guests" }));
+      fireEvent.click(screen.getByRole("button", { name: "Download App for Students, Faculty and Guests" }));
       await Promise.resolve();
       await Promise.resolve();
     });

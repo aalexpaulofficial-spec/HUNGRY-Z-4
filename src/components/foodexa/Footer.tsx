@@ -8,7 +8,7 @@ import { privacyPolicy } from "@/content/legal";
 
 const groups = [
   ["Platform", ["For Students", "For Faculty", "Institutions", "Analytics"]],
-  ["Company", ["Pricing", "FAQ", "Login", "Contact"]],
+  ["Company", ["Start Ordering", "Canteen Portal", "Pricing", "FAQ", "Contact"]],
   ["Legal", ["Privacy Policy", "Terms & Conditions"]],
 ] as const;
 
@@ -20,7 +20,8 @@ const hrefMap: Record<string, string> = {
   Pricing: "#pricing",
   FAQ: "https://www.hungryz.in/#faq",
   "Terms & Conditions": "https://www.hungryz.in/#faq",
-  Login: "/auth?mode=login",
+  "Start Ordering": "/auth",
+  "Canteen Portal": "/register-canteen",
   Contact: "#start",
 };
 

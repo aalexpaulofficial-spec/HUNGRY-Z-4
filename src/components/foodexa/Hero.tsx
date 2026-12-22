@@ -124,35 +124,37 @@ export function Hero() {
             Browse campus menus, place an order and follow its status through pickup. Faculty can also coordinate events with their canteen.
           </p>
 
-          <div data-sub className="mt-9 flex flex-wrap items-center gap-3">
-            <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
+          <div data-sub className="mt-9 grid gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
               <a
                 href="/auth"
-                className="group inline-flex min-w-0 shrink items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-3.5 text-[13px] font-semibold sm:px-6 sm:text-sm text-primary-foreground transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_44px_-6px_var(--primary-bright)]"
+                className="group inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 py-3.5 text-[13px] font-semibold transition-all duration-300 sm:px-6 sm:text-sm bg-primary text-primary-foreground hover:scale-[1.03] hover:shadow-[0_0_44px_-6px_var(--primary-bright)]"
               >
-                Start with HUNGRY
-                <span className="transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1">
+                Start Ordering
+                <span aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1">
                   ↗
                 </span>
               </a>
               <a
                 href="/register-canteen"
-                className="group inline-flex min-w-0 shrink items-center justify-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-3.5 text-[13px] font-semibold text-primary-foreground transition-all duration-300 hover:scale-[1.03] hover:shadow-[0_0_44px_-6px_var(--primary-bright)] sm:px-6 sm:text-sm"
+                className="group inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 py-3.5 text-[13px] font-semibold transition-all duration-300 sm:px-6 sm:text-sm border border-primary/60 bg-background text-foreground hover:scale-[1.03] hover:border-primary hover:shadow-[0_0_30px_-4px_var(--primary-bright)]"
               >
-                Canteen Owner Register &amp; Login
-                <span className="transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1">
+                Canteen Portal
+                <span aria-hidden="true" className="transition-transform duration-300 group-hover:translate-x-1 group-hover:-translate-y-1">
                   ↗
                 </span>
               </a>
-              <HeroInstallButton app="student" />
             </div>
-            <a
-              href="#students"
-              className="group inline-flex items-center gap-2 rounded-full border border-border px-6 py-3.5 text-sm font-medium text-foreground/80 transition-colors duration-300 hover:border-primary/50 hover:text-foreground"
-            >
-              Explore HUNGRY Z
-              <span className="transition-transform duration-300 group-hover:translate-y-1">↓</span>
-            </a>
+            <div className="grid grid-cols-2 gap-2.5 sm:flex sm:gap-3">
+              <HeroInstallButton app="student" />
+              <a
+                href="#students"
+                className="group inline-flex min-w-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-3 py-3.5 text-[13px] font-semibold transition-all duration-300 sm:px-6 sm:text-sm text-foreground/80 hover:text-foreground"
+              >
+                Explore HUNGRY Z
+                <span aria-hidden="true" className="transition-transform duration-300 group-hover:translate-y-1">↓</span>
+              </a>
+            </div>
           </div>
 
           {/* ₹0 platform fee — premium product feature */}

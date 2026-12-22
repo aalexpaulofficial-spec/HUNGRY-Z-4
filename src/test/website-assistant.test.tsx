@@ -16,7 +16,7 @@ describe("HUNGRY Z website help chat", () => {
     expect(getWebsiteAssistantAnswer("मैं खाना कैसे ऑर्डर करूँ?", "hi")).toContain("UPI / ऑनलाइन भुगतान");
     expect(getWebsiteAssistantAnswer("ನಾನು ಆಹಾರವನ್ನು ಹೇಗೆ ಆರ್ಡರ್ ಮಾಡಲಿ?", "kn")).toContain("UPI / ಆನ್‌ಲೈನ್");
     expect(getWebsiteAssistantAnswer("How do event tokens work?", "en")).toContain("four-digit token");
-    expect(getWebsiteAssistantAnswer("How can I register my canteen?", "en")).toContain("Register Your Canteen");
+    expect(getWebsiteAssistantAnswer("How can I register my canteen?", "en")).toContain("Canteen Portal");
     expect(getWebsiteAssistantAnswer("How do I track my order?", "en")).toContain("Track the order in Orders");
     expect(getWebsiteAssistantAnswer("How can I contact support?", "en")).toContain("official@flamesone.com");
     const refund = getWebsiteAssistantAnswer("When will my refund arrive?", "en");
@@ -32,7 +32,7 @@ describe("HUNGRY Z website help chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask HUNGRY Z" }));
     expect(screen.getByRole("dialog", { name: "HUNGRY Z Help" })).toHaveClass("w-[min(25rem,calc(100vw-2rem))]");
     fireEvent.click(screen.getByRole("button", { name: "How can I register my canteen?" }));
-    expect(screen.getByText(/Register Your Canteen to submit/)).toBeInTheDocument();
+    expect(screen.getByText(/Canteen Portal to submit/)).toBeInTheDocument();
     cleanup();
     localStorage.removeItem("hungry:assistant-language");
 
