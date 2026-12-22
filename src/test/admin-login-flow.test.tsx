@@ -3,14 +3,16 @@ import type { ComponentType } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  adminLogin: vi.fn(),
+  rpc: vi.fn(),
+  signOut: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
   signInWithPassword: vi.fn(),
   signedIn: false,
   getUserError: null as Error | null,
   from: vi.fn(),
 }));
 
-vi.mock("@tanstack/react-start", () => ({ useServerFn: () => mocks.adminLogin }));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: () => vi.fn() }));
 vi.mock("@tanstack/react-router", async () => {
   const React = await import("react");
   return {
@@ -26,14 +28,15 @@ vi.mock("@/integrations/supabase/client", () => ({
     auth: {
       getUser: async () => ({ data: { user: mocks.signedIn ? { id: "test-admin-user" } : null }, error: mocks.getUserError }),
       signInWithPassword: mocks.signInWithPassword,
-      signOut: async () => { mocks.signedIn = false; },
+      signOut: mocks.signOut,
+      resetPasswordForEmail: mocks.resetPasswordForEmail,
     },
-    rpc: async () => ({ data: mocks.signedIn }),
+    rpc: mocks.rpc,
     from: mocks.from,
   },
 }));
 vi.mock("@/lib/hungry.functions", () => ({
-  adminLogin: vi.fn(),
+  reviewCanteenLocationChange: vi.fn(),
   approveApplication: vi.fn(),
   issueCanteenOwnerCredentials: vi.fn(),
   approveRefund: vi.fn(),
@@ -50,7 +53,9 @@ const AdminPage = (Route as unknown as { component: ComponentType }).component;
 
 describe("admin login flow", () => {
   beforeEach(() => {
-    mocks.adminLogin.mockReset();
+    mocks.rpc.mockReset().mockImplementation(async () => ({ data: mocks.signedIn, error: null }));
+    mocks.signOut.mockReset().mockImplementation(async () => { mocks.signedIn = false; });
+    mocks.resetPasswordForEmail.mockReset().mockResolvedValue({ error: null });
     mocks.signInWithPassword.mockReset();
     mocks.signedIn = false;
     mocks.getUserError = null;
@@ -90,31 +95,48 @@ describe("admin login flow", () => {
     expect(await screen.findByText("Could not verify the current Supabase session. Please try signing in again.")).toBeInTheDocument();
   });
 
-  it("rejects invalid credentials without starting a Supabase session", async () => {
-    mocks.adminLogin.mockRejectedValue(new Error("Invalid admin credentials."));
+  it("rejects a wrong password and never asks for the admin role", async () => {
+    mocks.signInWithPassword.mockResolvedValue({ data: { user: null }, error: { code: "invalid_credentials", message: "Invalid login credentials" } });
     render(<AdminPage />);
-
     await submitLogin();
 
-    expect(await screen.findByText("Invalid admin credentials.")).toBeInTheDocument();
-    expect(mocks.signInWithPassword).not.toHaveBeenCalled();
+    expect(await screen.findByText("Wrong email or password.")).toBeInTheDocument();
+    expect(mocks.rpc).not.toHaveBeenCalled();
     expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
   });
 
-  it("opens the existing dashboard after server verification and Supabase sign-in", async () => {
-    mocks.adminLogin.mockResolvedValue({ ok: true });
+  it("turns away an account without the admin role and signs it out again", async () => {
+    mocks.signInWithPassword.mockResolvedValue({ data: { user: { id: "student" } }, error: null });
+    mocks.rpc.mockResolvedValue({ data: false, error: null });
+    render(<AdminPage />);
+    await submitLogin();
+
+    expect(await screen.findByText("This account does not have HUNGRY Z Admin access.")).toBeInTheDocument();
+    expect(mocks.rpc).toHaveBeenCalledWith("has_role", { _user_id: "student", _role: "admin" });
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
+  });
+
+  it("opens the dashboard after Supabase sign-in and the role check", async () => {
     mocks.signInWithPassword.mockImplementation(async () => {
       mocks.signedIn = true;
-      return { error: null };
+      return { data: { user: { id: "test-admin-user" } }, error: null };
     });
     render(<AdminPage />);
-
     await submitLogin();
 
     expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
-    expect(mocks.adminLogin).toHaveBeenCalledWith({
-      data: { email: "test-admin@example.invalid", password: "test-only-password" },
-    });
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "test-admin@example.invalid", password: "test-only-password" });
     await waitFor(() => expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1));
+  });
+
+  it("emails a password reset link without revealing whether the account exists", async () => {
+    render(<AdminPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Forgot password?" }));
+    fireEvent.change(screen.getByLabelText("Admin Email"), { target: { value: "test-admin@example.invalid" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send reset link" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("If an account exists");
+    expect(mocks.resetPasswordForEmail).toHaveBeenCalledWith("test-admin@example.invalid", { redirectTo: "https://hungryz.in/reset-password" });
   });
 });

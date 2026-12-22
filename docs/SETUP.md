@@ -37,7 +37,6 @@ Set only the provider secrets required by the workflow you are developing:
 | --- | --- |
 | Razorpay payments and webhooks | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_URL`, `RAZORPAY_WEBHOOK_SECRET` |
 | Transactional email via Resend | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` |
-| Administrator login | `ADMIN_PASSWORD` |
 | AI food scan and nutrition lookup | `GEMINI_API_KEY`, `USDA_FDC_API_KEY` |
 
 Configure the Razorpay webhook URL as `https://www.hungryz.in/api/public/razorpay-webhook` in Razorpay Dashboard → Settings → Webhooks. Store the matching webhook signing secret in the deployment environment as `RAZORPAY_WEBHOOK_SECRET`; do not use the Razorpay API key secret for webhook signature verification.
@@ -51,6 +50,15 @@ Never prefix Razorpay secrets with `VITE_` or expose them in browser code. The w
 The current schema is represented by [`drizzle/schema.ts`](../drizzle/schema.ts); incremental SQL changes live in [`drizzle/migrations/`](../drizzle/migrations/). This project is connected to Lovable Cloud: apply schema changes through its configured migration workflow and review the target environment before applying them. `LOVABLE_DB_MIGRATION_URL` is used by Drizzle Kit when generating migrations.
 
 The older [`database/`](../database/) SQL files are historical references for the original schema. They are not the current migration sequence; do not run them as a fresh setup against an existing managed database. Do not manually apply or reorder a migration based only on the filenames. Confirm the migration state with the project maintainers and the target environment's migration history.
+
+## Administrator account
+
+The administrator signs in at `/admin` with Supabase Authentication; no admin password is stored in the code or in Vercel.
+
+1. Create the account in Supabase → Authentication → Users (tick **Auto Confirm User**), or use **Forgot password?** on `/admin` if it already exists.
+2. Run `drizzle/migrations/0036_admin_account_role.sql` in the SQL Editor. The result should show `is_admin = true`.
+
+Every admin action is checked again on the server and by row-level security, so signing in without the role gives no access.
 
 ## Payments and email
 

@@ -195,7 +195,7 @@ function FormDraftKeeper() {
   useEffect(() => {
     const onInput = (e: Event) => {
       const el = e.target as Field;
-      if (!el || !("value" in el) || SKIP.has((el as HTMLInputElement).type)) return;
+      if (!el || !("value" in el) || SKIP.has((el as HTMLInputElement).type) || "noDraft" in el.dataset) return;
       const k = fieldKey(el);
       if (!k) return;
       const d = readDrafts();

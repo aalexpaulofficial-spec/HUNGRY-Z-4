@@ -1,0 +1,399 @@
+import { useCallback, useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { Banknote, Check, CreditCard, ImageIcon, KeyRound, Mail, MapPin, Store, Ticket, X } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, rejectApplication, rejectRefund, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
+import { REFUND_STATUS_LABELS } from "@/lib/order-rules";
+import { visibilities } from "@/lib/access";
+import { LocationPreview } from "@/components/maps/LocationPreview";
+import { AskDialog, Empty, Facts, Loading, Notice, SearchBox, Status, useSearch, when, type Ask } from "@/components/admin/AdminKit";
+
+export type Application = { id: string; owner_name: string; owner_phone: string; canteen_name: string; university_name: string; campus_location: string; address?: string | null; latitude?: number | null; longitude?: number | null; contact_email: string; photo_path: string | null; notes: string | null; status: string; created_at: string };
+export type Canteen = { id: string; code: string; name: string; university_name: string; contact_email: string; visibility: string; owner_user_id: string | null };
+
+/** Runs one action at a time per row, shows its result, then refreshes. */
+function useActions(reload: () => Promise<void>) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState("");
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const closeAsk = useCallback(() => setAsk(null), []);
+  async function act(id: string, run: () => Promise<string>) {
+    setBusy(id);
+    setMsg("");
+    try {
+      setMsg(await run());
+      await reload();
+    } catch (cause) {
+      setMsg(cause instanceof Error ? cause.message : "Action failed");
+    } finally {
+      setBusy(null);
+    }
+  }
+  return { busy, msg, setMsg, act, setAsk, dialog: ask && <AskDialog ask={ask} onClose={closeAsk} /> };
+}
+
+/* ---------------- Applications ---------------- */
+export function ApplicationsPanel({ rows, pending, reload }: { rows: Application[] | null; pending: boolean; reload: () => Promise<void> }) {
+  const approve = useServerFn(approveApplication);
+  const reject = useServerFn(rejectApplication);
+  const { busy, msg, setMsg, act, setAsk, dialog } = useActions(reload);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [opening, setOpening] = useState<string | null>(null);
+
+  async function openPhoto(id: string, path: string) {
+    setOpening(id);
+    setMsg("");
+    try {
+      const { data, error } = await supabase.storage.from("canteen-registration-documents").createSignedUrl(path, 300);
+      if (error || !data?.signedUrl) throw new Error("Could not open the canteen photo. Check Storage admin access.");
+      setPhotos((current) => ({ ...current, [id]: data.signedUrl }));
+    } catch (cause) {
+      setMsg(cause instanceof Error ? cause.message : "Could not open this canteen photo.");
+    } finally {
+      setOpening(null);
+    }
+  }
+
+  const list = rows?.filter((row) => (row.status === "pending") === pending);
+  return (
+    <>
+      <Notice>{msg}</Notice>
+      {!list ? <Loading /> : !list.length ? (
+        <Empty icon={Store} title={pending ? "Nothing to review" : "No reviewed applications"} text={pending ? "New canteen applications appear here." : "Approved and rejected applications appear here."} />
+      ) : (
+        <div className="ad-list oz-stagger">
+          {list.map((a) => {
+            const mapped = a.address && a.latitude != null && a.longitude != null;
+            return (
+              <article key={a.id} className="ad-card">
+                <header><div><h3>{a.canteen_name}</h3><p>{a.university_name} · {a.campus_location}</p></div><Status status={a.status} /></header>
+                <Facts items={[["Owner", a.owner_name], ["Phone", <a href={`tel:${a.owner_phone}`}>{a.owner_phone}</a>], ["Email", <a href={`mailto:${a.contact_email}`}>{a.contact_email}</a>], ["Submitted", when(a.created_at)]]} />
+                {a.notes && <p className="ad-quote">“{a.notes}”</p>}
+                {a.photo_path && (photos[a.id]
+                  ? <a href={photos[a.id]} target="_blank" rel="noopener noreferrer" className="ad-photo"><img src={photos[a.id]} alt={`${a.canteen_name} application photo`} /></a>
+                  : <button type="button" disabled={opening === a.id} onClick={() => void openPhoto(a.id, a.photo_path!)} className="rd-btn-outline ad-small"><ImageIcon aria-hidden="true" />{opening === a.id ? "Preparing photo…" : "View canteen photo"}</button>)}
+                {mapped ? <LocationPreview title="Registered address" address={a.address!} latitude={a.latitude!} longitude={a.longitude!} />
+                  : pending && <p className="fx-note">No map location was sent with this application. The owner can add one from their dashboard after approval.</p>}
+                {pending && <>
+                  {mapped && (
+                    <label className="ad-check">
+                      <input type="checkbox" checked={!!checked[a.id]} onChange={(event) => { const on = event.currentTarget.checked; setChecked((current) => ({ ...current, [a.id]: on })); }} />
+                      <span>I checked that the address is complete and the pin is on this canteen.</span>
+                    </label>
+                  )}
+                  <div className="ad-actions">
+                    <button type="button" className="rd-btn" disabled={busy === a.id || (a.latitude != null && !checked[a.id])} onClick={() => void act(a.id, async () => {
+                      const r = await approve({ data: { id: a.id, locationVerified: !!checked[a.id] } });
+                      return r.emailSent
+                        ? `Approved ${a.canteen_name}. Canteen Owner ID, Owner Password Code, and Student/Faculty/Guest Canteen Code were emailed to ${a.contact_email}.`
+                        : `Approved ${a.canteen_name}, but the email could not be sent. Share these privately with ${a.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}, customer canteen code ${r.code}.`;
+                    })}><Check aria-hidden="true" />{busy === a.id ? "Working…" : "Approve"}</button>
+                    <button type="button" className="rd-btn-outline" disabled={busy === a.id} onClick={() => setAsk({
+                      title: `Reject ${a.canteen_name}?`, text: "This application will be marked as rejected.", confirm: "Reject",
+                      run: () => act(a.id, async () => { await reject({ data: { id: a.id } }); return `Rejected ${a.canteen_name}.`; }),
+                    })}><X aria-hidden="true" />Reject</button>
+                  </div>
+                </>}
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {dialog}
+    </>
+  );
+}
+
+/* ---------------- Canteens ---------------- */
+export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload: () => Promise<void> }) {
+  const issue = useServerFn(issueCanteenOwnerCredentials);
+  const setVisibility = useServerFn(setCanteenVisibility);
+  const { busy, msg, act, setAsk, dialog } = useActions(reload);
+  const { query, setQuery, found } = useSearch(rows ?? [], (c) => `${c.name} ${c.university_name} ${c.code} ${c.contact_email}`);
+  return (
+    <>
+      <Notice>{msg}</Notice>
+      {!rows ? <Loading /> : !rows.length ? <Empty icon={Store} title="No approved canteens yet" text="Canteens appear here once you approve their application." /> : <>
+        <SearchBox label="Search canteens" value={query} onChange={setQuery} />
+        {!found.length && <Empty icon={Store} title="No canteens match" />}
+        <div className="ad-list is-two oz-stagger">
+          {found.map((c) => (
+            <article key={c.id} className="ad-card">
+              <header><div><h3>{c.name}</h3><p>{c.university_name}</p></div><Status status={c.owner_user_id ? "approved" : "waiting"}>{c.owner_user_id ? "Dashboard linked" : "Owner not signed in yet"}</Status></header>
+              <Facts items={[["Canteen code", <span className="ad-code" data-no-translate>{c.code}</span>], ["Email", <a href={`mailto:${c.contact_email}`}>{c.contact_email}</a>]]} />
+              <div className="rd-segment" role="group" aria-label={`Who can see ${c.name}`}>
+                {visibilities.map((v) => <button key={v} type="button" disabled={busy === c.id} aria-pressed={c.visibility === v} onClick={() => void act(c.id, async () => { await setVisibility({ data: { id: c.id, visibility: v } }); return `${c.name} set to ${v}.`; })}>{v}</button>)}
+              </div>
+              <button type="button" className="rd-btn-outline ad-small" disabled={busy === c.id} onClick={() => setAsk({
+                title: "Send new owner credentials?", text: `A new Owner ID and Owner Password Code for ${c.name} will be emailed to ${c.contact_email}. The old ones stop working.`, confirm: "Send",
+                run: () => act(c.id, async () => {
+                  const r = await issue({ data: { canteenId: c.id } });
+                  return r.emailSent ? `New Canteen Owner ID and Owner Password Code emailed to ${c.contact_email}.` : `Email failed. Share privately with ${c.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}.`;
+                }),
+              })}><KeyRound aria-hidden="true" />Resend owner credentials</button>
+            </article>
+          ))}
+        </div>
+      </>}
+      {dialog}
+    </>
+  );
+}
+
+/* ---------------- Location changes ---------------- */
+type LocationRequest = { id: string; address: string; latitude: number; longitude: number; status: string; review_note: string | null; created_at: string; canteens: { name: string; university_name: string; address: string | null; latitude: number | null; longitude: number | null } | null };
+
+export function LocationRequestsPanel({ onReviewed }: { onReviewed: () => Promise<void> }) {
+  const review = useServerFn(reviewCanteenLocationChange);
+  const [rows, setRows] = useState<LocationRequest[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from("canteen_location_requests").select("*, canteens(name, university_name, address, latitude, longitude)").neq("status", "replaced").order("created_at", { ascending: false }).limit(50);
+    setFailed(!!error);
+    setRows(((data as unknown as LocationRequest[]) ?? []).sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")));
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const { busy, msg, act, setAsk, dialog } = useActions(async () => { await Promise.all([load(), onReviewed()]); });
+  const decide = (r: LocationRequest, approve: boolean, note: string) => act(r.id, async () => {
+    await review({ data: { id: r.id, approve, note } });
+    return approve ? `Approved the new location for ${r.canteens?.name ?? "the canteen"}. Customers see it now.` : "Location request declined. Customers still see the previous location.";
+  });
+  return (
+    <>
+      <Notice>{msg || (failed && "Location requests could not be loaded. Please try again.")}</Notice>
+      {!rows ? <Loading /> : !rows.length ? <Empty icon={MapPin} title="No location requests" text="When an owner sets or moves their canteen pin, it waits here for you." /> : (
+        <div className="ad-list oz-stagger">
+          {rows.map((r) => (
+            <article key={r.id} className="ad-card">
+              <header><div><h3>{r.canteens?.name}</h3><p>{r.canteens?.university_name} · {when(r.created_at)}</p></div><Status status={r.status} /></header>
+              {r.review_note && <p className="ad-quote">“{r.review_note}”</p>}
+              {r.status === "pending" && <>
+                <div className="ad-maps">
+                  {r.canteens?.address && r.canteens.latitude != null && r.canteens.longitude != null && <LocationPreview title="Customers see now" address={r.canteens.address} latitude={r.canteens.latitude} longitude={r.canteens.longitude} />}
+                  <LocationPreview title="Requested" address={r.address} latitude={r.latitude} longitude={r.longitude} />
+                </div>
+                <div className="ad-actions">
+                  <button type="button" className="rd-btn" disabled={busy === r.id} onClick={() => void decide(r, true, "")}><Check aria-hidden="true" />Approve location</button>
+                  <button type="button" className="rd-btn-outline" disabled={busy === r.id} onClick={() => setAsk({ title: "Decline this location?", text: "Customers keep seeing the current location.", note: "Reason (shown to the canteen owner)", confirm: "Decline", run: (note) => decide(r, false, note) })}><X aria-hidden="true" />Decline</button>
+                </div>
+              </>}
+            </article>
+          ))}
+        </div>
+      )}
+      {dialog}
+    </>
+  );
+}
+
+/* ---------------- Refunds ---------------- */
+type RefundRow = { id: string; order_id: string; amount: number; reason: string; status: string; requested_by: string; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; created_at: string; orders: { order_number: string; customer_name: string } | null };
+
+export function RefundsPanel({ onChanged }: { onChanged: () => Promise<void> }) {
+  const approve = useServerFn(approveRefund);
+  const reject = useServerFn(rejectRefund);
+  const [rows, setRows] = useState<RefundRow[] | null>(null);
+  const load = useCallback(async () => {
+    const { data } = await supabase.from("refunds").select("*, orders(order_number, customer_name)").order("created_at", { ascending: false }).limit(200);
+    setRows((data as unknown as RefundRow[]) ?? []);
+  }, []);
+  useEffect(() => {
+    void load();
+    const channel = supabase.channel(`admin-refunds-${Math.random().toString(36).slice(2)}`).on("postgres_changes", { event: "*", schema: "public", table: "refunds" }, load).subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [load]);
+  const { busy, msg, act, setAsk, dialog } = useActions(async () => { await Promise.all([load(), onChanged()]); });
+  return (
+    <>
+      <Notice>{msg}</Notice>
+      {!rows ? <Loading /> : !rows.length ? <Empty icon={Banknote} title="No refund requests" text="Refund requests from customers and canteens appear here." /> : (
+        <div className="ad-list is-two oz-stagger">
+          {rows.map((r) => {
+            const order = r.orders?.order_number ?? r.order_id.slice(0, 8);
+            const retry = r.status === "failed";
+            return (
+              <article key={r.id} className="ad-card">
+                <header><div><h3>₹{r.amount}</h3><p>Order <b data-no-translate>{order}</b> · {r.orders?.customer_name}</p></div><Status status={r.status}>{r.status === "processing" && !r.razorpay_refund_id ? "Needs reconciliation" : REFUND_STATUS_LABELS[r.status] ?? r.status}</Status></header>
+                <p className="ad-quote">“{r.reason}”</p>
+                <Facts items={[
+                  ["Requested by", <span className="capitalize">{r.requested_by}</span>], ["Requested", when(r.created_at)],
+                  ...(r.razorpay_refund_id ? [["Razorpay refund", <span className="ad-id">{r.razorpay_refund_id}</span>] as const] : []),
+                  ...(r.refund_reference ? [["Bank reference (RRN/ARN/UTR)", <span className="ad-id">{r.refund_reference}</span>] as const] : []),
+                  ...(r.admin_note ? [["Note", r.admin_note] as const] : []),
+                ]} />
+                {(r.status === "requested" || retry) && (
+                  <div className="ad-actions">
+                    <button type="button" className="rd-btn" disabled={busy === r.id} onClick={() => setAsk({
+                      title: `Refund ₹${r.amount}?`, text: `₹${r.amount} for order ${order} will be sent back to ${r.orders?.customer_name ?? "the customer"} through Razorpay.`, confirm: retry ? "Retry refund" : "Refund",
+                      run: () => act(r.id, async () => {
+                        const result = await approve({ data: { id: r.id } });
+                        return result.status === "failed" ? "Razorpay marked this refund as failed. The customer and Admin have been notified." : result.status === "processed" ? "Razorpay processed the refund." : "Refund sent to Razorpay.";
+                      }),
+                    })}><Check aria-hidden="true" />{retry ? "Retry refund" : "Approve & refund"}</button>
+                    {!retry && <button type="button" className="rd-btn-outline" disabled={busy === r.id} onClick={() => setAsk({ title: "Decline this refund?", text: "The customer will be told their refund was declined.", note: "Reason (sent to the customer)", confirm: "Decline", run: (note) => act(r.id, async () => { await reject({ data: { id: r.id, note } }); return "Refund declined."; }) })}><X aria-hidden="true" />Decline</button>}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {dialog}
+    </>
+  );
+}
+
+/* ---------------- Coupons ---------------- */
+type CouponRow = { id: string; code: string; description: string; discount_type: string; discount_value: number; max_discount: number | null; min_order_value: number; expires_at: string | null; usage_limit: number | null; per_user_limit: number; active: boolean; first_order_only: boolean; canteen_id: string | null; eligible_roles: string[] | null };
+
+export function CouponsPanel({ canteens }: { canteens: Canteen[] }) {
+  const create = useServerFn(createCoupon);
+  const toggle = useServerFn(setCouponActive);
+  const [rows, setRows] = useState<CouponRow[] | null>(null);
+  const [uses, setUses] = useState<Record<string, number>>({});
+  const load = useCallback(async () => {
+    const [{ data }, { data: redeemed }] = await Promise.all([
+      supabase.from("coupons").select("*").order("created_at", { ascending: false }),
+      supabase.from("coupon_redemptions").select("coupon_id, status").in("status", ["reserved", "used"]),
+    ]);
+    setRows((data as CouponRow[]) ?? []);
+    const count: Record<string, number> = {};
+    (redeemed ?? []).forEach((r) => (count[r.coupon_id] = (count[r.coupon_id] ?? 0) + 1));
+    setUses(count);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const { busy, msg, act } = useActions(load);
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    const text = (key: string) => String(fd.get(key) ?? "").trim();
+    const num = (key: string) => (text(key) === "" ? null : Number(text(key)));
+    const date = (key: string) => (text(key) ? new Date(text(key)).toISOString() : null);
+    const roles = (["student", "faculty", "guest"] as const).filter((r) => fd.get(`role_${r}`) === "on");
+    void act("new", async () => {
+      await create({
+        data: {
+          code: text("code").toUpperCase(),
+          description: String(fd.get("description") ?? ""),
+          discountType: fd.get("discountType") === "flat" ? "flat" : "percent",
+          discountValue: Number(fd.get("discountValue")),
+          maxDiscount: num("maxDiscount"),
+          minOrderValue: num("minOrderValue") ?? 0,
+          startsAt: date("startsAt"),
+          expiresAt: date("expiresAt"),
+          usageLimit: num("usageLimit"),
+          perUserLimit: num("perUserLimit") ?? 1,
+          canteenId: text("canteenId") || null,
+          eligibleRoles: roles.length === 3 ? null : roles,
+          firstOrderOnly: fd.get("firstOrderOnly") === "on",
+        },
+      });
+      form.reset();
+      return "Coupon created.";
+    });
+  }
+
+  return (
+    <div className="ad-coupons">
+      <form onSubmit={submit} className="ad-card ad-form" aria-label="New coupon">
+        <h3>New coupon</h3>
+        <label>Code<input name="code" required placeholder="WELCOME10" className="rd-input ad-upper" maxLength={20} /></label>
+        <label>Description<input name="description" placeholder="Shown to customers" className="rd-input" maxLength={200} /></label>
+        <label>Discount type<select name="discountType" className="rd-input" defaultValue="percent"><option value="percent">Percent off</option><option value="flat">Flat ₹ off</option></select></label>
+        <label>Discount value (% or ₹)<input name="discountValue" type="number" inputMode="numeric" min={1} required placeholder="10" className="rd-input" /></label>
+        <label>Max discount ₹<input name="maxDiscount" type="number" inputMode="numeric" min={1} placeholder="No limit" className="rd-input" /></label>
+        <label>Minimum order ₹<input name="minOrderValue" type="number" inputMode="numeric" min={0} placeholder="0" className="rd-input" /></label>
+        <label>Starts<input name="startsAt" type="datetime-local" className="rd-input" /></label>
+        <label>Expires<input name="expiresAt" type="datetime-local" className="rd-input" /></label>
+        <label>Total uses<input name="usageLimit" type="number" inputMode="numeric" min={1} placeholder="Unlimited" className="rd-input" /></label>
+        <label>Uses per customer<input name="perUserLimit" type="number" inputMode="numeric" min={1} defaultValue={1} className="rd-input" /></label>
+        <label className="is-wide">Canteen<select name="canteenId" className="rd-input" defaultValue=""><option value="">All canteens</option>{canteens.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <fieldset className="is-wide"><legend>Who can use it</legend>
+          {["student", "faculty", "guest"].map((r) => <label key={r} className="ad-check capitalize"><input type="checkbox" name={`role_${r}`} defaultChecked /><span>{r}</span></label>)}
+          <label className="ad-check"><input type="checkbox" name="firstOrderOnly" /><span>First order only</span></label>
+        </fieldset>
+        <button disabled={busy === "new"} className="rd-btn is-wide">{busy === "new" ? "Saving…" : "Create coupon"}</button>
+      </form>
+      <div>
+        <Notice>{msg}</Notice>
+        {!rows ? <Loading /> : !rows.length ? <Empty icon={Ticket} title="No coupons yet" text="Create your first coupon with the form." /> : (
+          <div className="ad-list oz-stagger">
+            {rows.map((c) => (
+              <article key={c.id} className="ad-card">
+                <header>
+                  <div><h3 className="ad-code" data-no-translate>{c.code}</h3><p>{c.discount_type === "percent" ? `${c.discount_value}% off` : `₹${c.discount_value} off`}{c.max_discount ? ` (max ₹${c.max_discount})` : ""}{c.description ? ` · ${c.description}` : ""}</p></div>
+                  <button type="button" role="switch" aria-checked={c.active} aria-label={`${c.code} active`} disabled={busy === c.id} className="ad-switch" onClick={() => void act(c.id, async () => { await toggle({ data: { id: c.id, active: !c.active } }); return `${c.code} is now ${c.active ? "off" : "on"}.`; })}><i /></button>
+                </header>
+                <Facts items={[
+                  ["Minimum order", `₹${c.min_order_value}`], ["Used", `${uses[c.id] ?? 0}${c.usage_limit ? ` of ${c.usage_limit}` : ""}`],
+                  ["Per customer", `${c.per_user_limit}${c.first_order_only ? " · first order only" : ""}`], ["Ends", c.expires_at ? when(c.expires_at) : "No end date"],
+                ]} />
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Payments ---------------- */
+type PaymentRow = { id: string; razorpay_payment_id: string; razorpay_order_id: string; amount_paise: number; status: string; method: string | null; error_description: string | null; signature_verified: boolean; created_at: string; orders: { order_number: string } | null };
+
+export function PaymentsPanel() {
+  const [rows, setRows] = useState<PaymentRow[] | null>(null);
+  useEffect(() => {
+    void supabase.from("payments").select("*, orders(order_number)").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data as unknown as PaymentRow[]) ?? []));
+  }, []);
+  const { query, setQuery, found } = useSearch(rows ?? [], (p) => `${p.orders?.order_number ?? ""} ${p.razorpay_payment_id} ${p.method ?? ""} ${p.status}`);
+  if (!rows) return <Loading />;
+  if (!rows.length) return <Empty icon={CreditCard} title="No online payments yet" text="Razorpay payments appear here." />;
+  return (
+    <>
+      <SearchBox label="Search payments" value={query} onChange={setQuery} />
+      {!found.length ? <Empty icon={CreditCard} title="No payments match" /> : (
+        <ul className="ad-rows">
+          {found.map((p) => (
+            <li key={p.id}>
+              <span className="ad-row-icon" aria-hidden="true"><CreditCard /></span>
+              <div><p><b data-no-translate>{p.orders?.order_number ?? "Order"}</b> · {when(p.created_at)}</p><p className="ad-id">{p.razorpay_payment_id} · {p.method ?? "—"}</p>{p.error_description && <p className="rd-form-error">{p.error_description}</p>}</div>
+              <div className="ad-row-end"><b>₹{p.amount_paise / 100}</b><Status status={p.status} /></div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/* ---------------- Email log ---------------- */
+type EmailRow = { id: string; kind: string; recipient: string; subject: string; status: string; error: string | null; attempts: number; created_at: string };
+
+export function EmailLogPanel() {
+  const [rows, setRows] = useState<EmailRow[] | null>(null);
+  useEffect(() => {
+    void supabase.from("email_logs").select("*").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data as EmailRow[]) ?? []));
+  }, []);
+  const { query, setQuery, found } = useSearch(rows ?? [], (r) => `${r.subject} ${r.recipient} ${r.kind} ${r.status}`);
+  if (!rows) return <Loading />;
+  if (!rows.length) return <Empty icon={Mail} title="No emails sent yet" />;
+  return (
+    <>
+      <SearchBox label="Search emails" value={query} onChange={setQuery} />
+      {!found.length ? <Empty icon={Mail} title="No emails match" /> : (
+        <ul className="ad-rows">
+          {found.map((r) => (
+            <li key={r.id}>
+              <span className="ad-row-icon" aria-hidden="true"><Mail /></span>
+              <div><p><b>{r.subject}</b></p><p>{r.recipient}</p><p className="fx-note">{r.kind} · {when(r.created_at)} · {r.attempts} attempt{r.attempts === 1 ? "" : "s"}</p>{r.error && <p className="rd-form-error">{r.error}</p>}</div>
+              <div className="ad-row-end"><Status status={r.status} /></div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
