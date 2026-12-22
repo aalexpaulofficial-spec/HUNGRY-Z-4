@@ -7,7 +7,7 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "background_color": "#d92400",
+  "background_color": "#ffffff",
   "theme_color": "#d92400",
   "related_applications": [
     { "platform": "webapp", "id": "/?hungry_app=student", "url": "/manifest-student.webmanifest" },
@@ -16,6 +16,6 @@
   "icons": [
     { "src": "/icons/student-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icons/student-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/HUNGRY%20Z%20Q%20LOGO.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any" }
+    { "src": "/icons/student-splash-1254.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any" }
   ]
 }

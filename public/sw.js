@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v28`;
+const CACHE_NAME = `${CACHE_PREFIX}v29`;
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest-student.webmanifest",
@@ -12,6 +12,7 @@ const PRECACHE_URLS = [
   "/icons/canteen-512.png",
   "/icons/student-192.png",
   "/icons/student-512.png",
+  "/hungryz-splash-logo.webp",
 ];
 
 self.addEventListener("install", (event) => {

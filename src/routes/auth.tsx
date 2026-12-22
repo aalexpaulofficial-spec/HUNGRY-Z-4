@@ -17,20 +17,17 @@ import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { markStudentIntroCompleted } from "@/components/foodexa/MobileAppIntro";
 
+import { pageSeo } from "@/lib/seo";
+
+const seo = pageSeo("/auth", "Sign in to HUNGRY Z — Campus Food Ordering by FLAMESONE", "Create your HUNGRY Z account as a student, faculty member or guest, or log in. HUNGRY Z is a FLAMESONE product.");
+
 export const PASSWORD_RESET_REDIRECT_URL = "https://hungryz.in/reset-password";
 
 export const Route = createFileRoute("/auth")({
   validateSearch: z.object({ mode: z.enum(["login", "signup"]).optional(), orderId: z.string().uuid().optional() }),
   head: () => ({
-    meta: [
-      { title: "Sign in to HUNGRY Z — Campus Food Ordering" },
-      { name: "description", content: "Create your HUNGRY Z account as a student, faculty member or guest, or log in." },
-      { property: "og:title", content: "Sign in to HUNGRY Z" },
-      { property: "og:description", content: "Create your HUNGRY Z account or log in to order campus food." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary" },
-    ],
-    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png" }],
+    meta: seo.meta,
+    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png" }, seo.canonical],
   }),
   component: AuthPage,
 });
@@ -226,12 +223,12 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
         </div>
       </div>
       <div>
-        <div className="fx-field"><UserRound className="fx-field-icon" aria-hidden="true" /><input name="fullName" aria-label={t("Full name")} placeholder={t("Full name")} className={field} autoComplete="name" /></div>
+        <div className="fx-field"><UserRound className="fx-field-icon" aria-hidden="true" /><input name="fullName" aria-invalid={errors.fullName ? true : undefined} aria-label={t("Full name")} placeholder={t("Full name")} className={field} autoComplete="name" /></div>
         <ErrorText msg={errors.fullName} />
       </div>
       <div>
         <div className="fx-field"><IdCard className="fx-field-icon" aria-hidden="true" /><input
-          name="registrationNumber"
+          name="registrationNumber" aria-invalid={errors.registrationNumber ? true : undefined}
           aria-label={t(role === "guest" ? "Registration number (optional)" : "Registration number")}
           placeholder={t(role === "guest" ? "Registration number (optional)" : "Registration number")}
           className={field}
@@ -239,13 +236,13 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
         <ErrorText msg={errors.registrationNumber} />
       </div>
       <div>
-        <div className="fx-field"><Mail className="fx-field-icon" aria-hidden="true" /><input name="email" type="email" aria-label={t("Email")} placeholder={t("Email")} className={field} autoComplete="email" /></div>
+        <div className="fx-field"><Mail className="fx-field-icon" aria-hidden="true" /><input name="email" aria-invalid={errors.email ? true : undefined} type="email" aria-label={t("Email")} placeholder={t("Email")} className={field} autoComplete="email" /></div>
         <ErrorText msg={errors.email} />
       </div>
       <div>
         <div className="fx-field">
           <Lock className="fx-field-icon" aria-hidden="true" />
-          <input name="password" type={showPassword ? "text" : "password"} aria-label={t("Password")} placeholder={t("Password (8+ characters)")} className={field} autoComplete="new-password" />
+          <input name="password" aria-invalid={errors.password ? true : undefined} type={showPassword ? "text" : "password"} aria-label={t("Password")} placeholder={t("Password (8+ characters)")} className={field} autoComplete="new-password" />
           <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="fx-field-eye">
             {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
           </button>
@@ -366,7 +363,7 @@ export function LoginForm({ orderId, language }: { orderId?: string; language: "
         <label htmlFor="login-email" className="sr-only">{t("Email")}</label>
         <div className="fx-field">
           <Mail className="fx-field-icon" aria-hidden="true" />
-          <input id="login-email" name="email" type="email" placeholder={t("Email address")} className={field} autoComplete="email" />
+          <input id="login-email" name="email" aria-invalid={errors.email ? true : undefined} type="email" placeholder={t("Email address")} className={field} autoComplete="email" />
         </div>
         <ErrorText msg={errors.email} />
       </div>
@@ -374,7 +371,7 @@ export function LoginForm({ orderId, language }: { orderId?: string; language: "
         <label htmlFor="login-password" className="sr-only">{t("Password")}</label>
         <div className="fx-field">
           <Lock className="fx-field-icon" aria-hidden="true" />
-          <input id="login-password" name="password" type={showPassword ? "text" : "password"} placeholder={t("Password")} className={field} autoComplete="current-password" />
+          <input id="login-password" name="password" aria-invalid={errors.password ? true : undefined} type={showPassword ? "text" : "password"} placeholder={t("Password")} className={field} autoComplete="current-password" />
           <button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} className="fx-field-eye">
             {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
           </button>
@@ -428,7 +425,7 @@ function ForgotPasswordDialog({ initialEmail, onClose }: { initialEmail: string;
         {sent ? <p role="status" className="mt-4 text-sm leading-relaxed text-foreground">If an account exists for that email, we’ve sent a password reset link.</p> : (
           <form onSubmit={submit} className="mt-4 space-y-4">
             <label htmlFor="reset-email" className="block text-sm text-muted-foreground">Enter your registered email address.</label>
-            <input id="reset-email" name="resetEmail" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.currentTarget.value)} className="rd-input" />
+            <input id="reset-email" name="resetEmail" aria-invalid={error ? true : undefined} type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.currentTarget.value)} className="rd-input" />
             {error && <p role="alert" className="rd-form-error">{error}</p>}
             <button disabled={busy} className="rd-btn w-full">{busy ? "Sending…" : "Send reset link"}</button>
           </form>

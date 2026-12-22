@@ -7,6 +7,8 @@ import { createCanteenApplicationPhotoUploadUrl, getCanteenOwnerAccess, submitCa
 import { applicationSchema } from "@/lib/access";
 import { cn } from "@/lib/utils";
 import { backendConfigured } from "@/lib/backend-config";
+import { LocationPicker, emptyLocation, type PickedLocation } from "@/components/maps/LocationPicker";
+import { canteenLocationSchema } from "@/lib/geo";
 import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginForm";
 
 const field =
@@ -73,6 +75,8 @@ function RegisterForm() {
   const [formErr, setFormErr] = useState("");
   const [canteenPhoto, setCanteenPhoto] = useState<File | null>(null);
   const [photoError, setPhotoError] = useState("");
+  const [location, setLocation] = useState<PickedLocation>(emptyLocation);
+  const [locationError, setLocationError] = useState("");
   const [photoPreview, setPhotoPreview] = useState("");
   const uploadPhotoUrl = useServerFn(createCanteenApplicationPhotoUploadUrl);
   const submitApplication = useServerFn(submitCanteenApplication);
@@ -111,12 +115,13 @@ function RegisterForm() {
     setFormErr("");
     const formValues = Object.fromEntries(new FormData(e.currentTarget));
     const parsed = applicationSchema.safeParse(formValues);
-    if (!parsed.success) {
-      const errs: Record<string, string> = {};
-      parsed.error.issues.forEach((i) => (errs[String(i.path[0])] = i.message));
-      return setErrors(errs);
-    }
-    setErrors({});
+    const place = canteenLocationSchema.safeParse({ address: location.address, latitude: location.point?.[0], longitude: location.point?.[1] });
+    const placeError = location.address.trim().length < 10 ? "Enter the complete canteen address." : !place.success ? "Mark your canteen on the map." : !location.confirmed ? "Tick the box to confirm the address and pin." : "";
+    setLocationError(placeError);
+    const errs: Record<string, string> = {};
+    if (!parsed.success) parsed.error.issues.forEach((i) => (errs[String(i.path[0])] = i.message));
+    setErrors(errs);
+    if (!parsed.success || !place.success || placeError) return;
     if (!backendConfigured) return setFormErr("Canteen registration opens once the HUNGRY Z database is connected. Please try again soon.");
     setBusy(true);
     let photoPath: string | null = null;
@@ -130,7 +135,7 @@ function RegisterForm() {
         });
         if (error) throw new Error("Could not upload the canteen photo. Please try again.");
       }
-      const result = await submitApplication({ data: { application: parsed.data, photoPath } });
+      const result = await submitApplication({ data: { application: parsed.data, location: place.data, photoPath } });
       setConfirmationEmailSent(result.emailSent === true);
       setDone(true);
     } catch (err) {
@@ -165,6 +170,11 @@ function RegisterForm() {
           {errors[name] && <p className="mt-1.5 text-xs text-primary-bright">{errors[name]}</p>}
         </div>
       ))}
+      <div className="sm:col-span-2">
+        <p className="text-sm font-medium text-foreground">Canteen location</p>
+        <p className="mb-3 mt-1 text-xs text-muted-foreground">Customers will see this address and pin after HUNGRY Z approves your canteen.</p>
+        <LocationPicker value={location} onChange={(next) => { setLocation(next); setLocationError(""); }} error={locationError} disabled={busy} />
+      </div>
       <div className="sm:col-span-2">
         <label className="block">
           <span className="mb-2 block text-sm font-medium text-foreground">Canteen photo <span className="text-muted-foreground">(optional)</span></span>

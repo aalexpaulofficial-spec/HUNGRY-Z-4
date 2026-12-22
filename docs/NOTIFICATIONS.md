@@ -25,7 +25,7 @@ Keep the generated public/private pair together. Use the public key in Vercel's 
 From an authenticated Supabase CLI session, set the Edge Function secrets (replace the placeholders with the newly generated values):
 
 ```powershell
-supabase secrets set --project-ref hpzllbhusihvkbkbowut "VAPID_PUBLIC_KEY=<generated-public-key>" "VAPID_PRIVATE_KEY=<generated-private-key>" "VAPID_SUBJECT=mailto:hungryofficialx@gmail.com"
+supabase secrets set --project-ref hpzllbhusihvkbkbowut "VAPID_PUBLIC_KEY=<generated-public-key>" "VAPID_PRIVATE_KEY=<generated-private-key>" "VAPID_SUBJECT=mailto:official@flamesone.com"
 ```
 
 Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions. The functions use these only server-side. Never configure either as a `VITE_` variable.

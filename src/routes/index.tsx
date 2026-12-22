@@ -17,23 +17,20 @@ import { FinalCTA } from "@/components/foodexa/FinalCTA";
 import { Footer } from "@/components/foodexa/Footer";
 import { WebsiteHelpChat } from "@/components/foodexa/WebsiteHelpChat";
 
+import { brandStructuredData, pageSeo } from "@/lib/seo";
+
 export const landingManifestHref = "/manifest-student.webmanifest";
 
-const title = "HUNGRY Z — Smart Campus Food Ordering, ₹0 Platform Fee";
+const title = "HUNGRY Z by FLAMESONE — Smart Campus Food Ordering";
 const description =
-  "Browse participating campus canteen menus, place Dine In or Parcel orders, follow order status and collect with a pickup code. Faculty can coordinate events and students can request capacity-limited event tokens.";
+  "HUNGRY Z, a FLAMESONE product, is campus food ordering with ₹0 platform fee: browse canteen menus, order Dine In or Parcel and collect with a pickup code.";
+const seo = pageSeo("/", title, description);
 
 export const Route = createFileRoute("/")({
   head: () => ({
-    meta: [
-      { title },
-      { name: "description", content: description },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
-    links: [{ rel: "manifest", href: landingManifestHref }],
+    meta: seo.meta,
+    links: [{ rel: "manifest", href: landingManifestHref }, seo.canonical],
+    scripts: [{ type: "application/ld+json", children: brandStructuredData(description) }],
   }),
   component: Index,
 });

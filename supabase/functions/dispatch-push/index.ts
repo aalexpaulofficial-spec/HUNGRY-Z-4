@@ -20,7 +20,7 @@ Deno.serve(async (request) => {
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const vapidPublicKey = Deno.env.get("VAPID_PUBLIC_KEY");
   const vapidPrivateKey = Deno.env.get("VAPID_PRIVATE_KEY");
-  const vapidSubject = Deno.env.get("VAPID_SUBJECT") ?? "mailto:hungryofficialx@gmail.com";
+  const vapidSubject = Deno.env.get("VAPID_SUBJECT") ?? "mailto:official@flamesone.com";
   if (!url || !serviceRoleKey || !vapidPublicKey || !vapidPrivateKey) {
     console.error("[push-dispatch] required Edge Function secrets are not configured");
     return json({ error: "Push service is not configured" }, 503);

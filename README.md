@@ -167,7 +167,7 @@ The event lifecycle is faculty request → canteen quotation → faculty review 
 
 HUNGRY Z is proprietary software. Do not copy, modify, redistribute or submit adapted code without prior written permission. Authorized contributors should coordinate changes with HUNGRY Z maintainers before opening a pull request. You may report reproducible bugs through this repository's issue tracker; do not include secrets or sensitive personal data.
 
-For product support, contact **hungryofficialx@gmail.com**. For security issues, do not post exploit details or private data in a public issue; contact the maintainers directly.
+For product support, contact **official@flamesone.com**. For security issues, do not post exploit details or private data in a public issue; contact the maintainers directly.
 
 ## Copyright & Licensing
 

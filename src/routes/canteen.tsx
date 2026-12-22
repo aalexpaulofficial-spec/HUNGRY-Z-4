@@ -30,6 +30,7 @@ import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { clearSessionState, useSessionState } from "@/lib/session-state";
 import { privacyPolicy, termsConditions } from "@/content/legal";
+import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel";
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
 
 export const Route = createFileRoute("/canteen")({
@@ -1546,6 +1547,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
                 <button type="button" className="is-logout" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
               </section>
             </div>
+            <CanteenLocationPanel canteenId={canteen.id} />
           </section>
         ) : tab === "template" ? (
           <form onSubmit={saveTemplate} className="hz-template-editor mt-6">
@@ -1655,7 +1657,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <div><h2 className="display text-base">Owner Help &amp; Legal</h2><p className="mt-1 text-[11px] text-muted-foreground">For order, payment and canteen operations support.</p></div>
           <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setOwnerLegalPage("privacy")} className="rounded-full border border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground">Privacy Policy</button><button type="button" onClick={() => setOwnerLegalPage("terms")} className="rounded-full border border-border px-3 py-2 text-xs text-muted-foreground hover:text-foreground">Terms &amp; Conditions</button><button type="button" onClick={() => setOwnerFeedbackOpen(true)} className="rounded-full border border-primary/50 px-3 py-2 text-xs font-semibold text-foreground hover:bg-primary/10">Feedback &amp; Report</button></div>
         </div>
-        <p className="mt-3 text-[11px] text-muted-foreground">Payment support: <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a>. Include the Order ID and payment reference.</p>
+        <p className="mt-3 text-[11px] text-muted-foreground">Payment support: <a href="mailto:official@flamesone.com" className="text-primary-bright underline">official@flamesone.com</a>. Include the Order ID and payment reference.</p>
       </section>
         </div></main>
       </div>

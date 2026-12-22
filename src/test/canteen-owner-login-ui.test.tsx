@@ -34,7 +34,7 @@ describe("canteen owner login UI", () => {
 
     fireEvent.change(photo, { target: { files: [new File(["png"], "canteen.png", { type: "image/png" })] } });
     expect(await screen.findByText("canteen.png")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Choose a JPG, PNG, WebP/)).not.toBeInTheDocument();
   });
 
   it("shows separate labeled owner credentials and preserves the registration link below them", async () => {

@@ -57,6 +57,7 @@ describe("admin login flow", () => {
     mocks.from.mockImplementation(() => {
       const query = {
         select: () => query,
+        eq: async () => ({ count: 0, data: null, error: null }),
         order: async () => ({ data: [], error: null }),
       };
       return query;

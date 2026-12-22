@@ -1,0 +1,15 @@
+@import "leaflet/dist/leaflet.css";
+/* Shared by the customer, owner and admin maps. */
+.hz-map { position: relative; z-index: 0; overflow: hidden; isolation: isolate; background: #eceeea; }
+.hz-map .leaflet-container { width: 100%; height: 100%; background: #eceeea; font: inherit; }
+.hz-map .leaflet-control-attribution { padding: 1px 6px; background: rgb(255 255 255 / 85%); color: #44444a; font-size: 10px; line-height: 1.5; }
+.hz-map .leaflet-control-attribution a { color: #22222a; }
+.hz-map .leaflet-bar { border: 0; box-shadow: 0 3px 12px rgb(0 0 0 / 18%); border-radius: 12px; overflow: hidden; }
+.hz-map .leaflet-bar a { width: 36px; height: 36px; color: #111; font-size: 18px; line-height: 36px; }
+.hz-map .leaflet-tooltip { padding: 4px 10px; border: 0; border-radius: 99px; background: #0d0d0d; color: #fff; font-size: 12px; font-weight: 600; box-shadow: none; }
+.hz-map .leaflet-tooltip::before { border-top-color: #0d0d0d; }
+.hz-map-pin svg { display: block; width: 40px; height: 50px; filter: drop-shadow(0 5px 5px rgb(0 0 0 / 30%)); }
+.hz-map-me { border: 3px solid #fff; border-radius: 50%; background: #0d0d0d; box-shadow: 0 1px 6px rgb(0 0 0 / 45%); }
+.hz-map-me::after { position: absolute; inset: -11px; border-radius: 50%; background: rgb(13 13 13 / 22%); content: ""; animation: hz-map-me 2s ease-out infinite; }
+@keyframes hz-map-me { from { opacity: 1; transform: scale(.5); } to { opacity: 0; transform: scale(1.4); } }
+@media (prefers-reduced-motion: reduce) { .hz-map-me::after { animation: none; } }

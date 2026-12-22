@@ -59,10 +59,12 @@ vi.mock("@/lib/hungry.functions", () => ({
   ownerRecordConfirmedBillPrint: vi.fn(),
   saveCanteenAvailability: vi.fn(),
   submitSupportRequest: vi.fn(),
+  requestCanteenLocationChange: vi.fn(),
   ownerUpdateOrderStatus: vi.fn(),
   ownerDelayOrder: vi.fn(),
   syncDueOrders: vi.fn(async () => ({ advanced: 0 })),
 }));
+vi.mock("@/lib/maps.functions", () => ({ locateCanteenAddress: vi.fn() }));
 vi.mock("@/lib/back-nav", () => ({ BackButton: () => null, useBackStep: () => undefined }));
 
 import { Dashboard } from "@/routes/canteen";

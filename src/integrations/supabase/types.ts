@@ -16,6 +16,9 @@ export type Database = {
     Tables: {
       canteen_applications: {
         Row: {
+          address: string | null
+          latitude: number | null
+          longitude: number | null
           campus_location: string
           canteen_name: string
           contact_email: string
@@ -34,6 +37,9 @@ export type Database = {
           university_name: string
         }
         Insert: {
+          address?: string | null
+          latitude?: number | null
+          longitude?: number | null
           campus_location: string
           canteen_name: string
           contact_email: string
@@ -52,6 +58,9 @@ export type Database = {
           university_name: string
         }
         Update: {
+          address?: string | null
+          latitude?: number | null
+          longitude?: number | null
           campus_location?: string
           canteen_name?: string
           contact_email?: string
@@ -168,8 +177,89 @@ export type Database = {
           },
         ]
       }
+      canteen_location_requests: {
+        Row: {
+          address: string
+          canteen_id: string
+          created_at: string
+          id: string
+          latitude: number
+          longitude: number
+          requested_by: string
+          review_note: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+        }
+        Insert: {
+          address: string
+          canteen_id: string
+          created_at?: string
+          id?: string
+          latitude: number
+          longitude: number
+          requested_by: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Update: {
+          address?: string
+          canteen_id?: string
+          created_at?: string
+          id?: string
+          latitude?: number
+          longitude?: number
+          requested_by?: string
+          review_note?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "canteen_location_requests_canteen_id_fkey"
+            columns: ["canteen_id"]
+            isOneToOne: false
+            referencedRelation: "canteens"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      user_favourites: {
+        Row: {
+          created_at: string
+          menu_item_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          menu_item_id: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          menu_item_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_favourites_menu_item_id_fkey"
+            columns: ["menu_item_id"]
+            isOneToOne: false
+            referencedRelation: "menu_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       canteens: {
         Row: {
+          address: string | null
+          latitude: number | null
+          longitude: number | null
+          location_approved_at: string | null
+          location_approved_by: string | null
           application_id: string | null
           availability_mode: string
           campus_location: string
@@ -186,6 +276,11 @@ export type Database = {
           visibility: string
         }
         Insert: {
+          address?: string | null
+          latitude?: number | null
+          longitude?: number | null
+          location_approved_at?: string | null
+          location_approved_by?: string | null
           application_id?: string | null
           availability_mode?: string
           campus_location: string
@@ -202,6 +297,11 @@ export type Database = {
           visibility?: string
         }
         Update: {
+          address?: string | null
+          latitude?: number | null
+          longitude?: number | null
+          location_approved_at?: string | null
+          location_approved_by?: string | null
           application_id?: string | null
           availability_mode?: string
           campus_location?: string
@@ -1043,6 +1143,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      hungry_claim_map_slot: {
+        Args: { p_service: string }
+        Returns: boolean
+      }
+      hungry_request_canteen_location: {
+        Args: { p_address: string; p_latitude: number; p_longitude: number; p_owner: string }
+        Returns: string
+      }
+      hungry_review_canteen_location: {
+        Args: { p_admin: string; p_approve: boolean; p_note?: string; p_request: string }
+        Returns: undefined
+      }
       current_canteen: { Args: never; Returns: string }
       has_role: {
         Args: {

@@ -10,21 +10,18 @@ import { getCanteenOwnerAccess } from "@/lib/hungry.functions";
 import { isStandaloneApp } from "@/lib/pwa-install";
 import { useBackNavigationEnabled } from "@/lib/back-nav";
 
+import { pageSeo } from "@/lib/seo";
+
 const title = "Register Your Canteen — HUNGRY Z";
 const description =
-  "Apply to bring your campus canteen onto HUNGRY Z, or log in to your approved canteen dashboard with your 7-character code.";
+  "Apply to bring your campus canteen onto HUNGRY Z, a FLAMESONE product, or log in to your approved canteen dashboard with your 7-character code.";
+
+const seo = pageSeo("/register-canteen", title, description);
 
 export const Route = createFileRoute("/register-canteen")({
   head: () => ({
-    links: [{ rel: "manifest", href: "/manifest-canteen.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png", type: "image/png" }],
-    meta: [
-      { title },
-      { name: "description", content: description },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-    ],
+    links: [{ rel: "manifest", href: "/manifest-canteen.webmanifest" }, { rel: "icon", href: "/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png", type: "image/png" }, seo.canonical],
+    meta: seo.meta,
   }),
   component: RegisterCanteenPage,
 });

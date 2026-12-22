@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { ShieldCheck, LogOut, Check, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { adminLogin, approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, rejectApplication, rejectRefund, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
+import { adminLogin, approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, rejectApplication, rejectRefund, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { REFUND_STATUS_LABELS } from "@/lib/order-rules";
 import { visibilities, type Visibility } from "@/lib/access";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,8 @@ import { backendConfigured } from "@/lib/backend-config";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { clearSessionState, useSessionState } from "@/lib/session-state";
+
+import { LocationPreview } from "@/components/maps/LocationPreview";
 
 export const Route = createFileRoute("/admin")({
   ssr: false,
@@ -109,7 +111,7 @@ function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promise<void>
   );
 }
 
-type App = { id: string; owner_name: string; owner_phone: string; canteen_name: string; university_name: string; campus_location: string; contact_email: string; photo_path: string | null; notes: string | null; status: string; created_at: string };
+type App = { id: string; owner_name: string; owner_phone: string; canteen_name: string; university_name: string; campus_location: string; address?: string | null; latitude?: number | null; longitude?: number | null; contact_email: string; photo_path: string | null; notes: string | null; status: string; created_at: string };
 type Canteen = { id: string; code: string; name: string; university_name: string; contact_email: string; visibility: string; owner_user_id: string | null };
 
 function Dashboard({ userId, onSignOut }: { userId: string; onSignOut: () => void }) {
@@ -117,12 +119,14 @@ function Dashboard({ userId, onSignOut }: { userId: string; onSignOut: () => voi
   const reject = useServerFn(rejectApplication);
   const issueOwnerCredentials = useServerFn(issueCanteenOwnerCredentials);
   const setVis = useServerFn(setCanteenVisibility);
-  const [tab, setTab] = useSessionState<"pending" | "reviewed" | "canteens" | "refunds" | "coupons" | "payments" | "emails">("hungry-admin-dashboard-tab", "pending");
+  const [tab, setTab] = useSessionState<"pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails">("hungry-admin-dashboard-tab", "pending");
   useBackStep(tab !== "pending", () => setTab("pending"));
   const [apps, setApps] = useState<App[]>([]);
   const [canteens, setCanteens] = useState<Canteen[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [checkedLocations, setCheckedLocations] = useState<Record<string, boolean>>({});
+  const [pendingLocations, setPendingLocations] = useState(0);
   const [photoLinks, setPhotoLinks] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
@@ -132,6 +136,8 @@ function Dashboard({ userId, onSignOut }: { userId: string; onSignOut: () => voi
     ]);
     setApps((a as App[]) ?? []);
     setCanteens((c as Canteen[]) ?? []);
+    const { count } = await supabase.from("canteen_location_requests").select("id", { count: "exact", head: true }).eq("status", "pending");
+    setPendingLocations(count ?? 0);
   }, []);
   useEffect(() => {
     load();
@@ -180,13 +186,15 @@ function Dashboard({ userId, onSignOut }: { userId: string; onSignOut: () => voi
           <div className="flex items-center gap-2"><NotificationBell userId={userId} /><ThemeToggle /><button onClick={onSignOut} className="flex items-center gap-2 rounded-full border border-border px-4 py-2 text-xs text-muted-foreground hover:text-foreground"><LogOut className="h-3.5 w-3.5" /> Log out</button></div>
         </header>
         <div className="mt-6 flex flex-wrap gap-2">
-          {([["pending", `Pending (${apps.filter((a) => a.status === "pending").length})`], ["reviewed", "Reviewed"], ["canteens", `Canteens (${canteens.length})`], ["refunds", "Refunds"], ["coupons", "Coupons"], ["payments", "Payments"], ["emails", "Email log"]] as const).map(([k, l]) => (
+          {([["pending", `Pending (${apps.filter((a) => a.status === "pending").length})`], ["reviewed", "Reviewed"], ["canteens", `Canteens (${canteens.length})`], ["locations", `Location changes (${pendingLocations})`], ["refunds", "Refunds"], ["coupons", "Coupons"], ["payments", "Payments"], ["emails", "Email log"]] as const).map(([k, l]) => (
             <button key={k} onClick={() => setTab(k)} className={cn("rounded-full border px-4 py-2 text-xs font-semibold", tab === k ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground")}>{l}</button>
           ))}
         </div>
         {msg && <p className="mt-4 rounded-2xl border border-primary/40 bg-primary/10 p-3 text-sm">{msg}</p>}
 
-        {tab === "refunds" ? (
+        {tab === "locations" ? (
+          <LocationRequestsPanel onReviewed={load} />
+        ) : tab === "refunds" ? (
           <RefundsPanel />
         ) : tab === "coupons" ? (
           <CouponsPanel canteens={canteens} />
@@ -224,10 +232,21 @@ function Dashboard({ userId, onSignOut }: { userId: string; onSignOut: () => voi
                     )}
                   </div>
                 )}
+                {a.address && a.latitude != null && a.longitude != null ? (
+                  <div className="mt-4">
+                    <LocationPreview title="Registered address" address={a.address} latitude={a.latitude} longitude={a.longitude} />
+                    {a.status === "pending" && (
+                      <label className="mt-3 flex items-start gap-3 text-sm">
+                        <input type="checkbox" checked={!!checkedLocations[a.id]} onChange={(event) => { const checked = event.currentTarget.checked; setCheckedLocations((current) => ({ ...current, [a.id]: checked })); }} className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--primary)]" />
+                        <span>I checked that the address is complete and the pin is on this canteen.</span>
+                      </label>
+                    )}
+                  </div>
+                ) : a.status === "pending" && <p className="mt-4 text-xs text-muted-foreground">No map location was sent with this application. The owner can add one from their dashboard after approval.</p>}
                 {a.notes && <p className="mt-3 text-sm text-muted-foreground">“{a.notes}”</p>}
                 {a.status === "pending" && (
                   <div className="mt-5 flex gap-2">
-                    <button disabled={busy === a.id} onClick={() => act(a.id, async () => { const r = await approve({ data: { id: a.id } }); return r.emailSent ? `Approved ${a.canteen_name}. Canteen Owner ID, Owner Password Code, and Student/Faculty/Guest Canteen Code were emailed to ${a.contact_email}.` : `Approved ${a.canteen_name}, but the email could not be sent. Share these privately with ${a.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}, customer canteen code ${r.code}.`; })} className="flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"><Check className="h-4 w-4" /> Approve</button>
+                    <button disabled={busy === a.id || (a.latitude != null && !checkedLocations[a.id])} onClick={() => act(a.id, async () => { const r = await approve({ data: { id: a.id, locationVerified: !!checkedLocations[a.id] } }); return r.emailSent ? `Approved ${a.canteen_name}. Canteen Owner ID, Owner Password Code, and Student/Faculty/Guest Canteen Code were emailed to ${a.contact_email}.` : `Approved ${a.canteen_name}, but the email could not be sent. Share these privately with ${a.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}, customer canteen code ${r.code}.`; })} className="flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"><Check className="h-4 w-4" /> Approve</button>
                     <button disabled={busy === a.id} onClick={() => act(a.id, async () => { await reject({ data: { id: a.id } }); return `Rejected ${a.canteen_name}.`; })} className="flex items-center gap-1.5 rounded-full border border-border px-5 py-2.5 text-xs font-semibold text-muted-foreground disabled:opacity-50"><X className="h-4 w-4" /> Reject</button>
                   </div>
                 )}
@@ -256,6 +275,63 @@ function Dashboard({ userId, onSignOut }: { userId: string; onSignOut: () => voi
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/* ---------------- Location changes ---------------- */
+type LocationRequest = { id: string; address: string; latitude: number; longitude: number; status: string; review_note: string | null; created_at: string; canteens: { name: string; university_name: string; address: string | null; latitude: number | null; longitude: number | null } | null };
+
+function LocationRequestsPanel({ onReviewed }: { onReviewed: () => Promise<void> }) {
+  const review = useServerFn(reviewCanteenLocationChange);
+  const [rows, setRows] = useState<LocationRequest[]>([]);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from("canteen_location_requests").select("*, canteens(name, university_name, address, latitude, longitude)").neq("status", "replaced").order("created_at", { ascending: false }).limit(50);
+    if (error) setMsg("Location requests could not be loaded. Make sure the canteen map database update has been applied.");
+    setRows(((data as unknown as LocationRequest[]) ?? []).sort((a, b) => Number(b.status === "pending") - Number(a.status === "pending")));
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  async function decide(row: LocationRequest, approve: boolean) {
+    const note = approve ? "" : window.prompt("Reason for declining (shown to the canteen owner):", "");
+    if (note === null) return;
+    setBusy(row.id);
+    setMsg("");
+    try {
+      await review({ data: { id: row.id, approve, note } });
+      setMsg(approve ? `Approved the new location for ${row.canteens?.name ?? "the canteen"}. Customers see it now.` : "Location request declined. Customers still see the previous location.");
+      await onReviewed();
+    } catch (cause) {
+      setMsg(cause instanceof Error ? cause.message : "Action failed");
+    } finally {
+      await load();
+      setBusy(null);
+    }
+  }
+  return (
+    <div className="mt-6 space-y-4">
+      {msg && <p role="status" className="rounded-2xl border border-primary/40 bg-primary/10 p-3 text-sm">{msg}</p>}
+      {!rows.length && <p className="rounded-3xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">No location requests.</p>}
+      {rows.map((r) => (
+        <div key={r.id} className="rounded-3xl border border-border bg-card p-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><p className="display text-xl">{r.canteens?.name}</p><p className="text-sm text-muted-foreground">{r.canteens?.university_name} · {new Date(r.created_at).toLocaleString()}</p></div>
+            <span className={cn("rounded-full px-3 py-1 text-[10px] font-bold uppercase tracking-widest", r.status === "approved" ? "bg-chart-4/20 text-chart-4" : r.status === "rejected" ? "bg-primary/20 text-primary-bright" : "bg-muted text-muted-foreground")}>{r.status}</span>
+          </div>
+          {r.review_note && <p className="mt-2 text-sm text-muted-foreground">“{r.review_note}”</p>}
+          {r.status === "pending" && <>
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              {r.canteens?.address && r.canteens.latitude != null && r.canteens.longitude != null && <LocationPreview title="Customers see now" address={r.canteens.address} latitude={r.canteens.latitude} longitude={r.canteens.longitude} />}
+              <LocationPreview title="Requested" address={r.address} latitude={r.latitude} longitude={r.longitude} />
+            </div>
+            <div className="mt-5 flex gap-2">
+              <button disabled={busy === r.id} onClick={() => void decide(r, true)} className="flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"><Check className="h-4 w-4" /> Approve location</button>
+              <button disabled={busy === r.id} onClick={() => void decide(r, false)} className="flex items-center gap-1.5 rounded-full border border-border px-5 py-2.5 text-xs font-semibold text-muted-foreground disabled:opacity-50"><X className="h-4 w-4" /> Decline</button>
+            </div>
+          </>}
+        </div>
+      ))}
     </div>
   );
 }

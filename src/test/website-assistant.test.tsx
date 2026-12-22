@@ -18,7 +18,7 @@ describe("HUNGRY Z website help chat", () => {
     expect(getWebsiteAssistantAnswer("How do event tokens work?", "en")).toContain("four-digit token");
     expect(getWebsiteAssistantAnswer("How can I register my canteen?", "en")).toContain("Register Your Canteen");
     expect(getWebsiteAssistantAnswer("How do I track my order?", "en")).toContain("Track the order in Orders");
-    expect(getWebsiteAssistantAnswer("How can I contact support?", "en")).toContain("hungryofficialx@gmail.com");
+    expect(getWebsiteAssistantAnswer("How can I contact support?", "en")).toContain("official@flamesone.com");
     const refund = getWebsiteAssistantAnswer("When will my refund arrive?", "en");
     expect(refund).toContain("5–7 business working days");
     expect(refund).toContain("gateway confirmation");

@@ -1,4 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
+import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { BackButton, isStudentIntroLegalReturn } from "@/lib/back-nav";
 
 export type LegalSection = { title: string; paragraphs: string[] };
@@ -23,8 +24,9 @@ export function LegalPage({ title, intro, sections }: { title: string; intro: st
         <h2>{section.title}</h2>
         {section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
       </section>)}
-      <p className="rd-legal-intro">Questions, privacy requests, order or payment support: <a href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a></p>
+      <p className="rd-legal-intro">Questions, privacy requests, order or payment support: <a href="mailto:official@flamesone.com">official@flamesone.com</a></p>
       <nav aria-label="Legal pages"><Link to="/privacy" className="rd-btn-outline">Privacy Policy</Link><Link to="/terms" className="rd-btn-outline">Terms &amp; Conditions</Link></nav>
+      <p className="mt-6 text-center text-xs text-muted-foreground"><FlamesoneLine /></p>
     </div>
   </main>;
 }

@@ -340,7 +340,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
         <p className="text-sm text-muted-foreground">Add the event, audience and food details. The canteen will review your request and send a quotation.</p>
         <section className="space-y-2"><p className="text-sm font-bold uppercase tracking-wider text-primary">1 · Event details</p>
           <input required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.currentTarget.value)} placeholder="Event name" aria-label="Event name" className="w-full rounded-2xl border border-input bg-ink-soft px-4 py-3 text-sm" />
-          <label htmlFor="faculty-event-details" className="block space-y-2 rounded-2xl border border-primary/45 bg-primary/[0.06] p-3 shadow-[0_0_24px_hsl(var(--primary)/0.06)] focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+          <label htmlFor="faculty-event-details" className="block space-y-2 rounded-2xl border border-primary/45 bg-primary/[0.06] p-3 shadow-[0_0_24px_hsl(var(--primary)/0.06)]">
             <span className="block text-xs font-bold tracking-[0.14em] text-primary">ABOUT YOUR EVENT (OPTIONAL)</span>
             <textarea id="faculty-event-details" maxLength={1000} value={description} onChange={(event) => setDescription(event.currentTarget.value)} placeholder="What is the event for? Add any details the canteen should know." aria-label="About your event (optional)" className="min-h-20 w-full resize-y rounded-xl border border-primary/25 bg-background/75 px-4 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" rows={2} />
           </label>

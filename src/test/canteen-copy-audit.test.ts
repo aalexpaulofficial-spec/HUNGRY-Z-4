@@ -6,7 +6,7 @@ import { translateDashboardText } from "@/lib/dashboard-language";
 describe("Canteen Dashboard static copy coverage", () => {
   it("translates static text and accessible labels across all canteen sections", () => {
     const files = ["src/routes/canteen.tsx", "src/components/foodexa/CanteenAvailabilityPanel.tsx", "src/components/foodexa/CanteenAnalytics.tsx", "src/components/foodexa/OfflinePOSAnalytics.tsx", "src/components/foodexa/EventCapacityPanel.tsx", "src/components/foodexa/CanteenTemplatePreview.tsx", "src/components/foodexa/FeedbackDialog.tsx", "src/components/foodexa/LegalDialog.tsx", "src/components/foodexa/OrderStatusBadge.tsx", "src/components/ThemeToggle.tsx", "src/lib/back-nav.tsx"];
-    const keepAsIs = new Set(["", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "hungryofficialx@gmail.com"]);
+    const keepAsIs = new Set(["", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "official@flamesone.com"]);
     for (const file of files) {
       const source = readFileSync(file, "utf8");
       const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

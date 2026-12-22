@@ -47,7 +47,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
               </section>
             ))}
           </div>
-          <p className="mt-5 text-center text-xs text-muted-foreground">Questions or requests: <a className="font-semibold text-[var(--primary-bright)] underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a></p>
+          <p className="mt-5 text-center text-xs text-muted-foreground">Questions or requests: <a className="font-semibold text-[var(--primary-bright)] underline" href="mailto:official@flamesone.com">official@flamesone.com</a></p>
           <button type="button" onClick={close} className="rd-btn mt-5 w-full">Close</button>
         </div>
       </section>
@@ -98,7 +98,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
             ))}
           </div>
           <p className="mt-6 text-sm text-muted-foreground">
-            Questions or requests: <a className="font-semibold text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a>
+            Questions or requests: <a className="font-semibold text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a>
           </p>
           <div className="mt-6 flex justify-end border-t border-border pt-4">
             <button type="button" onClick={close} className="min-h-10 rounded-full border border-border px-5 text-sm font-semibold text-foreground transition hover:border-primary/50">Cancel</button>

@@ -13,6 +13,7 @@ import {
   visibilities,
 } from "@/lib/access";
 import { couponCodeSchema } from "@/lib/coupons";
+import { canteenLocationSchema } from "@/lib/geo";
 import type { CanteenApplicationStatus } from "@/lib/canteen-owner-flow";
 import { canAccessOwnerCanteen } from "@/lib/canteen-owner-flow";
 import { canViewPublishedEventsInCanteen, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
@@ -95,6 +96,7 @@ async function verifyCanteenApplicationPhoto(path: string) {
 export const submitCanteenApplication = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({
     application: applicationSchema,
+    location: canteenLocationSchema,
     photoPath: canteenPhotoPathSchema.nullable().optional(),
   }).parse(input))
   .handler(async ({ data }) => {
@@ -115,6 +117,9 @@ export const submitCanteenApplication = createServerFn({ method: "POST" })
       canteen_name: data.application.canteenName,
       university_name: data.application.universityName,
       campus_location: data.application.campusLocation,
+      address: data.location.address,
+      latitude: data.location.latitude,
+      longitude: data.location.longitude,
       contact_email: data.application.contactEmail.toLowerCase(),
       photo_path: data.photoPath ?? null,
       notes: data.application.notes || null,
@@ -919,13 +924,16 @@ async function assertAdmin(ctx: { supabase: SupabaseClient; userId: string }) {
 
 export const approveApplication = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), locationVerified: z.boolean().optional() }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const db = await admin();
     const { data: app } = await db.from("canteen_applications").select("*").eq("id", data.id).maybeSingle();
     if (!app) throw new Error("Application not found");
     if (app.status !== "pending") throw new Error("Application was already reviewed");
+    // Applications sent before map locations existed have no pin; those owners add one from their dashboard.
+    const hasLocation = app.address != null && app.latitude != null && app.longitude != null;
+    if (hasLocation && data.locationVerified !== true) throw new Error("Check the address and map pin before approving this canteen.");
     let code = "";
     for (let i = 0; i < 10; i++) {
       const c = generateCanteenCode();
@@ -968,6 +976,7 @@ export const approveApplication = createServerFn({ method: "POST" })
       name: app.canteen_name,
       university_name: app.university_name,
       campus_location: app.campus_location,
+      ...(hasLocation ? { address: app.address, latitude: app.latitude, longitude: app.longitude, location_approved_at: new Date().toISOString(), location_approved_by: context.userId } : {}),
       contact_email: app.contact_email,
     }).select("id").single();
     if (error || !canteen) {
@@ -1059,6 +1068,30 @@ export const rejectApplication = createServerFn({ method: "POST" })
     const { sendCanteenEmail } = await import("@/lib/canteen-email.server");
     const email = await sendCanteenEmail("rejected", app.contact_email, { canteenName: app.canteen_name, university: app.university_name }, app.id);
     return { ok: true, emailSent: email.sent };
+  });
+
+/** The owner asks for a new address or pin. Customers keep seeing the approved one until HUNGRY Z accepts it. */
+export const requestCanteenLocationChange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => canteenLocationSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { error } = await db.rpc("hungry_request_canteen_location", { p_owner: context.userId, p_address: data.address, p_latitude: data.latitude, p_longitude: data.longitude });
+    if (error?.message.includes("HUNGRY:canteen_not_found")) throw new Error("Your approved canteen could not be found for this owner account.");
+    if (error) throw new Error("Could not send the location for approval. Please try again.");
+    return { ok: true };
+  });
+
+export const reviewCanteenLocationChange = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), approve: z.boolean(), note: z.string().trim().max(300).default("") }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const db = await admin();
+    const { error } = await db.rpc("hungry_review_canteen_location", { p_request: data.id, p_admin: context.userId, p_approve: data.approve, p_note: data.note });
+    if (error?.message.includes("HUNGRY:location_already_reviewed")) throw new Error("This location was already reviewed or the owner sent a newer one. Refresh and check again.");
+    if (error) throw new Error("Could not save the location decision. Please try again.");
+    return { ok: true };
   });
 
 export const setCanteenVisibility = createServerFn({ method: "POST" })
@@ -1276,7 +1309,7 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
       db.rpc("has_role", { _user_id: userId, _role: "admin" }),
     ]);
     if (!profile || !["student", "faculty", "guest"].includes(profile.role) || owned?.length || isAdmin) {
-      throw new Error("This account can't be deleted from here. Contact hungryofficialx@gmail.com.");
+      throw new Error("This account can't be deleted from here. Contact official@flamesone.com.");
     }
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
     const loose = db as unknown as { from: (table: string) => any };
@@ -1305,7 +1338,7 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
     const { error: deleteError } = await db.auth.admin.deleteUser(userId);
     if (deleteError) {
       console.error("[deleteOwnAccount] auth delete failed", deleteError.message);
-      throw new Error("We couldn't delete your account right now. Please try again or contact hungryofficialx@gmail.com.");
+      throw new Error("We couldn't delete your account right now. Please try again or contact official@flamesone.com.");
     }
     await sendEmail("support_request", ADMIN_ALERT_EMAIL, {
       subject: `Account deleted: ${profile.role}`,
@@ -1415,7 +1448,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     );
     if (!support.sent) {
       await db.from("support_requests").update({ email_status: "failed" }).eq("id", supportRequestId);
-      throw new Error("Your request was saved, but HUNGRY Z could not deliver it to support. Please try again or email hungryofficialx@gmail.com directly.");
+      throw new Error("Your request was saved, but HUNGRY Z could not deliver it to support. Please try again or email official@flamesone.com directly.");
     }
     const { error: savedStatusError } = await db.from("support_requests").update({ email_status: "sent", email_sent_at: submittedAt }).eq("id", supportRequestId);
     if (savedStatusError) console.error("[support] request email sent but status update failed", savedStatusError.message);

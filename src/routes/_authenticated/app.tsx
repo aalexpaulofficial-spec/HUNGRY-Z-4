@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useServerFn } from "@tanstack/react-start";
 import { Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent } from "lucide-react";
 import { CategoryArt } from "@/components/foodexa/FoodArt";
-import { AuthFrame, CampusMapArt, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART } from "@/components/foodexa/UserKit";
+import { AuthFrame, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART } from "@/components/foodexa/UserKit";
 import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -57,6 +57,8 @@ import {
 import { openRazorpay, type CheckoutParams } from "@/lib/razorpay-checkout";
 import { cn } from "@/lib/utils";
 import { clearSessionState, useSessionState } from "@/lib/session-state";
+import { useFavourites } from "@/lib/use-favourites";
+import { WalkMap } from "@/components/maps/WalkMap";
 import { isInstalledMobileStudentApp } from "@/lib/pwa-install";
 import { resetStudentIntro } from "@/components/foodexa/MobileAppIntro";
 import { privacyPolicy, termsConditions } from "@/content/legal";
@@ -157,7 +159,11 @@ function OrderingApp() {
   const [tab, setTab] = useSessionState<Tab>("hungry-student-dashboard-tab", "home");
   const [menuCategory, setMenuCategory] = useState("All");
   const [cart, setCart] = useSessionState<CartLine[]>("hungry-student-dashboard-cart", [], isSavedCart);
-  const [detail, setDetail] = useState<MenuItem | null>(null);
+  // Dishes opened one after another ("Add More Food"); Back returns to the previous one, then to the list.
+  const [detailTrail, setDetailTrail] = useState<MenuItem[]>([]);
+  const detail = detailTrail[detailTrail.length - 1] ?? null;
+  const setDetail = useCallback((item: MenuItem | null) => setDetailTrail((trail) => item ? [...trail.filter((seen) => seen.id !== item.id), item] : []), []);
+  const closeDetail = useCallback(() => setDetailTrail((trail) => trail.slice(0, -1)), []);
   const [checkout, setCheckout] = useState(false);
   const [openOrderId, setOpenOrderId] = useSessionState<string | null>("hungry-student-dashboard-order", null);
   const [switching, setSwitching] = useState(false);
@@ -177,7 +183,7 @@ function OrderingApp() {
   const [publishedEventCount, setPublishedEventCount] = useState(0);
   const [availabilityNow, setAvailabilityNow] = useState(() => new Date());
   useBackStep(tab !== "home", () => setTab("home"));
-  useBackStep(!!detail, () => setDetail(null));
+  useBackStep(!!detail, closeDetail);
   useBackStep(checkout, () => setCheckout(false));
   function closeOrderDetails() {
     setOpenOrderId(null);
@@ -657,7 +663,7 @@ function OrderingApp() {
       ]} onSignOut={signOut} />
 
       <Sheet open={!!detail} variant="detail">
-        {detail && <ItemDetail key={detail.id} canteenName={canteen.name} item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onBack={() => setDetail(null)} onAdd={(d) => { add(detail, d); setDetail(null); setCheckout(true); }} more={[...liveMenu.filter((m) => m.id !== detail.id && m.category === detail.category), ...liveMenu.filter((m) => m.id !== detail.id && m.category !== detail.category)].filter((m) => m.stock !== 0).slice(0, 10)} onOpen={setDetail} favourite={favourites.includes(detail.id)} onToggleFavourite={toggleFavourite} />}
+        {detail && <ItemDetail key={detail.id} canteenName={canteen.name} item={detail} qty={cart.find((l) => l.item.id === detail.id)?.qty ?? 0} onBack={closeDetail} onAdd={(d) => { add(detail, d); setDetail(null); setCheckout(true); }} more={[...liveMenu.filter((m) => m.id !== detail.id && m.category === detail.category), ...liveMenu.filter((m) => m.id !== detail.id && m.category !== detail.category)].filter((m) => m.stock !== 0).slice(0, 10)} onOpen={setDetail} favourite={favourites.includes(detail.id)} onToggleFavourite={toggleFavourite} />}
       </Sheet>
       <Sheet open={checkout} variant="page">
         <Checkout
@@ -756,27 +762,6 @@ function useRedesignBodyScope() {
     document.body.classList.add("hz-rd", "hz-rd-body");
     return () => document.body.classList.remove("hz-rd", "hz-rd-body");
   }, []);
-}
-
-const favouritesKey = (userId: string) => `hungry:favourites:${userId}`;
-/** Favourite dishes, saved on this device only. */
-function useFavourites(userId: string | undefined) {
-  const [ids, setIds] = useState<string[]>([]);
-  useEffect(() => {
-    if (!userId) return setIds([]);
-    try {
-      const saved = JSON.parse(localStorage.getItem(favouritesKey(userId)) ?? "[]") as unknown;
-      setIds(Array.isArray(saved) ? saved.filter((id): id is string => typeof id === "string").slice(0, 200) : []);
-    } catch { setIds([]); }
-  }, [userId]);
-  const toggle = useCallback((item: MenuItem) => {
-    setIds((current) => {
-      const next = current.includes(item.id) ? current.filter((id) => id !== item.id) : [item.id, ...current].slice(0, 200);
-      if (userId) { try { localStorage.setItem(favouritesKey(userId), JSON.stringify(next)); } catch { /* Optional. */ } }
-      return next;
-    });
-  }, [userId]);
-  return { favourites: ids, toggleFavourite: toggle };
 }
 
 function FavouriteButton({ item, active, onToggle, className }: { item: MenuItem; active: boolean; onToggle: (item: MenuItem) => void; className?: string }) {
@@ -1249,7 +1234,7 @@ function useRazorpayPay() {
               if (out.state === "paid") resolve({ ok: true, message: "Payment successful. Order received — your countdown has started." });
               else if (out.state === "processing") resolve({ ok: false, message: "Payment is processing. We'll confirm your order as soon as Razorpay does." });
               else if (out.state === "refunding") resolve({ ok: false, message: "This order had expired, so your payment is being refunded automatically." });
-              else resolve({ ok: false, message: out.notificationsSent === false ? "Payment failed. The email update could not be delivered. Contact hungryofficialx@gmail.com if you need help." : "Payment failed. You can retry below." });
+              else resolve({ ok: false, message: out.notificationsSent === false ? "Payment failed. The email update could not be delivered. Contact official@flamesone.com if you need help." : "Payment failed. You can retry below." });
             } catch (e) {
               resolve({ ok: false, message: e instanceof Error ? e.message : "We couldn't verify the payment yet." });
             }
@@ -1370,7 +1355,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
     setBusy(true);
     try {
       const r = await place({ data: { lines, orderType, paymentMethod: method, couponCode: applied?.code ?? null, idempotencyKey: idemKey } });
-      const emailNotice = !r.payment && r.emailSent === false ? " The email update could not be delivered yet; contact hungryofficialx@gmail.com if you need help." : "";
+      const emailNotice = !r.payment && r.emailSent === false ? " The email update could not be delivered yet; contact official@flamesone.com if you need help." : "";
       if (!r.payment) return onPlaced(r.orderId, `Order placed. Pay at the counter when you pick it up.${emailNotice}`);
       onPaymentStarting(r.orderId);
       const res = await pay(r.payment);
@@ -1462,7 +1447,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
         </div>
         <div className="oz-pickup">
           <h3><MapPin aria-hidden="true" />Pickup Location</h3>
-          <CampusMapArt />
+          <WalkMap canteenId={canteen.id} canteenName={canteen.name} />
           <p><b data-no-translate>{canteen.name}</b><span data-no-translate>{canteen.university_name} · {canteen.campus_location}</span></p>
         </div>
         <div className="oz-amount">
@@ -1656,7 +1641,7 @@ function menuItemForLine(menu: MenuItem[], name: string) {
   return menu.find((item) => item.name.trim().toLowerCase() === key) ?? null;
 }
 
-function OrderCountdown({ order }: { order: Order }) {
+function OrderCountdown({ order, canteenName }: { order: Order; canteenName: string }) {
   const syncDue = useServerFn(syncDueOrders);
   const counting = order.status === "placed" || order.status === "preparing";
   const end = customerCountdownEnd(order);
@@ -1682,7 +1667,7 @@ function OrderCountdown({ order }: { order: Order }) {
 
   return (
     <section className="oz-track" aria-label="Preparation countdown" data-state={timeUp ? "ready" : "preparing"}>
-      <CampusMapArt />
+      <WalkMap canteenId={order.canteen_id} canteenName={canteenName} className="is-tall" />
       <div className="oz-eta">
         <span className="oz-eta-icon" aria-hidden="true">
           <svg viewBox="0 0 44 44"><circle cx="22" cy="22" r={radius} /><circle cx="22" cy="22" r={radius} strokeDasharray={circumference} strokeDashoffset={circumference * (1 - progress)} /></svg>
@@ -1922,7 +1907,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. A cancellation does not automatically qualify for a refund. We’ll email you when its status changes.</p>}
           {refund.status === "processing" && <p className="mt-2 text-xs text-muted-foreground">Your refund has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates.</p>}
           {refund.status === "processed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay has confirmed your refund to the original payment method. Your bank may take additional time to show the credit.</p>}
-          {refund.status === "failed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay could not initiate this refund automatically. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> with your Order ID.</p>}
+          {refund.status === "failed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay could not initiate this refund automatically. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> with your Order ID.</p>}
           {refund.refund_reference && <p className="mt-2 break-all text-xs text-muted-foreground">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
           {refund.status === "rejected" && <p className="mt-2 text-xs text-muted-foreground">This request was not approved. Cancellation does not automatically qualify for a refund.</p>}
           {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground">{refund.admin_note}</p>}
@@ -1951,7 +1936,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
     return (
       <div className="fx-order">
         <PageHead title={collected ? "Order Details" : "Track Order"} onBack={onBack} />
-        {!collected && <OrderCountdown order={order} />}
+        {!collected && <OrderCountdown order={order} canteenName={canteenName} />}
         <div className={cn("oz-order-sheet oz-stagger", collected && "is-flat")}>
           {collected && (
             <div className="oz-done">
@@ -2002,7 +1987,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
         <div className="oz-bill">
           <p className="text-sm font-semibold">{order.payment_status === "failed" ? "Your last payment attempt failed." : "This order is waiting for payment."}</p>
           <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 30 minutes.</p>
-          <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:hungryofficialx@gmail.com" className="text-primary-bright underline">hungryofficialx@gmail.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
+          <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:official@flamesone.com" className="text-primary-bright underline">official@flamesone.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={busy} onClick={() => run(payPendingOrder)} className="rd-btn min-h-10 px-5 text-xs">Pay ₹{order.total} now</button>
             <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
@@ -2013,13 +1998,13 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           <p className="font-semibold">This order was cancelled.</p>
           {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
             <div className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
-              {refund?.status === "processing" && !refund.razorpay_refund_id && <p>We’re checking the refund status with Razorpay for order {order.order_number}. We’ll email you as soon as it is confirmed. Your refund has not yet been confirmed as initiated. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>}
+              {refund?.status === "processing" && !refund.razorpay_refund_id && <p>We’re checking the refund status with Razorpay for order {order.order_number}. We’ll email you as soon as it is confirmed. Your refund has not yet been confirmed as initiated. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
               {refund?.status === "processing" && !!refund.razorpay_refund_id && refund.requested_by === "canteen" && <p>Your order was cancelled by the canteen. Your refund has been initiated and will be credited to your original payment method.</p>}
-              {refund?.status === "processing" && !!refund.razorpay_refund_id && refund.requested_by !== "canteen" && <p>Your refund for order {order.order_number} has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>}
+              {refund?.status === "processing" && !!refund.razorpay_refund_id && refund.requested_by !== "canteen" && <p>Your refund for order {order.order_number} has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
               {refund?.status === "processed" && <p>Razorpay has successfully processed your refund for order {order.order_number}. Your bank may need a little more time to show the credit. We’ll email you with the refund details.</p>}
-              {refund?.status === "failed" && <p>Razorpay could not initiate the refund for order {order.order_number}. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>}
+              {refund?.status === "failed" && <p>Razorpay could not initiate the refund for order {order.order_number}. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
               {refund?.status === "requested" && <p>Your refund request for order {order.order_number} is being reviewed. We’ll email you when its status changes.</p>}
-              {!refund && <p>We’re checking the refund status for order {order.order_number}. We’ll email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:hungryofficialx@gmail.com">hungryofficialx@gmail.com</a> and include your Order ID.</p>}
+              {!refund && <p>We’re checking the refund status for order {order.order_number}. We’ll email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
               {refund?.refund_reference && <p className="break-all">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
             </div>
           )}
@@ -2037,7 +2022,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 }
 
 
-const HUNGRY_SUPPORT_EMAIL = "hungryofficialx@gmail.com";
+const HUNGRY_SUPPORT_EMAIL = "official@flamesone.com";
 const HUNGRY_SITE_URL = "https://hungryz.in";
 const HUNGRY_APP_VERSION = "1.0.0";
 const cancellationRefundPolicy = {

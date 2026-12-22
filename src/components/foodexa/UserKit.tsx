@@ -73,7 +73,6 @@ export function Onboarding({ onStart, onLogin, onPrivacy, onTerms, corner, label
           <motion.div key={slide.kind} className="oz-slide" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
             <motion.h1 className="oz-display" initial={{ y: 26, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}>{slide.title[0]}<br />{slide.title[1]}</motion.h1>
             <motion.div className="oz-stage-art" initial={{ y: 60, scale: 0.86, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} transition={{ duration: 0.7, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}>
-              <span className="oz-drops" aria-hidden="true"><i /><i /><i /><i /><i /><i /></span>
               <img src={slide.art} alt="" draggable={false} />
             </motion.div>
           </motion.div>
@@ -123,26 +122,6 @@ export function ConfirmedBoxArt({ className }: { className?: string }) {
       <path d="m68 108-26-22 56-24 32 26zM192 108l26-22-56-24-32 26z" fill="#fff" {...line} />
       <path d="m68 108-22 28 62 20 22-28zM192 108l22 28-62 20-22-28z" fill="#fff" {...line} />
     </svg>
-  );
-}
-
-/** Stylised campus map (decoration only, not a real map). */
-export function CampusMapArt({ className, label }: { className?: string; label?: string }) {
-  return (
-    <div className={cn("oz-map", className)} aria-hidden={label ? undefined : true}>
-      <svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-        <rect width="400" height="260" fill="#eef0ec" />
-        <path d="M-10 200c60-30 90 10 150 40v40H-10zM290-10h130v90c-50 14-110-20-130-90z" fill="#cfe8c8" />
-        <path d="M250 270c10-50 70-60 160-50v60H250z" fill="#bfe0f2" />
-        <g fill="#e1e3de"><rect x="40" y="34" width="62" height="42" rx="5" /><rect x="122" y="30" width="44" height="58" rx="5" /><rect x="36" y="112" width="50" height="46" rx="5" /><rect x="218" y="44" width="54" height="34" rx="5" /><rect x="306" y="112" width="58" height="42" rx="5" /><rect x="126" y="160" width="60" height="40" rx="5" /><rect x="222" y="164" width="52" height="34" rx="5" /></g>
-        <g stroke="#fff" strokeWidth="11" strokeLinecap="round" fill="none"><path d="M-10 96h420M194-10v280M-10 216l214-30 206 34M108-10l-8 106 14 90-10 90M296-10l-10 106 16 100 8 80" /></g>
-        <g stroke="#f7d98b" strokeWidth="5" fill="none"><path d="M-10 96h420" /></g>
-        <path className="oz-map-route" d="M58 214l46-8 2-20-6-90h94v44" stroke="#0d0d0d" strokeWidth="4.500" strokeLinecap="round" strokeLinejoin="round" fill="none" />
-        <circle cx="58" cy="214" r="9" fill="#0d0d0d" /><circle cx="58" cy="214" r="3.500" fill="#fff" />
-        <g className="oz-map-pin"><ellipse cx="194" cy="146" rx="10" ry="3.500" fill="#000" opacity=".22" /><path d="M194 144c-15-19-22-28-22-39a22 22 0 0 1 44 0c0 11-7 20-22 39z" fill="#d92400" /><circle cx="194" cy="105" r="8" fill="#fff" /></g>
-      </svg>
-      {label && <span className="sr-only">{label}</span>}
-    </div>
   );
 }
 

@@ -2,11 +2,13 @@
 // SMTP credentials live only in server-side environment variables.
 // Email failures never undo a confirmed order, payment or refund — they are logged for the admin.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { withEmailTextFooter, type EmailContent, type EmailKind } from "@/lib/email-templates";
+import { ADMIN_ALERT_EMAIL as CONTACT_EMAIL, withEmailTextFooter, type EmailContent, type EmailKind } from "@/lib/email-templates";
 
 export type SendResult = { sent: boolean; reason?: string };
 
 const DEFAULT_FROM = "HUNGRY Z <no-reply@hungryz.in>";
+/** Replies to any automated email reach the official inbox. The sender stays on the verified hungryz.in domain. */
+const REPLY_TO = CONTACT_EMAIL;
 
 type SmtpConfig = { host: string; port: number; secure: boolean; user: string; pass: string; from: string; fromName: string; fromEmail: string };
 
@@ -41,12 +43,12 @@ async function deliver(to: string, msg: EmailContent, config: SmtpConfig) {
     const { WorkerMailer } = await import("worker-mailer");
     await WorkerMailer.send(
       { host: config.host, port: config.port, secure: config.secure, startTls: config.port === 587, credentials: { username: config.user, password: config.pass }, authType: "plain" },
-      { from: { name: config.fromName, email: config.fromEmail }, to: { email: to }, subject: msg.subject, text: msg.text, html: msg.html },
+      { from: { name: config.fromName, email: config.fromEmail }, to: { email: to }, reply: { name: config.fromName, email: REPLY_TO }, subject: msg.subject, text: msg.text, html: msg.html },
     );
   } else {
     const nodemailer = await import("nodemailer");
     const t = nodemailer.default.createTransport({ host: config.host, port: config.port, secure: config.secure, requireTLS: config.port === 587, auth: { user: config.user, pass: config.pass } });
-    await t.sendMail({ from: config.from, to, subject: msg.subject, text: msg.text, html: msg.html });
+    await t.sendMail({ from: config.from, to, replyTo: REPLY_TO, subject: msg.subject, text: msg.text, html: msg.html });
   }
 }
 

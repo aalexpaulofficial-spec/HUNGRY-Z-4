@@ -1,5 +1,6 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { LogoMark } from "@/components/foodexa/LogoMark";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
@@ -107,9 +108,9 @@ export function Footer() {
           </nav>
         ))}
       </div>
-      <div className="mx-auto mt-14 flex max-w-7xl flex-col gap-2 px-5 text-[11px] text-muted-foreground/60 sm:flex-row sm:justify-between">
+      <div className="mx-auto mt-14 flex max-w-7xl flex-col gap-2 px-5 text-[11px] text-muted-foreground/60 sm:flex-row sm:gap-8">
         <span>© {new Date().getFullYear()} HUNGRY Z. All rights reserved.</span>
-        
+        <FlamesoneLine className="text-foreground/70" />
       </div>
       {legalPage && (
         <LegalDialog

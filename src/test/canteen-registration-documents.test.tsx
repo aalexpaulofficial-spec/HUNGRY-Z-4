@@ -1,18 +1,21 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const serverMocks = vi.hoisted(() => ({ uploadPhotoUrl: vi.fn(), submitApplication: vi.fn(), upload: vi.fn() }));
+const serverMocks = vi.hoisted(() => ({ uploadPhotoUrl: vi.fn(), locate: vi.fn(), submitApplication: vi.fn(), upload: vi.fn() }));
 
 vi.mock("@/lib/hungry.functions", () => ({
   submitCanteenApplication: "submit-canteen-application",
   createCanteenApplicationPhotoUploadUrl: "create-canteen-photo-upload-url",
   getCanteenOwnerAccess: "get-owner-access",
 }));
+vi.mock("@/lib/maps.functions", () => ({ locateCanteenAddress: "locate-address" }));
+// jsdom has no map canvas; the address search below still places the pin.
+vi.mock("@/components/maps/LeafletMap", () => ({ LeafletMap: () => <div role="region" aria-label="Canteen location map" />, pinIcon: vi.fn() }));
 
 vi.mock("@tanstack/react-start", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-start")>()),
   useServerFn: (serverFunction: string) => serverFunction === "submit-canteen-application" ? serverMocks.submitApplication
-    : serverFunction === "create-canteen-photo-upload-url" ? serverMocks.uploadPhotoUrl : vi.fn(),
+    : serverFunction === "create-canteen-photo-upload-url" ? serverMocks.uploadPhotoUrl : serverFunction === "locate-address" ? serverMocks.locate : vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
@@ -47,6 +50,18 @@ describe("canteen registration", () => {
       ["Campus address / city", "Campus Road"],
     ]) fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
+    serverMocks.locate.mockResolvedValue({ match: { latitude: 12.97, longitude: 77.59, label: "Campus Road", exact: true } });
+    const address = screen.getByLabelText("Complete canteen address");
+    fireEvent.change(address, { target: { value: "Block A, Campus Road, Bengaluru 560001" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findByText("Mark your canteen on the map.")).toBeInTheDocument();
+    expect(serverMocks.submitApplication).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Find on map" }));
+    expect(await screen.findByText(/Address found/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Submit application" }));
+    expect(await screen.findByText("Tick the box to confirm the address and pin.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox"));
+
     const photo = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "canteen.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Upload canteen photo"), { target: { files: [photo] } });
     expect(await screen.findByText("canteen.png")).toBeInTheDocument();
@@ -73,6 +88,7 @@ describe("canteen registration", () => {
       campusLocation: "Campus Road",
       notes: "",
       }),
+      location: { address: "Block A, Campus Road, Bengaluru 560001", latitude: 12.97, longitude: 77.59 },
       photoPath: "applications/123e4567-e89b-12d3-a456-426614174000/canteen-photo.png",
     }) });
     expect(serverMocks.submitApplication.mock.calls[0][0].data.application).not.toHaveProperty("fssaiLicense");
