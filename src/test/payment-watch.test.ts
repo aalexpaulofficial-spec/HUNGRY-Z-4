@@ -119,6 +119,37 @@ describe("closing Razorpay", () => {
     expect(document.body.style.overflow).toBe("");
     expect(window.Razorpay).toBeUndefined();
   });
+
+  it("lets the page and the check buttons be tapped again when our server confirms the payment first", async () => {
+    document.head.innerHTML = '<meta name="viewport" content="ours">';
+    document.body.innerHTML = '<div id="app"><button>Track Order</button></div><div id="hidden-before" inert></div>';
+    // What Razorpay's own script does on open. It takes this back only after its frame answers close().
+    window.Razorpay = class {
+      open() {
+        document.querySelector('meta[name="viewport"]')!.setAttribute("content", "theirs");
+        document.body.style.contain = "initial";
+        document.body.insertAdjacentHTML("beforeend", '<div class="razorpay-container"><iframe></iframe></div>');
+        [...document.body.children].forEach((el) => { if (el.className !== "razorpay-container") el.setAttribute("inert", ""); });
+      }
+      close() { /* The frame is removed before it can answer. */ }
+      on() {}
+    } as never;
+    const { onResolved } = setup();
+    await openRazorpay({ orderId: "o", orderNumber: "HG-1", razorpayOrderId: "order_1", amount: 100, currency: "INR", keyId: "rzp_test_x", testMode: true, expiresIn: 60, prefill: { name: "", email: "" } }, { onSuccess: vi.fn(), onFailed: vi.fn(), onDismiss: vi.fn() });
+    const app = document.querySelector("#app")!;
+    expect(app.hasAttribute("inert")).toBe(true);
+    await vi.advanceTimersByTimeAsync(26_000);
+    expect(view()).toBe("hint");
+    expect(document.querySelector(".rd-paywatch")!.hasAttribute("inert")).toBe(false);
+    answer = { state: "paid" };
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(onResolved).toHaveBeenCalledOnce();
+    closeRazorpay();
+    expect(app.hasAttribute("inert")).toBe(false);
+    expect(document.querySelector("#hidden-before")!.hasAttribute("inert")).toBe(true);
+    expect(document.body.style.contain).toBe("");
+    expect(document.querySelector('meta[name="viewport"]')?.getAttribute("content")).toBe("ours");
+  });
 });
 
 describe("dish photos", () => {

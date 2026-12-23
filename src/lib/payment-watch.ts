@@ -69,6 +69,8 @@ export function watchPayment(o: {
     if (next === "none") return;
     // Razorpay uses the highest z-index too, so this must come after its window in the page.
     document.body.append(root);
+    // Razorpay makes the rest of the page ignore taps while it is open. These buttons must still work.
+    root.removeAttribute("inert");
     if (next === "hint") {
       root.append(button("Paid already? Check payment", "rd-paywatch-hint", () => void run(8_000, true)));
       return;

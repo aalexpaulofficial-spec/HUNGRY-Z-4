@@ -50,6 +50,8 @@ export function loadRazorpay(): Promise<void> {
 /**
  * Closes checkout even when its frame has crashed. Razorpay's own close() waits for the frame to
  * answer, so its overlay is removed here and the page is put back as it was before checkout opened.
+ * That includes "inert": Razorpay sets it on everything else in the page, which then ignores every
+ * tap, and takes it off only when its frame says it has closed.
  */
 let restorePage: (() => void) | null = null;
 export function closeRazorpay() {
@@ -59,14 +61,16 @@ export function closeRazorpay() {
 
 function rememberPage(rzp: RazorpayInstance) {
   const headMetas = () => [...document.head.querySelectorAll('meta[name="viewport"], meta[name="theme-color"]')];
-  const metas = headMetas();
-  const overflow = document.body.style.overflow;
+  const metas = headMetas().map((meta) => ({ meta, content: meta.getAttribute("content") ?? "" }));
+  const styles = [document.body.style, document.documentElement.style].map((style) => ({ style, overflow: style.overflow, contain: style.contain }));
+  const inert = [...document.body.children].filter((el) => el.hasAttribute("inert"));
   restorePage = () => {
     try { rzp.close?.(); } catch { /* The frame is already gone. */ }
     document.querySelectorAll(".razorpay-container").forEach((el) => el.remove());
-    headMetas().forEach((meta) => { if (!metas.includes(meta)) meta.remove(); });
-    metas.forEach((meta) => { if (!meta.isConnected) document.head.append(meta); });
-    document.body.style.overflow = overflow;
+    headMetas().forEach((meta) => { if (!metas.some((kept) => kept.meta === meta)) meta.remove(); });
+    metas.forEach(({ meta, content }) => { meta.setAttribute("content", content); if (!meta.isConnected) document.head.append(meta); });
+    [...document.body.children].forEach((el) => { if (!inert.includes(el)) el.removeAttribute("inert"); });
+    styles.forEach(({ style, overflow, contain }) => { style.overflow = overflow; style.contain = contain; });
     // The script keeps a reference to the removed frame, so a later payment loads it fresh.
     document.querySelectorAll('script[src^="https://checkout.razorpay.com/"]').forEach((el) => el.remove());
     delete window.Razorpay;
