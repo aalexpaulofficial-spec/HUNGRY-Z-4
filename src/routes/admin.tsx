@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { backendConfigured } from "@/lib/backend-config";
+import { inWrongLoginArea } from "@/lib/login-area";
 import { clearSessionState } from "@/lib/session-state";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { TapRipple } from "@/components/foodexa/UserKit";
@@ -49,7 +50,20 @@ function AdminPage() {
       setGateError(error instanceof Error ? error.message : "Could not connect to the Admin backend. Please try again.");
     }
   }, []);
+  // The login can change while this page is open: it ends, or another admin tab logs in or out. Check again at once, so
+  // the dashboard never stays open for an account that the server refuses.
   useEffect(() => {
+    if (state !== "ok") return;
+    let timer: number | undefined;
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (session?.user.id === adminUserId) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void check().then(() => { if (!session) setGateError("Your admin login has ended. Please log in again."); }), 0);
+    });
+    return () => { window.clearTimeout(timer); data.subscription.unsubscribe(); };
+  }, [state, adminUserId, check]);
+  useEffect(() => {
+    if (inWrongLoginArea()) return; // The page is about to load again with the admin login.
     if (backendConfigured) check();
     else {
       setState("login");
@@ -58,5 +72,5 @@ function AdminPage() {
   }, [check]);
   if (state === "loading") return <GlobalLoadingScreen tone="student" />;
   if (state === "login") return <div className="oz-page"><TapRipple /><AdminLogin onDone={check} initialError={gateError} /></div>;
-  return <AdminDashboard userId={adminUserId} onSignOut={async () => { clearSessionState("hungry-admin-dashboard-tab"); await supabase.auth.signOut({ scope: "local" }); setAdminUserId(""); setState("login"); }} />;
+  return <AdminDashboard userId={adminUserId} onSignOut={async () => { clearSessionState("hungry-admin-dashboard-tab"); setGateError(""); setAdminUserId(""); setState("login"); await supabase.auth.signOut({ scope: "local" }); }} />;
 }

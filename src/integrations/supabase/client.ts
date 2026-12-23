@@ -2,6 +2,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 import { brokeredPreviewStorage } from './previewAuthStorage';
+import { loginStorageKey } from '@/lib/login-area';
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith('sb_publishable_') || value.startsWith('sb_secret_');
@@ -72,6 +73,8 @@ function createSupabaseClient() {
       fetch: createSupabaseFetch(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY),
     },
     auth: {
+      // HUNGRY Z: the admin dashboard keeps its own login. Keep this line if this file is generated again.
+      ...(loginStorageKey() ? { storageKey: loginStorageKey()! } : {}),
       storage: brokeredPreviewStorage(),
       persistSession: true,
       autoRefreshToken: true,

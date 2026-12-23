@@ -253,7 +253,11 @@ function OrderingApp() {
           supabase.from("canteens").select("id").eq("owner_user_id", uidv).limit(1),
         ]);
         if (adminError || ownerError) throw adminError ?? ownerError;
-        if (isAdmin) return navigate({ to: "/admin", replace: true });
+        if (isAdmin) {
+          // Admin has its own login (login-area.ts). Leaving this one behind would send every customer page back to admin.
+          await supabase.auth.signOut({ scope: "local" });
+          return navigate({ to: "/admin", replace: true });
+        }
         if (owned?.length) return navigate({ to: "/canteen", replace: true });
         const sessionUser = s.session?.user;
         if (sessionUser?.app_metadata?.["hungry_login"] === STAFF_LOGIN) return navigate({ to: "/canteen", replace: true });

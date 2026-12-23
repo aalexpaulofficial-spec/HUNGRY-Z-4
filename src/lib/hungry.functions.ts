@@ -833,11 +833,14 @@ export const createCanteenMenuImageUpload = createServerFn({ method: "POST" })
 /* ---------------- Admin actions ---------------- */
 async function assertAdmin(ctx: { supabase: SupabaseClient; userId: string }) {
   const { data, error } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });
-  if (data) return;
-  if (!error) {
-    const { raiseAlert } = await import("@/lib/alerts.server");
-    await raiseAlert({ key: "admin-forbidden", category: "system", title: "Someone without admin access tried admin actions", detail: `They were refused. Account: ${ctx.userId}`, emailAfter: 3 });
+  if (error) {
+    // The question itself failed, which is not the same as "not an admin". Still refused.
+    console.error("[admin] role check failed:", error.message);
+    throw new Error("Could not check your admin access. Please try again.");
   }
+  if (data) return;
+  const { raiseAlert } = await import("@/lib/alerts.server");
+  await raiseAlert({ key: "admin-forbidden", category: "system", title: "Someone without admin access tried admin actions", detail: `They were refused. Account: ${ctx.userId}`, emailAfter: 3 });
   throw new Error("Forbidden");
 }
 

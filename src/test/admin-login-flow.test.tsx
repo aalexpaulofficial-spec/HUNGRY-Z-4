@@ -27,6 +27,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: {
       getUser: async () => ({ data: { user: mocks.signedIn ? { id: "test-admin-user", email: "student@example.com" } : null }, error: mocks.getUserError }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
       signInWithPassword: mocks.signInWithPassword,
       signOut: mocks.signOut,
       resetPasswordForEmail: mocks.resetPasswordForEmail,

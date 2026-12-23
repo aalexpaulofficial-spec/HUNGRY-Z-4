@@ -18,6 +18,7 @@ import { BackProvider, BackButton } from "../lib/back-nav";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { isStandaloneApp, markAppInstalled } from "../lib/pwa-install";
 import { GlobalLoadingScreen } from "../components/foodexa/GlobalLoadingScreen";
+import { inWrongLoginArea } from "@/lib/login-area";
 
 function NotFoundComponent() {
   return (
@@ -157,6 +158,9 @@ function FullSiteRootComponent() {
   const [standaloneApp, setStandaloneApp] = useState(false);
   const studentAppContext = pathname === "/app" || pathname.startsWith("/app/") || pathname === "/auth" || pathname === "/reset-password" || pathname.startsWith("/event-token");
   const loadingTone = studentAppContext ? "student" : pathname === "/canteen" || pathname.startsWith("/canteen/") || pathname === "/register-canteen" ? "canteen" : "website";
+
+  // Admin has its own login, which is chosen when a page loads.
+  useEffect(() => { if (inWrongLoginArea()) window.location.reload(); }, [pathname]);
 
   useEffect(() => {
     const recoverFromStaleBundle = (event: Event) => {
