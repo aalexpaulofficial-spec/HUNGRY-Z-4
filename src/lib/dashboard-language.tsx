@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Globe } from "lucide-react";
+import { Check, ChevronDown, Globe } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { loadTamilMalayalam, lookUpSentence, lookUpTamilMalayalam, lookUpText, tamilMalayalamReady } from "@/lib/dashboard-translations";
 
@@ -903,7 +903,7 @@ export function localizeDashboard(root: HTMLElement, language: DashboardLanguage
   return () => observer.disconnect();
 }
 
-/** The globe button in the dashboard's top bar, with the five languages in their own scripts. */
+/** The globe button with the current language in the dashboard's top bar, and the five languages in their own scripts. */
 export function LanguageMenu({ language, onChange }: { language: DashboardLanguage; onChange: (value: DashboardLanguage) => void }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -927,7 +927,7 @@ export function LanguageMenu({ language, onChange }: { language: DashboardLangua
     options[(options.indexOf(document.activeElement as HTMLElement) + step + options.length) % options.length]?.focus();
   };
   return <div className="co-language" ref={box} onKeyDown={onKeyDown}>
-    <button ref={button} type="button" className="co-round" aria-label="Language" title="Language" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}><Globe aria-hidden="true" /></button>
+    <button ref={button} type="button" className="co-language-button" title="Language" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((shown) => !shown)}><Globe aria-hidden="true" /><span className="sr-only">Language</span><b data-no-translate lang={language}>{DASHBOARD_LANGUAGES.find((option) => option.value === language)?.label}</b><ChevronDown aria-hidden="true" /></button>
     {open && <div className="co-language-menu" role="menu" aria-label="Language">
       {DASHBOARD_LANGUAGES.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={option.value === language} tabIndex={-1} lang={option.value} data-no-translate onClick={() => { close(); if (option.value !== language) onChange(option.value); }}>
         <span><b>{option.label}</b>{option.value !== "en" && <small lang="en">{option.english}</small>}</span>{option.value === language && <Check aria-hidden="true" />}
