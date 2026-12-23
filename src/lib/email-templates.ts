@@ -211,57 +211,46 @@ export function paymentFailedEmail(d: { customerName: string; orderNumber: strin
   };
 }
 
-type RefundData = { customerName: string; orderNumber: string; amount: number; reason?: string; note?: string; refundReference?: string | null; cancelledByCanteen?: boolean };
+export type RefundData = {
+  customerName: string; amount: number;
+  /** "order HG-1" or "your Monthly subscription (HZS…)". */
+  about: string;
+  /** Order ID or invoice number. */
+  reference: string;
+  source?: string; note?: string; refundReference?: string | null;
+};
+const REFUND_HELP = "Need help? Reply to this email with your Order ID or invoice number.";
+const REFUND_TIME = "We aim to complete approved refunds within 1–5 business days. Your bank and Razorpay can take longer.";
+const refundRows = (d: RefundData) => detailRows([[d.reference.startsWith("HZS") ? "Invoice" : "Order ID", d.reference], ...(d.refundReference ? [["Bank reference (RRN/ARN/UTR)", d.refundReference] as [string, string]] : []), ["Refund amount", rupee(d.amount), true]]);
+/** Every refund email has the same parts: one paragraph, the amount, what happens next. */
+const refundEmail = (d: RefundData, subject: string, title: string, message: string, next: string): EmailContent => ({
+  subject,
+  text: `Hi ${d.customerName},\n\n${message}\n${d.refundReference ? `\nBank reference (RRN/ARN/UTR): ${d.refundReference}\n` : ""}${next ? `\n${next}\n` : ""}\n${REFUND_HELP}\n\n— Team HUNGRY Z`,
+  html: userWrap(title, `<p>Hi ${esc(d.customerName)},</p><p>${esc(message)}</p>${refundRows(d)}${next ? `<p>${esc(next)}</p>` : ""}<p>${REFUND_HELP}</p>`),
+});
 
 export function refundRequestedEmail(d: RefundData): EmailContent {
-  return {
-    subject: `Refund request received — ${d.orderNumber}`,
-    text: `Hi ${d.customerName},\n\nWe've received your refund request of ₹${d.amount} for order ${d.orderNumber}. Our team will review it shortly and email you once it's processed.\n\n— Team HUNGRY Z`,
-    html: userWrap("Refund request received", `<p>Hi ${esc(d.customerName)}, we've received your refund request of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b>.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}<p>We'll email you as soon as it's processed.</p>`),
-  };
+  const next = `${d.source === "request" || !d.source ? "We will tell you the decision." : "You don't need to send a request or pay again."} ${REFUND_TIME}`;
+  const message = d.source === "late_payment" ? `Your payment of ${rupee(d.amount)} for ${d.about} arrived after the order was cancelled, so the order was not made. Our team will approve its refund.`
+    : d.source === "duplicate_payment" ? `We received a second payment of ${rupee(d.amount)} for ${d.about}. Our team will approve its refund. Your plan is not affected.`
+    : `We have received your refund request of ${rupee(d.amount)} for ${d.about}. A HUNGRY Z administrator will review it.`;
+  return refundEmail(d, `${d.source === "request" || !d.source ? "Refund request received" : "Refund under review"} — ${d.reference}`, d.source === "request" || !d.source ? "Refund request received" : "Refund under review", message, next);
 }
 
-export function refundProcessingEmail(d: RefundData): EmailContent {
-  return {
-    subject: `Refund initiated for ${d.orderNumber} | HUNGRY Z`,
-    text: `Hi ${d.customerName},\n\nYour refund of ₹${d.amount} for order ${d.orderNumber} has been initiated through Razorpay to your original payment method. It usually reaches your account within 5-7 business days; your bank and payment provider may affect the timing. We’ll email you with updates.\n${d.refundReference ? `Refund reference (RRN/ARN/UTR): ${d.refundReference}\n` : ""}\nNeed help? Email official@flamesone.com and include your Order ID.\n\n— Team HUNGRY Z`,
-    html: userWrap("Refund initiated", `<p>Hi ${esc(d.customerName)}, your refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b> has been initiated through Razorpay to your original payment method.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}<p>It usually reaches your account within <b>5-7 business days</b>. Your bank and payment provider may affect the timing. We’ll email you with updates.</p>${d.refundReference ? `<p>Refund reference (RRN/ARN/UTR): <b>${esc(d.refundReference)}</b></p>` : ""}<p>Need help? Email <a href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>`),
-  };
-}
-
-export function canteenCancelledRefundEmail(d: RefundData): EmailContent {
-  const email = refundProcessingEmail(d);
-  const message = "Your order was cancelled by the canteen. Your refund has been initiated and will be credited to your original payment method.";
-  return {
-    ...email,
-    subject: `Order cancelled and refund initiated for ${d.orderNumber} | HUNGRY Z`,
-    text: email.text.replace(/Your refund of .*? to your original payment method\./, message),
-    html: email.html.replace(/your refund of <b>.*? to your original payment method\.<\/p>/, `${message}</p>`),
-  };
-}
-
-export function refundFailedEmail(d: RefundData): EmailContent {
-  return {
-    subject: `Refund initiation update for ${d.orderNumber}`,
-    text: `Hi ${d.customerName},\n\nRazorpay could not initiate the refund of ₹${d.amount} for order ${d.orderNumber}. Our team has been alerted and will email you with an update. Need help? Email official@flamesone.com and include your Order ID.\n\n— Team HUNGRY Z`,
-    html: userWrap("Refund update", `<p>Hi ${esc(d.customerName)}, Razorpay could not initiate the refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b>.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}<p>Our team has been alerted and will email you with an update. Need help? Email <a href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>`),
-  };
+export function refundApprovedEmail(d: RefundData): EmailContent {
+  return refundEmail(d, `Refund approved — ${d.reference}`, "Refund approved", `Your refund of ${rupee(d.amount)} for ${d.about} has been approved and sent to Razorpay. It goes back to the payment method you used.`, `${REFUND_TIME} We will email you when Razorpay confirms it.`);
 }
 
 export function refundProcessedEmail(d: RefundData): EmailContent {
-  return {
-    subject: `Refund successful for HUNGRY Z order ${d.orderNumber}`,
-    text: `Hi ${d.customerName},\n\nYour refund of ₹${d.amount} for order ${d.orderNumber} has been successfully processed by Razorpay to your original payment method. Your bank may take a little longer to show the credit.\n${d.refundReference ? `Refund reference (RRN/ARN/UTR): ${d.refundReference}\nUse this reference to track the credit with your bank.\n` : ""}\nNeed help? Email official@flamesone.com with your Order ID. Our team is here to help.\n\n— Team HUNGRY Z`,
-    html: userWrap("Refund successful", `<p>Hi ${esc(d.customerName)}, your refund of <b>${esc(rupee(d.amount))}</b> for order <b>${esc(d.orderNumber)}</b> has been successfully processed by Razorpay to your original payment method. Your bank may take a little longer to show the credit.</p>${detailRows([["Order ID", d.orderNumber], ["Refund amount", rupee(d.amount), true]])}${d.refundReference ? `<p>Refund reference (RRN/ARN/UTR): <b>${esc(d.refundReference)}</b><br/>Use this reference to track the credit with your bank.</p>` : ""}<p>Need help? Email <a href="mailto:official@flamesone.com">official@flamesone.com</a> with your Order ID. Our team is here to help.</p>`),
-  };
+  return refundEmail(d, `Refund completed — ${d.reference}`, "Refund completed", `Razorpay has confirmed your refund of ${rupee(d.amount)} for ${d.about} to the payment method you used.`, `Your bank may take a little longer to show it.${d.refundReference ? " You can use the bank reference to track it." : ""}`);
+}
+
+export function refundFailedEmail(d: RefundData): EmailContent {
+  return refundEmail(d, `Refund delayed — ${d.reference}`, "Refund delayed", `Razorpay could not complete the refund of ${rupee(d.amount)} for ${d.about} yet.`, "Our team has been told and will try again. You don't need to do anything.");
 }
 
 export function refundRejectedEmail(d: RefundData): EmailContent {
-  return {
-    subject: `Update on your refund request — ${d.orderNumber}`,
-    text: `Hi ${d.customerName},\n\nAfter review, we couldn't approve the refund for order ${d.orderNumber}.${d.note ? `\nNote: ${d.note}` : ""}\n\nReply to this email if you have questions.\n\n— Team HUNGRY Z`,
-    html: userWrap("Refund request update", `<p>Hi ${esc(d.customerName)}, after review we couldn't approve the refund for order <b>${esc(d.orderNumber)}</b>.</p>${d.note ? `<p>Note: ${esc(d.note)}</p>` : ""}<p>Reply to this email if you have questions.</p>`),
-  };
+  return refundEmail(d, `Refund request declined — ${d.reference}`, "Refund request declined", `We reviewed your refund request for ${d.about} and could not approve it.${d.note ? ` Reason: ${d.note}` : ""}`, "If you think this is wrong, reply with any details we should see. This decision does not take away your legal rights.");
 }
 
 /** The only email a subscription sends: the receipt. Reminders are in-app and push notifications. */
@@ -271,14 +260,6 @@ export function subscriptionPaidEmail(d: { customerName: string; plan: string; a
     subject: `Your HUNGRY Z ${d.plan} subscription — ${d.invoiceNumber}`,
     text: `Hi ${d.customerName},\n\nYour ${d.plan} subscription is paid and active. You can order food until ${d.ends}.\n\nInvoice: ${d.invoiceNumber}\nPeriod: ${d.starts} to ${d.ends}\nPaid: ₹${d.amount}\nPayment ID: ${d.paymentId}${tax ? `\n${tax.trim()}` : ""}\n\nIt does not renew by itself and we never charge you automatically. Your invoice is in Profile > My Subscription.\n\n— Team HUNGRY Z`,
     html: userWrap("Subscription active", `<p>Hi ${esc(d.customerName)}, your <b>${esc(d.plan)}</b> subscription is paid. You can order food until <b>${esc(d.ends)}</b>.</p>${detailRows([["Invoice", d.invoiceNumber], ["Starts", d.starts], ["Ends", d.ends], ["Payment ID", d.paymentId], ["Paid", rupee(d.amount), true]])}${tax ? `<p>${esc(tax.trim())}</p>` : ""}<p>It does not renew by itself and we never charge you automatically. Your invoice is in Profile &gt; My Subscription.</p>${userButton(`${HUNGRY_Z_SITE_URL}/app?subscription=1`, "View Subscription")}`, true),
-  };
-}
-
-export function subscriptionRefundedEmail(d: { customerName: string; plan: string; amount: number; invoiceNumber: string }): EmailContent {
-  return {
-    subject: `Subscription refund — ${d.invoiceNumber}`,
-    text: `Hi ${d.customerName},\n\n₹${d.amount} for your ${d.plan} subscription (${d.invoiceNumber}) has been refunded to your original payment method. Banks usually take 5–7 business working days to show it. The subscription has ended; food you have already ordered is not affected.\n\n— Team HUNGRY Z`,
-    html: userWrap("Subscription refunded", `<p>Hi ${esc(d.customerName)}, your subscription has been refunded to your original payment method. Banks usually take 5–7 business working days to show it.</p>${detailRows([["Invoice", d.invoiceNumber], ["Plan", d.plan], ["Refunded", rupee(d.amount), true]])}<p>The subscription has ended. Food you have already ordered is not affected.</p>`),
   };
 }
 

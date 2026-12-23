@@ -919,11 +919,21 @@ export type Database = {
       }
       refunds: {
         Row: {
+          decided_at: string | null
+          decided_by: string | null
+          due_on: string | null
+          invoice_received: boolean
+          payment_reference: string | null
+          processed_at: string | null
+          razorpay_payment_id: string | null
+          retry_of: string | null
+          source: string
+          subscription_id: string | null
           admin_note: string | null
           amount: number
           created_at: string
           id: string
-          order_id: string
+          order_id: string | null
           payment_id: string | null
           razorpay_refund_id: string | null
           refund_reference: string | null
@@ -931,9 +941,19 @@ export type Database = {
           requested_by: string
           status: string
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          due_on?: string | null
+          invoice_received?: boolean
+          payment_reference?: string | null
+          processed_at?: string | null
+          razorpay_payment_id?: string | null
+          retry_of?: string | null
+          source?: string
+          subscription_id?: string | null
           admin_note?: string | null
           amount: number
           created_at?: string
@@ -949,6 +969,16 @@ export type Database = {
           user_id: string
         }
         Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          due_on?: string | null
+          invoice_received?: boolean
+          payment_reference?: string | null
+          processed_at?: string | null
+          razorpay_payment_id?: string | null
+          retry_of?: string | null
+          source?: string
+          subscription_id?: string | null
           admin_note?: string | null
           amount?: number
           created_at?: string

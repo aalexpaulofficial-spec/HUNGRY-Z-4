@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { BadgeCheck, Landmark, Receipt, Trash2, TriangleAlert } from "lucide-react";
 import { AskDialog, Empty, Facts, Loading, Notice, SearchBox, Status, useSearch, type Ask } from "@/components/admin/AdminKit";
-import { addBusinessEntry, deleteBusinessEntry, getBusinessOverview, refundSubscriptionPayment, saveInvoiceDetails, saveSubscriptionPlans, setSubscriptionRequired } from "@/lib/hungry.functions";
+import { addBusinessEntry, deleteBusinessEntry, getBusinessOverview, saveInvoiceDetails, saveSubscriptionPlans, setSubscriptionRequired } from "@/lib/hungry.functions";
 import { planPeriod, rupees, subscriptionDate, type SubscriptionPlan } from "@/lib/subscription-plans";
 import { cn } from "@/lib/utils";
 
@@ -55,9 +55,9 @@ function useOverview(range: RangeId, version: number) {
 const Failed = ({ text }: { text: string }) => <Empty icon={TriangleAlert} title="This page could not be loaded" text={text} />;
 
 /** Admin > Subscriptions: the order rule, plans and every subscription payment. */
-export function SubscriptionsPanel({ version }: { version: number }) {
+export function SubscriptionsPanel({ version, onRefund }: { version: number; onRefund: (invoice: string) => void }) {
   const { data, error, busy, message, act } = useOverview("month", version);
-  const require = useServerFn(setSubscriptionRequired), savePlans = useServerFn(saveSubscriptionPlans), refund = useServerFn(refundSubscriptionPayment);
+  const require = useServerFn(setSubscriptionRequired), savePlans = useServerFn(saveSubscriptionPlans);
   const [ask, setAsk] = useState<Ask | null>(null);
   const { query, setQuery, found } = useSearch(data?.subscriptions ?? [], (s) => `${s.customer} ${s.invoice_number} ${s.plan_name} ${s.status}`);
   if (error && !data) return <Failed text={error} />;
@@ -97,12 +97,7 @@ export function SubscriptionsPanel({ version }: { version: number }) {
                 </div>
                 <div className="ad-row-end">
                   <Status status={s.status === "paid" ? (running ? "approved" : "ended") : s.status === "refunded" ? "failed" : "pending"}>{s.status === "paid" ? (running ? "Active" : "Ended") : s.status === "refunded" ? "Refunded" : "Refunding"}</Status>
-                  {running && <button type="button" className="ad-link" disabled={busy} onClick={() => setAsk({
-                    title: `Refund ${rupees(s.amount)}?`,
-                    text: `${s.customer}'s ${s.plan_name} plan ends straight away and ${rupees(s.amount)} goes back to their original payment method. This cannot be undone.`,
-                    confirm: "Refund",
-                    run: async () => { await act(() => refund({ data: { id: s.id } }), "Refund sent to Razorpay."); },
-                  })}>Refund</button>}
+                  {s.status === "paid" && <button type="button" className="ad-link" onClick={() => onRefund(s.invoice_number ?? "")}>Refund</button>}
                 </div>
               </li>
             );
@@ -180,7 +175,7 @@ export function AccountsPanel({ version }: { version: number }) {
           <h4 className="ad-sub">Balance of each canteen, since the start</h4>
           {!r.canteens.length ? <p className="fx-note">Canteens appear here after their first online payment.</p> : (
             <ul className="ad-balances">{r.canteens.map((c) => (
-              <li key={c.id}><div><b data-no-translate>{c.name}</b><span>{money(c.collected)} collected · {money(c.refunded)} refunded · {money(c.settled)} sent</span></div><strong>{money(c.due)}<small>{c.due < 0 ? "sent too much" : "to send"}</small></strong></li>
+              <li key={c.id}><div><b data-no-translate>{c.name}</b><span>{money(c.collected)} collected · {money(c.refunded)} refunded{c.held > 0 && ` · ${money(c.held)} held for refunds`} · {money(c.settled)} sent</span></div><strong>{money(Math.abs(c.due))}<small>{c.due < 0 ? "to take from the next payout" : "to send"}</small></strong></li>
             ))}</ul>
           )}
         </section>

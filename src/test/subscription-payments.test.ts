@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { fullDatabase } from "./full-database";
 
 type Pay = { id: string; order_id: string; amount: number; currency: string; status: string; method?: string; fee?: number; tax?: number; error_description?: string };
-const h = vi.hoisted(() => ({ db: null as unknown as PGlite, payments: new Map<string, unknown>(), refunds: [] as { id: string; key: string; amount: number }[], refund: "processed" as "processed" | "pending" | "refuse" | "timeout", orders: 0, emails: [] as string[], alerts: [] as string[] }));
+const h = vi.hoisted(() => ({ db: null as unknown as PGlite, payments: new Map<string, unknown>(), refunds: [] as { id: string; key: string; amount: number; status: string; payment_id: string; notes: Record<string, string> }[], refund: "processed" as "processed" | "pending" | "refuse" | "timeout", orders: 0, emails: [] as string[], alerts: [] as string[] }));
 
 // Just enough of the Supabase client to run our queries on Postgres.
 vi.mock("@/integrations/supabase/client.server", () => {
@@ -45,17 +45,20 @@ vi.mock("@/lib/razorpay.server", () => {
     fetchRazorpayPayment: async (id: string) => h.payments.get(id),
     fetchRazorpayOrderPayments: async (order: string) => [...h.payments.values()].filter((p) => (p as Pay).order_id === order),
     captureRazorpayPayment: async (id: string) => { const p = { ...(h.payments.get(id) as Pay), status: "captured", fee: 352, tax: 54 }; h.payments.set(id, p); return p; },
-    createRazorpayRefund: async (_p: string, amount: number, _n: unknown, key: string) => {
+    createRazorpayRefund: async (p: string, amount: number, notes: Record<string, string>, key: string) => {
       if (h.refund === "refuse") throw new RazorpayError(400, "no balance");
       if (h.refund === "timeout") throw new Error("fetch failed");
-      const r = { id: `rfnd_${h.refunds.length + 1}`, key, amount, status: h.refund }; h.refunds.push(r); return r;
+      const r = { id: `rfnd_${h.refunds.length + 1}`, key, amount, status: h.refund, payment_id: p, notes }; h.refunds.push(r); return r;
     },
+    fetchRazorpayRefund: async (id: string) => h.refunds.find((r) => r.id === id),
+    fetchRazorpayPaymentRefunds: async (p: string) => h.refunds.filter((r) => r.payment_id === p),
   };
 });
 
-import { confirmSubscriptionPayment, finishSubscriptionRefund, ownSubscription, readPlans, readSubscription, refundSubscription, startSubscription, subscribedUntil } from "@/lib/subscriptions.server";
+import { confirmSubscriptionPayment, ownSubscription, readPlans, readSubscription, startSubscription, subscribedUntil } from "@/lib/subscriptions.server";
+import { approveRefund, finishRefund, openRefund } from "@/lib/refunds.server";
 
-let asha = "", ravi = "", n = 0;
+let asha = "", ravi = "", admin = "", n = 0;
 const paid = (order: string, amount: number, status = "captured", more: Partial<Pay> = {}) => { const p: Pay = { id: `pay_${++n}`, order_id: order, amount, currency: "INR", status, method: "upi", fee: 352, tax: 54, ...more }; h.payments.set(p.id, p); return p.id; };
 const begin = async (user = asha, plan = "monthly", price = 149) => { const s = await startSubscription(user, plan, price); if (!s.payment) throw new Error("already paid"); return s.payment; };
 const statusOf = async (id: string) => (await h.db.query<{ status: string; fee_paise: number }>(`SELECT status, fee_paise FROM subscriptions WHERE id=$1`, [id])).rows[0]!;
@@ -63,9 +66,10 @@ const statusOf = async (id: string) => (await h.db.query<{ status: string; fee_p
 beforeAll(async () => {
   h.db = await fullDatabase();
   const user = async (email: string, name: string) => (await h.db.query<{ id: string }>(`INSERT INTO auth.users (email, raw_user_meta_data) VALUES ($1,$2) RETURNING id`, [email, JSON.stringify({ role: "guest", full_name: name, accepted_terms: true, terms_version: "2026-11-19-ai-15-order" })])).rows[0]!.id;
-  asha = await user("a@x.com", "Asha"); ravi = await user("r@x.com", "Ravi");
+  asha = await user("a@x.com", "Asha"); ravi = await user("r@x.com", "Ravi"); admin = await user("admin@x.com", "Admin");
+  await h.db.query(`INSERT INTO user_roles (user_id,role) VALUES ($1,'admin')`, [admin]);
 }, 120_000);
-beforeEach(async () => { await h.db.exec("DELETE FROM subscriptions; DELETE FROM notifications;"); h.payments.clear(); h.refunds.length = h.emails.length = h.alerts.length = 0; h.refund = "processed"; });
+beforeEach(async () => { await h.db.exec("DELETE FROM refunds; DELETE FROM subscriptions; DELETE FROM notifications;"); h.payments.clear(); h.refunds.length = h.emails.length = h.alerts.length = 0; h.refund = "processed"; });
 
 describe("buying", () => {
   it("charges the saved price, then opens ordering once Razorpay confirms", async () => {
@@ -96,7 +100,7 @@ describe("buying", () => {
   });
   it("leaves food payments to the food orders", async () => {
     expect(await confirmSubscriptionPayment("order_food", "pay_food")).toBeNull();
-    expect(await finishSubscriptionRefund("rfnd_food", "processed", "pay_food")).toBe(false);
+    expect(await finishRefund({ id: "rfnd_food", payment_id: "pay_food" }, "processed")).toBe(false);
   });
   it("finds a payment nobody told us about, and does not sell it again", async () => {
     const p = await begin();
@@ -107,12 +111,21 @@ describe("buying", () => {
     expect((await startSubscription(asha, "monthly", 149)).state).toBe("paid");
     expect((await readSubscription(asha)).history).toHaveLength(2);
   });
-  it("sends back a second payment for the same purchase", async () => {
+  it("keeps a second payment for the same purchase until an admin approves its refund", async () => {
     const p = await begin();
     await confirmSubscriptionPayment(p.razorpayOrderId, paid(p.razorpayOrderId, 14900));
     const extra = paid(p.razorpayOrderId, 14900);
     expect(await confirmSubscriptionPayment(p.razorpayOrderId, extra)).toEqual({ state: "paid" });
-    expect(h.refunds).toEqual([expect.objectContaining({ amount: 14900, key: `duplicate-${extra}` })]);
+    expect(await confirmSubscriptionPayment(p.razorpayOrderId, extra)).toEqual({ state: "paid" });
+    expect(h.refunds).toEqual([]);
+    const { rows } = await h.db.query<{ id: string; status: string; source: string }>(`SELECT id, status, source FROM refunds`);
+    expect(rows).toMatchObject([{ status: "requested", source: "duplicate_payment" }]);
+    expect(h.alerts).toEqual(["A payment is waiting for your refund approval"]);
+    await approveRefund(rows[0]!.id, admin);
+    expect(h.refunds).toMatchObject([{ amount: 14900, payment_id: extra }]);
+    await finishRefund(h.refunds[0]!, "processed");
+    // The plan bought with the first payment is untouched.
+    expect((await statusOf(p.orderId)).status).toBe("paid");
   });
   it("shows nobody another customer's purchase", async () => {
     const p = await begin();
@@ -129,33 +142,47 @@ describe("buying", () => {
 
 describe("refunds", () => {
   const bought = async () => { const p = await begin(); const pay = paid(p.razorpayOrderId, 14900); await confirmSubscriptionPayment(p.razorpayOrderId, pay); return { id: p.orderId, pay }; };
-  it("end the subscription and tell the customer once", async () => {
+  const ask = async (id: string) => (await openRefund({ subscriptionId: id, source: "request", reason: "Could not use it", invoiceReceived: true }))!.refund.id;
+  it("end the subscription when approved, and tell the customer once", async () => {
     const { id } = await bought();
-    await refundSubscription(id);
-    expect((await statusOf(id)).status).toBe("refunded");
+    const request = await ask(id);
+    expect((await statusOf(id)).status).toBe("paid");
+    await approveRefund(request, admin);
+    expect((await statusOf(id)).status).toBe("refund_pending");
     expect(await subscribedUntil(asha)).toBeNull();
+    expect(await finishRefund(h.refunds[0]!, "processed")).toBe(true);
+    expect(await finishRefund(h.refunds[0]!, "processed")).toBe(false);
+    expect((await statusOf(id)).status).toBe("refunded");
     expect(h.emails.filter((e) => e.startsWith("refund_processed"))).toHaveLength(1);
-    await expect(refundSubscription(id)).rejects.toThrow("already been refunded");
+    await expect(ask(id)).rejects.toThrow("already been refunded");
   });
   it("keep the subscription when Razorpay refuses, and wait when it is unclear", async () => {
     const { id, pay } = await bought();
+    const request = await ask(id);
     h.refund = "refuse";
-    await expect(refundSubscription(id)).rejects.toThrow("stays active");
+    await expect(approveRefund(request, admin)).rejects.toThrow("no money was sent");
     expect((await statusOf(id)).status).toBe("paid");
     h.refund = "timeout";
-    await expect(refundSubscription(id)).rejects.toThrow("Check this refund in Razorpay");
+    await expect(approveRefund(request, admin)).rejects.toThrow("Check with Razorpay");
     expect((await statusOf(id)).status).toBe("refund_pending");
+    const [retry] = (await h.db.query<{ id: string }>(`SELECT id FROM refunds WHERE retry_of=$1`, [request])).rows;
     // The answer comes later through the webhook, before any refund ID was saved.
-    expect(await finishSubscriptionRefund("rfnd_late", "processed", pay)).toBe(true);
+    expect(await finishRefund({ id: "rfnd_late", payment_id: pay, notes: { hungry_refund_id: retry!.id } }, "processed")).toBe(true);
     expect((await statusOf(id)).status).toBe("refunded");
   });
   it("give the subscription back when a refund fails later", async () => {
     const { id } = await bought();
     h.refund = "pending";
-    await refundSubscription(id);
+    await approveRefund(await ask(id), admin);
     expect(await subscribedUntil(asha)).toBeNull();
-    await finishSubscriptionRefund("rfnd_1", "failed");
+    await finishRefund(h.refunds[0]!, "failed");
     expect(await subscribedUntil(asha)).not.toBeNull();
     expect(h.alerts).toHaveLength(1);
+  });
+  it("started before this version still finish from their webhook", async () => {
+    const { id, pay } = await bought();
+    await h.db.query(`UPDATE subscriptions SET status='refund_pending', razorpay_refund_id='rfnd_old' WHERE id=$1`, [id]);
+    expect(await finishRefund({ id: "rfnd_old", payment_id: pay, amount: 14900 }, "processed")).toBe(true);
+    expect((await statusOf(id)).status).toBe("refunded");
   });
 });

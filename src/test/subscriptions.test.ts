@@ -134,7 +134,6 @@ describe("refunds", () => {
     await refund(b.id, "refunded", "rfnd_1");
     await refund(b.id, "refunded", "rfnd_1");
     expect(await row(b.id)).toMatchObject({ status: "refunded", razorpay_refund_id: "rfnd_1" });
-    expect((await notices(asha, "subscription_update")).filter((n) => n.title === "Subscription refunded")).toHaveLength(1);
   });
 });
 
@@ -163,7 +162,7 @@ describe("the accounts", () => {
     expect(r.subscriptions).toMatchObject({ collected: 164800, payments: 2, active: 2, refunded: 0, gst: 0 });
     expect(r.fees).toEqual({ food: 283, subscriptions: 352 + 3538, estimated: true });
     expect(r.expenses).toBe(20000);
-    expect(r.canteens).toEqual([{ id: canteen, name: "Main", collected: 12000, refunded: 0, settled: 10000, due: 2000 }]);
+    expect(r.canteens).toEqual([{ id: canteen, name: "Main", collected: 12000, refunded: 0, held: 0, settled: 10000, due: 2000 }]);
     expect(await fails(`INSERT INTO canteen_settlements (canteen_id,amount,bank_reference,paid_on,created_by) VALUES ($1,100,'UTR12345',now()::date,$2)`, [canteen, admin])).toContain("duplicate key");
   });
 });
@@ -173,4 +172,13 @@ it("can be run a second time and keeps the changed price", async () => {
   await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0040_subscriptions_and_languages.sql"), "utf8"));
   expect((await q(`SELECT price FROM subscription_plans WHERE id='weekly'`))[0].price).toBe(45);
   await db.exec(`UPDATE subscription_plans SET price = 39 WHERE id='weekly'`);
+});
+
+it("0041 can be run again and keeps every refund already saved", async () => {
+  const [o] = await q(`SELECT id FROM orders LIMIT 1`);
+  await q(`INSERT INTO refunds (order_id,user_id,amount,reason) VALUES ($1,$2,120,'Old request')`, [o.id, asha]);
+  const before = await q(`SELECT * FROM refunds ORDER BY id`);
+  await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0041_admin_approved_refunds.sql"), "utf8"));
+  expect(await q(`SELECT * FROM refunds ORDER BY id`)).toEqual(before);
+  expect((await report()).canteens).toBeDefined();
 });

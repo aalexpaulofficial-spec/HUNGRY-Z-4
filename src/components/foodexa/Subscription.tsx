@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useServerFn } from "@tanstack/react-start";
-import { BadgeCheck, CalendarClock, Download, Loader2, LockKeyhole, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, BadgeCheck, CalendarClock, Download, Loader2, LockKeyhole, ShieldCheck, X } from "lucide-react";
 import { PageHead } from "@/components/foodexa/UserKit";
 import { supabase } from "@/integrations/supabase/client";
 import { checkSubscriptionPayment, getMySubscription, startSubscription, verifySubscriptionPayment } from "@/lib/hungry.functions";
@@ -9,6 +9,7 @@ import { closeRazorpay, openRazorpay, type CheckoutParams } from "@/lib/razorpay
 import { watchPayment } from "@/lib/payment-watch";
 import { planPeriod, pricePerMonth, rupees, subscriptionDate, type PlanId, type SubscriptionPlan, type SubscriptionRow, type SubscriptionSeller } from "@/lib/subscription-plans";
 import { downloadSubscriptionInvoice } from "@/lib/subscription-invoice-pdf";
+import { refundEmail } from "@/lib/order-rules";
 import { cn } from "@/lib/utils";
 
 export type MySubscription = { required: boolean; plans: SubscriptionPlan[]; until: string | null; history: SubscriptionRow[]; seller: SubscriptionSeller };
@@ -24,14 +25,29 @@ export function useMySubscription(userId: string | undefined) {
   const [data, setData] = useState<MySubscription | null>(null);
   const [failed, setFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const refresh = useCallback(async () => {
-    if (!userId) return;
+  const asked = useRef(0);
+  const refresh = useCallback(async (): Promise<MySubscription | null> => {
+    if (!userId) return null;
+    const turn = ++asked.current;
     try {
-      setData(await load());
-      setFailed(false);
-      setNow(Date.now());
-    } catch { setFailed(true); }
+      const next = await load();
+      // An older, slower answer must not replace a newer one.
+      if (turn === asked.current) { setData(next); setFailed(false); setNow(Date.now()); }
+      return next;
+    } catch {
+      if (turn === asked.current) setFailed(true);
+      return null;
+    }
   }, [load, userId]);
+  /** After a payment: asks again until the new period is there, even on a weak connection. */
+  const until = data?.until ?? null;
+  const refreshPaid = useCallback(async () => {
+    for (let i = 0; i < 4; i++) {
+      const next = await refresh();
+      if (next?.until && next.until !== until) return;
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }, [refresh, until]);
   useEffect(() => {
     if (!userId) return;
     void refresh();
@@ -45,7 +61,7 @@ export function useMySubscription(userId: string | undefined) {
   }, [refresh, userId]);
   const active = !!data?.until && Date.parse(data.until) > now;
   // Until it has loaded nothing is blocked here: the server decides about every order anyway.
-  return { data, failed, active, blocked: !!data?.required && !active, daysLeft: active ? Math.ceil((Date.parse(data!.until!) - now) / DAY) : 0, refresh };
+  return { data, failed, active, blocked: !!data?.required && !active, daysLeft: active ? Math.ceil((Date.parse(data!.until!) - now) / DAY) : 0, refresh, refreshPaid };
 }
 export type SubscriptionState = ReturnType<typeof useMySubscription>;
 
@@ -67,7 +83,7 @@ function useSubscribe() {
         closeRazorpay();
         resolve(result);
       };
-      const byState = (state: string): Result => state === "paid" ? DONE : state === "refunding" ? { ok: false, message: "This payment is being refunded." } : { ok: false, message: UNSURE };
+      const byState = (state: string): Result => state === "paid" ? DONE : state === "refunding" ? { ok: false, message: "This payment is with our team for a refund. Please don't pay again." } : { ok: false, message: UNSURE };
       const watch = watchPayment({
         check: () => check({ data: { id: p.orderId } }),
         onResolved: (result) => finish(byState(result.state)),
@@ -100,23 +116,26 @@ function useSubscribe() {
   }, [start, verify, check]);
 }
 
-function PlanPicker({ plans, renewFrom, onPaid, cta }: { plans: SubscriptionPlan[]; renewFrom: string | null; onPaid: () => Promise<void>; cta: string }) {
+function PlanPicker({ sub, renewFrom, current, onPaid, cta }: { sub: SubscriptionState; renewFrom: string | null; current?: string | undefined; onPaid?: () => void; cta: string }) {
+  const plans = sub.data?.plans ?? [];
   const subscribe = useSubscribe();
-  const [chosen, setChosen] = useState<PlanId>("monthly");
+  const [chosen, setChosen] = useState<PlanId | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Result | null>(null);
-  const plan = plans.find((p) => p.id === chosen) ?? plans[0];
+  const plan = plans.find((p) => p.id === chosen) ?? plans.find((p) => p.id === (current ?? "monthly")) ?? plans[0];
   if (!plan) return <p className="fx-note">No plans are on sale at the moment.</p>;
   async function pay() {
     setBusy(true);
     setNote(null);
     try {
       const result = await subscribe(plan!);
-      setNote(result);
-      await onPaid();
+      if (!result.ok || !onPaid) setNote(result);
+      if (!result.ok) return void await sub.refresh();
+      onPaid?.();
+      await sub.refreshPaid();
     } catch (e) {
       setNote({ ok: false, message: e instanceof Error ? e.message : "Couldn't start the payment. Please try again." });
-      await onPaid(); // Shows a changed price straight away.
+      await sub.refresh(); // Shows a changed price straight away.
     } finally { setBusy(false); }
   }
   return (
@@ -125,18 +144,19 @@ function PlanPicker({ plans, renewFrom, onPaid, cta }: { plans: SubscriptionPlan
         {plans.map((p) => {
           const monthly = pricePerMonth(p);
           return (
-            <button key={p.id} type="button" role="radio" aria-checked={p.id === plan.id} disabled={busy} onClick={() => setChosen(p.id)} className="sub-plan">
+            <button key={p.id} type="button" role="radio" aria-checked={p.id === plan.id} disabled={busy} onClick={() => { setChosen(p.id); setNote(null); }} className="sub-plan">
               <i aria-hidden="true" />
               <span className="sub-plan-name">{p.name}</span>
               <strong>{rupees(p.price)}</strong>
-              <small>{planPeriod(p)}{monthly && <> · about {rupees(monthly)}/month</>}</small>
+              <small>{planPeriod(p)}</small>
+              {monthly && <small>about {rupees(monthly)}/month</small>}
             </button>
           );
         })}
       </div>
       {note && <p role={note.ok ? "status" : "alert"} className={note.ok ? "rd-notice" : "rd-form-error"}>{note.message}</p>}
       <button type="button" className="rd-btn sub-cta" disabled={busy} onClick={() => void pay()}>
-        {busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Opening payment…</> : `${cta} · ${rupees(plan.price)}`}
+        {busy ? <><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Please wait…</> : `${cta} · ${rupees(plan.price)}`}
       </button>
       <p className="sub-fine"><ShieldCheck aria-hidden="true" /><span>{renewFrom ? `The new period starts when this one ends, on ${subscriptionDate(renewFrom)}. ` : ""}One payment through Razorpay. It never renews or charges you by itself.</span></p>
     </div>
@@ -173,7 +193,7 @@ export function SubscribeDialog({ sub, onClose, onSubscribed }: { sub: Subscript
           <p id="sub-text">Browsing the menu is always free. Choose a plan to order food, online or at the counter. No platform fee on any order.</p>
         </div>
         <div className="sub-body">
-          {sub.data ? <PlanPicker plans={sub.data.plans} renewFrom={null} onPaid={sub.refresh} cta="Subscribe Now" /> : <LoadingPlans sub={sub} />}
+          {sub.data ? <PlanPicker sub={sub} renewFrom={null} cta="Subscribe Now" /> : <LoadingPlans sub={sub} />}
         </div>
       </section>
     </div>,
@@ -190,16 +210,25 @@ function LoadingPlans({ sub }: { sub: SubscriptionState }) {
 const STATUS = { paid: "Paid", refund_pending: "Refund in progress", refunded: "Refunded", created: "Not paid" } as const;
 
 /** Profile > My Subscription: status, renewal, invoices and payment history. */
-export function SubscriptionPage({ sub, customer, onBack }: { sub: SubscriptionState; customer: { name: string; email: string }; onBack: () => void }) {
+export function SubscriptionPage({ sub, customer, paid, onPaid, onBack, onContinue }: { sub: SubscriptionState; customer: { name: string; email: string }; paid: boolean; onPaid: () => void; onBack: () => void; onContinue: () => void }) {
   const { data, active, daysLeft } = sub;
   const [message, setMessage] = useState("");
   const current = data?.history.find((row) => row.status === "paid" && row.starts_at && row.ends_at && Date.parse(row.starts_at) <= Date.now() && Date.parse(row.ends_at) > Date.now());
+  const next = data?.history.filter((row) => row.status === "paid" && row.starts_at && Date.parse(row.starts_at) > Date.now()).sort((a, b) => a.starts_at!.localeCompare(b.starts_at!))[0];
+  const page = useRef<HTMLDivElement>(null);
+  // A payment confirmed late, while this page is open, counts just the same.
+  const seen = useRef<MySubscription | null>(null);
+  useEffect(() => {
+    if (seen.current && data?.until && Date.parse(data.until) > Date.parse(seen.current.until ?? "1970-01-01")) onPaid();
+    seen.current = data;
+  }, [data, onPaid]);
+  useEffect(() => { if (paid) page.current?.closest(".rd-sheet")?.scrollTo?.({ top: 0, behavior: "smooth" }); }, [paid]);
   async function invoice(row: SubscriptionRow) {
     if (!data) return;
     setMessage(await downloadSubscriptionInvoice(row, customer, data.seller) ? "Invoice downloaded as a PDF." : "Could not download the invoice in this browser.");
   }
   return (
-    <div className="fx-order">
+    <div className="fx-order" ref={page}>
       <PageHead title="My Subscription" onBack={onBack} />
       <div className="oz-order-sheet is-flat oz-stagger sub-page">
         {!data ? <LoadingPlans sub={sub} /> : (
@@ -208,11 +237,18 @@ export function SubscriptionPage({ sub, customer, onBack }: { sub: SubscriptionS
               <span aria-hidden="true">{active ? <BadgeCheck /> : <CalendarClock />}</span>
               <div>
                 <h3 className="oz-display">{active ? `${current?.plan_name ?? "Subscription"} active` : data.history.length ? "Subscription ended" : "No subscription yet"}</h3>
-                <p>{active ? `You can order until ${subscriptionDate(data.until!)} · ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left` : data.required ? "Choose a plan to place new orders. Browsing stays free." : "Ordering is open to everyone at the moment."}</p>
+                {active ? (
+                  <>
+                    {paid && <p role="status">Payment received. Thank you!</p>}
+                    <p>You can order until <b>{subscriptionDate(data.until!)}</b></p>
+                    <p>{daysLeft} {daysLeft === 1 ? "day" : "days"} left{next && <> · {next.plan_name} starts on {subscriptionDate(next.starts_at!)}</>}</p>
+                  </>
+                ) : <p>{paid ? "Payment received. Updating your subscription…" : data.required ? "Choose a plan to place new orders. Browsing stays free." : "Ordering is open to everyone at the moment."}</p>}
               </div>
+              {(active || paid) && <button type="button" className="sub-continue" onClick={onContinue}>Continue Ordering<ArrowRight aria-hidden="true" /></button>}
             </section>
             <h3 className="fx-h">{active ? "Renew or extend" : "Choose a plan"}</h3>
-            <PlanPicker plans={data.plans} renewFrom={active ? data.until : null} onPaid={sub.refresh} cta={active ? "Renew" : "Subscribe Now"} />
+            <PlanPicker sub={sub} renewFrom={active ? data.until : null} current={active ? current?.plan_id : undefined} onPaid={onPaid} cta={active ? "Renew" : "Subscribe Now"} />
             <h3 className="fx-h">Payment history</h3>
             {message && <p className="rd-notice" role="status">{message}</p>}
             {!data.history.length ? <p className="fx-note">Your payments and invoices will appear here.</p> : (
@@ -229,6 +265,7 @@ export function SubscriptionPage({ sub, customer, onBack }: { sub: SubscriptionS
                 ))}
               </ul>
             )}
+            {current?.invoice_number && <p className="fx-note">For a refund, email your invoice, payment reference and reason to <a className="font-semibold underline" href={refundEmail(current.invoice_number, current.razorpay_payment_id ?? "")}>official@flamesone.com</a>. HUNGRY Z reviews every request.</p>}
           </>
         )}
       </div>

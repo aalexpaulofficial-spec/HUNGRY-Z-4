@@ -61,6 +61,21 @@ export const REFUND_STATUS_LABELS: Record<string, string> = {
   failed: "Refund failed — our team is on it",
 };
 
+/** What the customer reads under a refund's status. Owed: the payment came in after the order was cancelled. */
+export function refundMessage(status: string, owed = false): string {
+  if (status === "requested") return owed ? "Your payment arrived after this order was cancelled. Our team will approve its refund. You don't need to do anything." : "We are reviewing your request. We'll tell you the decision here and by email.";
+  if (status === "processing") return "Your refund is approved. We aim to complete it within 1–5 business days. Your bank and Razorpay can take longer.";
+  if (status === "processed") return "Razorpay has confirmed your refund. Your bank may take a little longer to show it.";
+  if (status === "failed") return "Razorpay could not complete this refund yet. Our team is checking it. You don't need to do anything.";
+  return "This request was not approved.";
+}
+
+/** A ready-made email to HUNGRY Z for a food order or a subscription invoice. */
+export function refundEmail(number: string, paymentReference = ""): string {
+  const body = `${number.startsWith("HZS") ? "Invoice number" : "Order ID"}: ${number}\nPayment reference: ${paymentReference}\nReason for the refund: \n\nPlease attach the invoice you downloaded from HUNGRY Z.\n`;
+  return `mailto:official@flamesone.com?subject=${encodeURIComponent(`Refund request ${number}`)}&body=${encodeURIComponent(body)}`;
+}
+
 /** Shown before every online payment and repeated in the policies. */
 export const PAYMENT_NOTICE = "Once payment is successful, orders cannot be cancelled directly. Uncollected orders are not eligible for automatic refunds. For exceptional refund requests, contact official@flamesone.com.";
 

@@ -12,7 +12,7 @@ export type BusinessReport = {
   subscriptions: { collected: number; payments: number; refunded: number; gst: number; active: number; plans: { id: PlanId; payments: number; amount: number }[] };
   fees: { food: number; subscriptions: number; estimated: boolean };
   expenses: number;
-  canteens: { id: string; name: string; collected: number; refunded: number; settled: number; due: number }[];
+  canteens: { id: string; name: string; collected: number; refunded: number; held: number; settled: number; due: number }[];
 };
 export type BusinessSettings = { subscription_required: boolean; gst_registered: boolean; gst_rate: number; gstin: string; seller_name: string; seller_address: string };
 export type Expense = { id: string; category: string; amount: number; note: string; spent_on: string };

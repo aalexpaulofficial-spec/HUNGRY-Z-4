@@ -86,7 +86,7 @@ This event participation flow is separate from a normal food order and does not 
 
 ### Refunds
 
-Refund eligibility is reviewed through the application's refund flow; cancellation alone does not establish eligibility. A refund is initiated through the payment provider and remains in progress until provider confirmation is received. The student-facing order details expose refund status, and configured transactional email updates are sent for refund events.
+Nothing refunds a payment by itself. An admin opens a request from the customer's email, or the server opens one when a payment arrives after its order was cancelled or twice for one subscription. Only an admin can approve it (`hungry_approve_refund`, enforced again by the `hz_guard_refund` trigger); the server then sends it to Razorpay with the refund's own ID as the idempotency key. It stays in progress until the verified webhook, or a status check with Razorpay, confirms it (`hungry_finish_refund`). Refunds made directly in Razorpay are recorded too, and money under refund is held back from the canteen's balance. The code is in `src/lib/refunds.server.ts`. The student-facing order details expose refund status, and configured transactional email updates are sent for refund events.
 
 ### Food scan and website help
 

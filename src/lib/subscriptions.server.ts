@@ -3,10 +3,11 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { raiseAlert } from "@/lib/alerts.server";
 import { sendEmailOnce } from "@/lib/mailer.server";
-import { subscriptionPaidEmail, subscriptionRefundedEmail } from "@/lib/email-templates";
+import { subscriptionPaidEmail } from "@/lib/email-templates";
 import {
-  RazorpayError, captureRazorpayPayment, createRazorpayOrder, createRazorpayRefund, fetchRazorpayOrderPayments, fetchRazorpayPayment, razorpayKeys,
+  RazorpayError, captureRazorpayPayment, createRazorpayOrder, fetchRazorpayOrderPayments, fetchRazorpayPayment, razorpayKeys,
 } from "@/lib/razorpay.server";
+import { openRefund } from "@/lib/refunds.server";
 import { rupeesToPaise } from "@/lib/order-rules";
 import { DEFAULT_PLANS, subscriptionDate, type SubscriptionPlan, type SubscriptionRow, type SubscriptionSeller } from "@/lib/subscription-plans";
 
@@ -136,9 +137,8 @@ export async function confirmSubscriptionPayment(razorpayOrderId: string, razorp
   });
   if (error) throw new Error(`Could not activate the subscription: ${error.message}`);
   if (result === "duplicate_payment") {
-    // The same purchase paid twice: the second payment goes straight back.
-    await createRazorpayRefund(pay.id, pay.amount, { hungry_subscription_id: sub.id, reason: "Paid twice" }, `duplicate-${pay.id}`);
-    await raiseAlert({ key: `duplicate-subscription:${pay.id}`, category: "refunds", title: "A subscription was paid twice", detail: `${sub.plan_name}, ₹${sub.amount}. The second payment ${pay.id} is being refunded.` });
+    // The same purchase paid twice. An admin approves the refund of the second payment.
+    await openRefund({ subscriptionId: sub.id, source: "duplicate_payment", reason: "The same subscription was paid twice", razorpayPaymentId: pay.id });
     return { state: "paid" };
   }
   if (result !== "paid" && result !== "already_paid") return { state: "refunding" };
@@ -169,45 +169,4 @@ export async function syncSubscription(sub: Subscription): Promise<{ state: Subs
   }
   const latest = attempts.find((p) => p.status === "created") ?? attempts[0];
   return { state: "unpaid", ...(latest ? { attempt: { status: latest.status, method: latest.method ?? null } } : {}) };
-}
-
-/* ---------------- Refunds, started only by an admin ---------------- */
-export async function refundSubscription(id: string) {
-  const { data: sub } = await db.from("subscriptions").select("*").eq("id", id).maybeSingle() as Result<Subscription | null>;
-  if (!sub?.razorpay_payment_id) throw new Error("This subscription has no payment to refund.");
-  const { data: started, error } = await db.rpc("hungry_refund_subscription", { p_subscription: id, p_state: "refund_pending" });
-  if (error) throw new Error(error.message.includes("refund_latest_first") ? "This customer has a later renewal. Refund that one first." : "Could not start this refund.");
-  if (!started) throw new Error("This subscription has already been refunded.");
-  try {
-    const refund = await createRazorpayRefund(sub.razorpay_payment_id, rupeesToPaise(sub.amount), { hungry_subscription_id: id }, `subscription-${id.slice(0, 13)}-${(sub.razorpay_refund_id ?? "first").slice(-10)}`);
-    await db.from("subscriptions").update({ razorpay_refund_id: refund.id }).eq("id", id);
-    if (refund.status !== "pending") await finishSubscriptionRefund(refund.id, refund.status);
-    return { status: refund.status };
-  } catch (e) {
-    if (e instanceof RazorpayError && e.status >= 400 && e.status < 500) {
-      await db.rpc("hungry_refund_subscription", { p_subscription: id, p_state: "paid" });
-      throw new Error("Razorpay refused this refund, so the subscription stays active.");
-    }
-    // No clear answer: the money may already be on its way, so nothing is undone here.
-    await raiseAlert({ key: `refund-failed:${id}`, category: "refunds", title: "A refund needs attention", detail: `${sub.plan_name} subscription ${sub.invoice_number}, ₹${sub.amount}. Check it in Razorpay.` });
-    throw new Error("Razorpay didn't answer clearly. Check this refund in Razorpay before doing anything else.");
-  }
-}
-
-/** Razorpay's final answer about a refund. Returns false when the refund is not for a subscription. */
-export async function finishSubscriptionRefund(razorpayRefundId: string, outcome: "processed" | "failed", razorpayPaymentId?: string): Promise<boolean> {
-  let { data: sub } = await db.from("subscriptions").select("*").eq("razorpay_refund_id", razorpayRefundId).maybeSingle() as Result<Subscription | null>;
-  // Razorpay can answer before the refund's ID has been saved.
-  if (!sub && razorpayPaymentId) ({ data: sub } = await db.from("subscriptions").select("*").eq("razorpay_payment_id", razorpayPaymentId).eq("status", "refund_pending").maybeSingle() as Result<Subscription | null>);
-  if (!sub) return false;
-  const { data: changed, error } = await db.rpc("hungry_refund_subscription", { p_subscription: sub.id, p_state: outcome === "processed" ? "refunded" : "paid", p_refund_id: razorpayRefundId });
-  if (error) throw new Error(`Could not update the subscription refund: ${error.message}`);
-  if (!changed) return true;
-  if (outcome === "failed") {
-    await raiseAlert({ key: `refund-failed:${sub.id}`, category: "refunds", title: "A refund needs attention", detail: `Razorpay could not refund ${sub.plan_name} subscription ${sub.invoice_number}, ₹${sub.amount}.` });
-    return true;
-  }
-  const who = await person(sub.user_id);
-  if (who.email) await sendEmailOnce("refund_processed", who.email, subscriptionRefundedEmail({ customerName: who.name, plan: sub.plan_name, amount: sub.amount, invoiceNumber: sub.invoice_number ?? "" }), `subscription:${sub.id}:refunded`).catch(() => null);
-  return true;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canteenDecisionEmail, canteenOrderEmail, orderConfirmationEmail, orderStatusEmail, paymentPendingEmail, refundFailedEmail, refundProcessingEmail, registrationConfirmationEmail, supportRequestEmail, welcomeEmail, withEmailTextFooter } from "@/lib/email-templates";
+import { canteenDecisionEmail, canteenOrderEmail, orderConfirmationEmail, orderStatusEmail, paymentPendingEmail, refundFailedEmail, refundApprovedEmail, registrationConfirmationEmail, supportRequestEmail, welcomeEmail, withEmailTextFooter } from "@/lib/email-templates";
 
 const order = {
   customerName: "Asha Student",
@@ -55,12 +55,12 @@ describe("HUNGRY Z order email content", () => {
   it("only includes the pickup code in the ready notification and gives qualified refund timing", () => {
     const placed = orderStatusEmail({ customerName: order.customerName, orderNumber: order.orderNumber, canteenName: order.canteenName, status: "preparing", lines: order.lines, total: order.total, orderType: order.orderType, paymentMethod: order.paymentMethod, paymentStatus: order.paymentStatus, pickupCode: order.pickupCode, counter: order.counter });
     expect(placed.text).not.toContain("4821");
-    const refund = refundProcessingEmail({ customerName: order.customerName, orderNumber: order.orderNumber, amount: 110 });
-    expect(refund.text).toContain("5-7 business days");
-    expect(refund.text).toContain("Razorpay");
+    const about = { customerName: order.customerName, amount: 110, about: `order ${order.orderNumber}`, reference: order.orderNumber };
+    const refund = refundApprovedEmail(about);
+    expect(refund.text).toContain("1–5 business days");
+    expect(refund.text).toContain("Your bank and Razorpay can take longer");
     expect(refund.text).toContain(order.orderNumber);
-    const failed = refundFailedEmail({ customerName: order.customerName, orderNumber: order.orderNumber, amount: 110 });
-    expect(failed.text).toContain("could not initiate the refund");
+    expect(refundFailedEmail(about).text).toContain("could not complete the refund");
   });
 
   it("escapes user submitted support content in the HTML email", () => {

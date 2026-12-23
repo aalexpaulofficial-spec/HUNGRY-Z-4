@@ -9,7 +9,7 @@ const eventSchema = z.object({
   event: z.string().max(80),
   payload: z.object({
     payment: z.object({ entity: z.object({ id: z.string().max(60), order_id: z.string().max(60).nullable().optional() }).passthrough() }).optional(),
-    refund: z.object({ entity: z.object({ id: z.string().max(60), payment_id: z.string().max(60).optional(), status: z.string().optional(), acquirer_data: z.object({ rrn: z.string().nullable().optional(), arn: z.string().nullable().optional(), utr: z.string().nullable().optional() }).passthrough().nullable().optional() }).passthrough() }).optional(),
+    refund: z.object({ entity: z.object({ id: z.string().max(60), payment_id: z.string().max(60).optional(), status: z.string().optional(), acquirer_data: z.object({ rrn: z.string().nullable().optional(), arn: z.string().nullable().optional(), utr: z.string().nullable().optional() }).passthrough().nullable().optional(), amount: z.number().int().optional(), notes: z.union([z.record(z.string(), z.string()), z.array(z.unknown())]).nullable().optional().catch(null) }).passthrough() }).optional(),
   }).passthrough(),
 });
 
@@ -63,6 +63,7 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
         try {
           const orders = await import("@/lib/orders.server");
           const subscriptions = await import("@/lib/subscriptions.server");
+          const refunds = await import("@/lib/refunds.server");
           switch (parsed.event) {
             case "payment.authorized":
             case "payment.captured":
@@ -73,10 +74,8 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
               if (pay?.order_id && !(await subscriptions.confirmSubscriptionPayment(pay.order_id, pay.id))) await orders.recordFailedPayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id });
               break;
             case "refund.processed":
-              if (refund && !(await subscriptions.finishSubscriptionRefund(refund.id, "processed", refund.payment_id))) await orders.finalizeRefund(refund.id, "processed", refund.acquirer_data?.rrn ?? refund.acquirer_data?.arn ?? refund.acquirer_data?.utr ?? null);
-              break;
             case "refund.failed":
-              if (refund && !(await subscriptions.finishSubscriptionRefund(refund.id, "failed", refund.payment_id))) await orders.finalizeRefund(refund.id, "failed");
+              if (refund) await refunds.finishRefund(refund, parsed.event === "refund.processed" ? "processed" : "failed");
               break;
             default:
               break;

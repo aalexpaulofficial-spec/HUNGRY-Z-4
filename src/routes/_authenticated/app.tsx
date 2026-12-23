@@ -9,7 +9,7 @@ import { CanteenDefaultBanner } from "@/components/foodexa/CanteenDefaultBanner"
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
-import { useBackStep } from "@/lib/back-nav";
+import { afterScreensClose, useScreenBack } from "@/lib/phone-back";
 import { supabase } from "@/integrations/supabase/client";
 import { foodImage } from "@/lib/foodexa-images";
 import { ORDER_LABELS, ORDER_STATUSES, MAINTENANCE_MESSAGE, canAcceptOrders, type MenuItem } from "@/lib/access";
@@ -44,7 +44,7 @@ import {
 import {
   ORDER_TYPE_LABELS,
   PAYMENT_METHOD_LABELS,
-  REFUND_STATUS_LABELS,
+  REFUND_STATUS_LABELS, refundEmail, refundMessage,
   allowedPaymentMethods,
   PAYMENT_NOTICE,
   isPaymentLocked,
@@ -120,7 +120,7 @@ type Order = {
   paid_at?: string | null;
   preparing_started_at?: string | null; prep_delay_minutes?: number | null;
 };
-type Refund = { id: string; order_id: string; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; admin_note: string | null; refund_reference: string | null; created_at: string };
+type Refund = { id: string; order_id: string | null; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; admin_note: string | null; refund_reference: string | null; source?: string; created_at: string };
 type Tab = "home" | "menu" | "saved" | "events" | "orders" | "you" | "scan";
 /** HUNGRY AI is hidden from customers for now. Its scanner, server functions and data are untouched; set to true to bring it back. */
 const HUNGRY_AI_VISIBLE: boolean = false;
@@ -171,10 +171,12 @@ function OrderingApp() {
   const [openOrderId, setOpenOrderId] = useSessionState<string | null>("hungry-student-dashboard-order", null);
   const [switching, setSwitching] = useState(false);
   const [subscriptionPage, setSubscriptionPage] = useState(false);
+  const [subscriptionPaid, setSubscriptionPaid] = useState(false);
   const [subscribePopup, setSubscribePopup] = useState(false);
   const [justSubscribed, setJustSubscribed] = useState(false);
   const subscription = useMySubscription(profile?.id);
   const closeSubscribePopup = useCallback(() => setSubscribePopup(false), []);
+  const onSubscriptionPaid = useCallback(() => setSubscriptionPaid(true), []);
   const onSubscribed = useCallback(() => { setSubscribePopup(false); setJustSubscribed(true); }, []);
   const [drawer, setDrawer] = useState(false);
   const [menuIntent, setMenuIntent] = useState<MenuIntent>(null);
@@ -191,25 +193,30 @@ function OrderingApp() {
   const [qrOrder, setQrOrder] = useState<Order | null>(null);
   const [publishedEventCount, setPublishedEventCount] = useState(0);
   const [availabilityNow, setAvailabilityNow] = useState(() => new Date());
-  useBackStep(tab !== "home", () => setTab("home"));
-  useBackStep(!!detail, closeDetail);
-  useBackStep(checkout, () => setCheckout(false));
+  useScreenBack(tab !== "home", () => setTab("home"));
+  useScreenBack(!!detail, closeDetail);
+  useScreenBack(checkout, () => setCheckout(false));
   function closeOrderDetails() {
     setOpenOrderId(null);
     setJustPlacedId(null);
     setNotice("");
     setQrOrder(null);
     setQrOrderMessage("");
-    if (qrOrderId) navigate({ to: "/app", search: {}, replace: true });
+    if (qrOrderId) afterScreensClose(() => navigate({ to: "/app", search: {}, replace: true }));
   }
-  useBackStep(!!openOrderId, closeOrderDetails);
-  useBackStep(switching, () => setSwitching(false));
+  useScreenBack(!!openOrderId, closeOrderDetails);
+  useScreenBack(switching, () => setSwitching(false));
   function closeSubscription() {
     setSubscriptionPage(false);
-    if (openSubscription) navigate({ to: "/app", search: {}, replace: true });
+    if (subscriptionPaid) { setSubscriptionPaid(false); goTab("home"); }
+    if (openSubscription) afterScreensClose(() => navigate({ to: "/app", search: {}, replace: true }));
   }
-  useBackStep(subscriptionPage, closeSubscription);
-  useBackStep(subscribePopup, closeSubscribePopup);
+  function continueOrdering() {
+    closeSubscription();
+    openCart();
+  }
+  useScreenBack(subscriptionPage, closeSubscription);
+  useScreenBack(subscribePopup, closeSubscribePopup);
   const welcome = useServerFn(ensureWelcomeEmail);
   const getOwnOrder = useServerFn(getOwnOrderDetails);
   const getPublishedEventCount = useServerFn(countPublishedFacultyEvents);
@@ -768,7 +775,7 @@ function OrderingApp() {
         />
       </Sheet>
       <Sheet open={subscriptionPage} variant="page">
-        <SubscriptionPage sub={subscription} customer={{ name: profile.full_name, email: profile.email }} onBack={closeSubscription} />
+        <SubscriptionPage sub={subscription} customer={{ name: profile.full_name, email: profile.email }} paid={subscriptionPaid} onPaid={onSubscriptionPaid} onBack={closeSubscription} onContinue={continueOrdering} />
       </Sheet>
       {subscribePopup && <SubscribeDialog sub={subscription} onClose={closeSubscribePopup} onSubscribed={onSubscribed} />}
       <FoodReceivedConfirmationDialog order={foodReceiptQueue[0] ?? null} busy={foodReceiptBusy} error={foodReceiptError} onConfirm={() => void confirmCurrentPrintedOrderReceived()} />
@@ -783,7 +790,7 @@ function CartButton({ count, label, onClick }: { count: number; label: string; o
 
 /** Side menu behind the round menu button on Home. */
 function SideMenu({ open, onClose, profile, canteen, items, onSignOut }: { open: boolean; onClose: () => void; profile: Profile; canteen: Canteen; items: { Icon: typeof User; label: string; badge?: number; onClick: () => void }[]; onSignOut: () => void }) {
-  useBackStep(open, onClose);
+  useScreenBack(open, onClose);
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -1280,12 +1287,12 @@ function failedPaymentMessage(reason?: string) {
   return "Razorpay could not complete this payment. You can retry below or pay at the counter.";
 }
 
-const PAYMENT_TIMED_OUT = "Payment wasn't completed within 1 minute, so this order was cancelled. If money was deducted, don't pay again. We'll confirm your order or refund you automatically.";
+const PAYMENT_TIMED_OUT = "Payment wasn't completed within 1 minute, so this order was cancelled. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you.";
 
 /** What to tell the customer once Razorpay has given a final answer. */
 function settledPayment(state: PaymentCheck["state"]): PayResult | null {
   if (state === "paid") return { ok: true, message: "Payment successful. Order received — your countdown has started." };
-  if (state === "refunding") return { ok: false, message: "Your payment arrived after the time limit, so it is being refunded automatically." };
+  if (state === "refunding") return { ok: false, message: "Your payment arrived after the time limit. Our team will refund it, so please don't pay again." };
   if (state === "cancelled") return { ok: false, message: PAYMENT_TIMED_OUT };
   return null;
 }
@@ -1368,6 +1375,7 @@ function useRazorpayPay() {
 function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocked, onNeedSubscription, canteen, onAdd, onPlaced, onPaymentStarting, onClose }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteen: Canteen; closedMessage: string; subscribed: boolean; unlocked: boolean; onNeedSubscription: () => void; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void; onClose: () => void }) {
   const [step, setStep] = useState<"products" | "purchase">("products");
   const [priceOpen, setPriceOpen] = useState(false);
+  useScreenBack(step === "purchase", () => setStep("products"));
   const toTop = () => document.querySelector(".rd-sheet")?.scrollTo?.({ top: 0 });
   const place = useServerFn(placeOrder);
   const quote = useServerFn(quoteOrder);
@@ -1941,10 +1949,29 @@ function OrderExperienceRating({ order, onFeedback }: { order: Order; onFeedback
   );
 }
 
-/** An email with the Order ID filled in. The customer adds the payment reference and the reason. */
-function refundEmailLink(order: Order) {
-  const body = `Order ID: ${order.order_number}\nPayment reference (from your UPI app, bank or Razorpay message): \nReason for the refund: \n`;
-  return `mailto:official@flamesone.com?subject=${encodeURIComponent(`Refund request ${order.order_number}`)}&body=${encodeURIComponent(body)}`;
+/** An email with everything HUNGRY Z needs. The customer adds the reason and attaches their invoice. */
+function RefundEmailLink({ order }: { order: Order }) {
+  const [reference, setReference] = useState("");
+  useEffect(() => {
+    let active = true;
+    void supabase.from("payments").select("razorpay_payment_id").eq("order_id", order.id).in("status", ["captured", "partially_refunded"]).limit(1).maybeSingle()
+      .then(({ data }) => { if (active && data?.razorpay_payment_id) setReference(data.razorpay_payment_id); });
+    return () => { active = false; };
+  }, [order.id]);
+  return <a className="mt-2 inline-block text-xs font-semibold text-primary-bright underline" href={refundEmail(order.order_number, reference)}>Email official@flamesone.com</a>;
+}
+
+/** What is happening with a refund, in the same words everywhere. */
+function RefundProgress({ refund }: { refund: Refund }) {
+  const owed = refund.source === "late_payment";
+  return (
+    <>
+      <p className="font-semibold text-primary-bright">{owed && refund.status === "requested" ? "Refund under review" : REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{refundMessage(refund.status, owed)}</p>
+      {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground" data-no-translate>{refund.admin_note}</p>}
+      {refund.refund_reference && <p className="mt-1 break-all text-xs text-muted-foreground"><span>Bank reference (RRN/ARN/UTR)</span>: <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
+    </>
+  );
 }
 
 function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady, notice, onNotice, onOrderUpdated, onHome, onBack }: { order: Order; canteenName: string; menu?: MenuItem[]; refund: Refund | null; refundStatusReady: boolean; notice: string; onNotice: (m: string) => void; onOrderUpdated?: (order: Order) => void; onHome?: () => void; onBack: () => void }) {
@@ -2075,23 +2102,12 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 
   const refundPanel = (
     <>
-      {refund && !cancelled && (
-        <div className="rd-notice text-sm">
-          <p className="font-semibold text-primary-bright">{REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
-          {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. We’ll notify and email you when its status changes.</p>}
-          {refund.status === "processing" && <p className="mt-2 text-xs text-muted-foreground">Your refund has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates.</p>}
-          {refund.status === "processed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay has confirmed your refund to the original payment method. Your bank may take additional time to show the credit.</p>}
-          {refund.status === "failed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay could not initiate this refund automatically. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> with your Order ID.</p>}
-          {refund.refund_reference && <p className="mt-2 break-all text-xs text-muted-foreground">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
-          {refund.status === "rejected" && <p className="mt-2 text-xs text-muted-foreground">This request was not approved.</p>}
-          {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground">{refund.admin_note}</p>}
-        </div>
-      )}
+      {refund && !cancelled && <div className="rd-notice text-sm"><RefundProgress refund={refund} /></div>}
       {!refund && order.payment_method === "razorpay" && isPaymentLocked(order) && (
         <div className="rd-notice text-sm">
           <p className="font-semibold">Paid orders can’t be cancelled</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. For an exceptional refund, email us your Order ID, payment reference and reason. HUNGRY Z reviews every request and tells you the decision.</p>
-          <a className="mt-2 inline-block text-xs font-semibold text-primary-bright underline" href={refundEmailLink(order)}>Email official@flamesone.com</a>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. For an exceptional refund, email us your Order ID, downloaded invoice, payment reference and reason. HUNGRY Z reviews every request and tells you the decision.</p>
+          <RefundEmailLink order={order} />
         </div>
       )}
     </>
@@ -2172,17 +2188,10 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       ) : (
         <div className="rd-warn text-sm">
           <p className="font-semibold">This order was cancelled.</p>
-          {order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status) && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Payment wasn&apos;t received. If money was deducted, don&apos;t pay again. We&apos;ll confirm your order or refund you automatically.</p>}
+          {order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status) && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Payment wasn&apos;t received. If money was deducted, don&apos;t pay again. We&apos;ll confirm your order, or our team will refund you.</p>}
           {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
-            <div className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
-              {refund?.status === "processing" && !refund.razorpay_refund_id && <p>We’re checking the refund status with Razorpay for order {order.order_number}. We’ll email you as soon as it is confirmed. Your refund has not yet been confirmed as initiated. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
-              {refund?.status === "processing" && !!refund.razorpay_refund_id && refund.requested_by === "canteen" && <p>Your order was cancelled by the canteen. Your refund has been initiated and will be credited to your original payment method.</p>}
-              {refund?.status === "processing" && !!refund.razorpay_refund_id && refund.requested_by !== "canteen" && <p>Your refund for order {order.order_number} has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
-              {refund?.status === "processed" && <p>Razorpay has successfully processed your refund for order {order.order_number}. Your bank may need a little more time to show the credit. We’ll email you with the refund details.</p>}
-              {refund?.status === "failed" && <p>Razorpay could not initiate the refund for order {order.order_number}. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
-              {refund?.status === "requested" && <p>Your refund request for order {order.order_number} is being reviewed. We’ll email you when its status changes.</p>}
-              {!refund && <p>We’re checking the refund status for order {order.order_number}. We’ll email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}
-              {refund?.refund_reference && <p className="break-all">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
+            <div className="mt-2">
+              {refund ? <RefundProgress refund={refund} /> : <p className="text-xs leading-relaxed text-muted-foreground">We’re checking the refund for this order. Need help? Email official@flamesone.com with your Order ID.</p>}
             </div>
           )}
         </div>

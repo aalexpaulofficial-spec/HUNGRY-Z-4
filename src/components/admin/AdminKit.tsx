@@ -44,7 +44,7 @@ export function SearchBox({ label, value, onChange }: { label: string; value: st
   return <div className="ad-search"><Search aria-hidden="true" /><input type="search" aria-label={label} placeholder={label} value={value} onChange={(event) => onChange(event.target.value)} data-no-draft /></div>;
 }
 
-export type Ask = { title: string; text: string; confirm: string; note?: string; run: (note: string) => Promise<void> };
+export type Ask = { title: string; text: string; confirm: string; note?: string; noteNeeded?: boolean; run: (note: string) => Promise<void> };
 /** Confirmation for actions that email someone, move money or can't be undone. Nothing runs if it is closed. */
 export function AskDialog({ ask, onClose }: { ask: Ask; onClose: () => void }) {
   const [note, setNote] = useState("");
@@ -74,7 +74,7 @@ export function AskDialog({ ask, onClose }: { ask: Ask; onClose: () => void }) {
         {ask.note && <textarea className="rd-input" rows={3} maxLength={300} aria-label={ask.note} placeholder={ask.note} value={note} onChange={(event) => setNote(event.target.value)} data-no-draft />}
         <div className="ad-dialog-actions">
           <button ref={cancel} type="button" className="rd-btn-outline" onClick={onClose}>Cancel</button>
-          <button type="button" className="rd-btn" onClick={() => { onClose(); void ask.run(note.trim()); }}>{ask.confirm}</button>
+          <button type="button" className="rd-btn" disabled={!!ask.noteNeeded && note.trim().length < 3} onClick={() => { onClose(); void ask.run(note.trim()); }}>{ask.confirm}</button>
         </div>
       </section>
     </div>,

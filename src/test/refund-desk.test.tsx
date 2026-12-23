@@ -1,0 +1,80 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
+
+const h = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], calls: [] as [string, unknown][] }));
+vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
+vi.mock("@/lib/hungry.functions", () => {
+  const fn = (name: string, result: unknown) => (input?: { data: unknown }) => { h.calls.push([name, input?.data]); return Promise.resolve(result); };
+  return new Proxy({
+    approveRefund: fn("approve", { status: "processing" }), rejectRefund: fn("reject", { emailed: true }), checkRefundStatus: fn("check", { status: "processed" }),
+    checkOpenRefunds: fn("catchUp", { changed: 0 }), openRefundRequest: fn("open", { ok: true, orderNumber: "HZ-1", emailed: true }),
+  } as Record<string, unknown>, { get: (t, k: string) => t[k] ?? (k === "then" ? undefined : fn(k, {})), has: () => true });
+});
+vi.mock("@/integrations/supabase/client", () => {
+  const list = () => { const q = { select: () => q, order: () => q, limit: () => Promise.resolve({ data: h.rows, error: null }), in: () => Promise.resolve({ data: [{ id: "u1", full_name: "Ravi" }] }) }; return q; };
+  const channel = { on: () => channel, subscribe: () => channel };
+  return { supabase: { from: list, channel: () => channel, removeChannel: vi.fn() } };
+});
+vi.mock("@/components/maps/LocationPreview", () => ({ LocationPreview: () => null }));
+
+import { RefundsPanel } from "@/components/admin/AdminPanels";
+
+const row = (id: string, status: string, more: object = {}) => ({ id, order_id: "o", subscription_id: null, user_id: "u1", amount: 120, reason: "Unsafe food", status, source: "request", razorpay_refund_id: null, refund_reference: null, admin_note: null, retry_of: null, created_at: "2026-12-01T10:00:00Z", orders: { order_number: `HZ-${id}`, customer_name: "Asha", status: "placed" }, subscriptions: null, ...more });
+const show = async (rows: Record<string, unknown>[], invoice?: string) => { h.rows = rows; render(<RefundsPanel onChanged={async () => undefined} {...(invoice ? { invoice } : {})} />); await waitFor(() => expect(screen.queryByLabelText("Loading")).not.toBeInTheDocument()); };
+const called = (name: string) => h.calls.filter(([n]) => n === name).map(([, data]) => data);
+beforeEach(() => { h.calls.length = 0; });
+
+describe("the refund desk", () => {
+  it("asks before sending money, then sends one approval", async () => {
+    await show([row("a", "requested")]);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(called("approve")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Approve and refund" }));
+    await waitFor(() => expect(called("approve")).toEqual([{ id: "a" }]));
+    expect(await screen.findByText(/Approved and sent to Razorpay/)).toBeInTheDocument();
+  });
+  it("needs a reason to decline", async () => {
+    await show([row("a", "requested")]);
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    const confirm = screen.getAllByRole("button", { name: "Decline" }).at(-1)!;
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Reason \(sent/), { target: { value: "Food was collected" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(called("reject")).toEqual([{ id: "a", note: "Food was collected" }]));
+  });
+  it("offers no decline for money that is owed", async () => {
+    await show([row("a", "requested", { source: "late_payment" })]);
+    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+    expect(screen.getByText(/can only be approved/)).toBeInTheDocument();
+  });
+  it("keeps a retried failure as history and flags an overdue or unclear refund", async () => {
+    await show([row("retry", "processing", { retry_of: "old", razorpay_refund_id: "rfnd_1", due_on: "2020-01-01" }), row("old", "failed"), row("unclear", "processing")]);
+    expect(screen.getByText("Nothing needs a decision")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /In progress/ }));
+    expect(screen.getByText("Past target date")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Check with Razorpay" })[0]!);
+    expect(await screen.findByText("Razorpay has completed this refund.")).toBeInTheDocument();
+  });
+  it("opens a request with the invoice from Subscriptions", async () => {
+    await show([], "HZS2026-000012");
+    expect(screen.getByLabelText(/Order ID or subscription invoice/)).toHaveValue("HZS2026-000012");
+    fireEvent.change(screen.getByLabelText("Payment reference"), { target: { value: "pay_1" } });
+    fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Charged in error" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Open request" }));
+    await waitFor(() => expect(called("open")).toEqual([{ orderNumber: "HZS2026-000012", paymentReference: "pay_1", reason: "Charged in error", invoiceReceived: true }]));
+  });
+});
+
+describe("refund messages for customers", () => {
+  it("exist in every app language", async () => {
+    const { refundMessage } = await import("@/lib/order-rules");
+    const { translateDashboardText } = await import("@/lib/dashboard-language");
+    await (await import("@/lib/dashboard-translations")).loadTamilMalayalam();
+    const texts = [...["requested", "processing", "processed", "failed", "rejected"].map((s) => refundMessage(s)), refundMessage("requested", true), "Refund under review",
+      "This payment is with our team for a refund. Please don't pay again.", "For a refund, email your invoice, payment reference and reason to", "Your payment arrived after the time limit. Our team will refund it, so please don't pay again.",
+      "Payment wasn't received. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you."];
+    for (const language of ["hi", "kn", "ta", "ml"] as const) for (const text of texts) expect(translateDashboardText(text, language), `${language}: ${text}`).not.toBe(text);
+  });
+});

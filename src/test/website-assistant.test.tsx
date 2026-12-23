@@ -20,11 +20,11 @@ describe("HUNGRY Z website help chat", () => {
     expect(getWebsiteAssistantAnswer("How do I track my order?", "en")).toContain("Track the order in Orders");
     expect(getWebsiteAssistantAnswer("How can I contact support?", "en")).toContain("official@flamesone.com");
     const refund = getWebsiteAssistantAnswer("When will my refund arrive?", "en");
-    expect(refund).toContain("5–7 business working days");
+    expect(refund).toContain("1–5 business days");
     expect(refund).toContain("gateway confirmation");
     expect(refund).toContain("not refunded automatically");
-    expect(getWebsiteAssistantAnswer("रिफंड में कितना समय लगता है?", "hi")).toContain("5–7 व्यावसायिक कार्यदिवस");
-    expect(getWebsiteAssistantAnswer("ಮರುಪಾವತಿ ಎಷ್ಟು ದಿನಗಳಲ್ಲಿ ಬರುತ್ತದೆ?", "kn")).toContain("5–7 ವ್ಯವಹಾರಿಕ ಕೆಲಸದ ದಿನಗಳಲ್ಲಿ");
+    expect(getWebsiteAssistantAnswer("रिफंड में कितना समय लगता है?", "hi")).toContain("1–5 कार्यदिवस");
+    expect(getWebsiteAssistantAnswer("ಮರುಪಾವತಿ ಎಷ್ಟು ದಿನಗಳಲ್ಲಿ ಬರುತ್ತದೆ?", "kn")).toContain("1–5 ಕೆಲಸದ ದಿನಗಳಲ್ಲಿ");
   });
 
   it("runs English, Hindi and Kannada conversations using localized suggested questions", () => {
@@ -53,7 +53,7 @@ describe("HUNGRY Z website help chat", () => {
     expect(screen.getByText(/ಸೈನ್ ಇನ್ ಮಾಡಿ/)).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "ಮರುಪಾವತಿ ಎಷ್ಟು ದಿನಗಳಲ್ಲಿ ಬರುತ್ತದೆ?" } });
     fireEvent.submit(screen.getByRole("textbox").closest("form")!);
-    expect(screen.getByText(/5–7 ವ್ಯವಹಾರಿಕ ಕೆಲಸದ ದಿನಗಳಲ್ಲಿ/)).toBeInTheDocument();
+    expect(screen.getByText(/1–5 ಕೆಲಸದ ದಿನಗಳಲ್ಲಿ/)).toBeInTheDocument();
   });
 
   it("keeps chat surfaces readable through theme switches and viewport-bounded on small screens", () => {

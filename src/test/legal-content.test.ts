@@ -44,7 +44,9 @@ describe("published HUNGRY Z legal content", () => {
 
   it("states refund review, timing and Razorpay confirmation", () => {
     const refund = lower(refundPolicy);
-    expect(refund).toContain("5–7 business working days");
+    expect(refund).toContain("1–5 business days after approval");
+    expect(refund).not.toMatch(/is refunded automatically|starts a full refund automatically|5–7/);
+    expect(refund).toContain("invoice");
     expect(refund).toContain("razorpay");
     expect(refund).toMatch(/review/);
   });

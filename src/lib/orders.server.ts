@@ -9,13 +9,13 @@ import {
   RazorpayError,
   captureRazorpayPayment,
   createRazorpayOrder,
-  createRazorpayRefund,
   fetchRazorpayOrderPayments,
   fetchRazorpayPayment,
   razorpayKeys,
   type RzpPayment,
 } from "@/lib/razorpay.server";
-import { paymentSecondsLeft, rupeesToPaise } from "@/lib/order-rules";
+import { openRefund } from "@/lib/refunds.server";
+import { isPaymentLocked, paymentSecondsLeft, rupeesToPaise } from "@/lib/order-rules";
 
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type OrderLine = { id: string; name: string; price: number; qty: number };
@@ -237,6 +237,8 @@ export type PaymentOutcome = { state: "paid" | "processing" | "failed" | "refund
 export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpayPaymentId: string; signatureVerified: boolean }): Promise<PaymentOutcome> {
   const { data: order } = await db.from("orders").select("*").eq("razorpay_order_id", p.razorpayOrderId).maybeSingle();
   if (!order) throw new Error("No HUNGRY Z order matches this payment.");
+  // Cancelled, and its money is already under refund: nothing new to confirm.
+  if (order.status === "cancelled" && isPaymentLocked(order)) return { state: "refunding", orderId: order.id };
   let pay = await fetchRazorpayPayment(p.razorpayPaymentId);
   if (pay.order_id !== p.razorpayOrderId) throw new Error("This payment does not belong to the order.");
 
@@ -261,7 +263,7 @@ export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpa
     await recordFailedPayment({ razorpayOrderId: p.razorpayOrderId, razorpayPaymentId: pay.id, payment: pay });
     return { state: "failed", orderId: order.id };
   }
-  const paymentRowId = await upsertPayment(order, pay, p.signatureVerified);
+  await upsertPayment(order, pay, p.signatureVerified);
   if (pay.status !== "captured") return { state: "processing", orderId: order.id };
 
   const marked = await db.rpc("hungry_mark_order_paid", { p_order: order.id });
@@ -278,8 +280,8 @@ export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpa
     return { state: "paid", orderId: order.id, emailSent: email.skipped ? undefined : email.sent && email.ownerSent };
   }
   if (result === "refund") {
-    // Paid too late, or after the customer cancelled or ordered again — return the money automatically.
-    await refundLatePayment(order, paymentRowId);
+    // Paid too late, or after the customer cancelled or ordered again. An admin approves the refund.
+    await openRefund({ orderId: order.id, source: "late_payment", reason: "Paid after the order was cancelled", razorpayPaymentId: pay.id });
     return { state: "refunding", orderId: order.id };
   }
   throw new Error("Order could not be confirmed.");
@@ -297,6 +299,7 @@ export type OrderPaymentCheck = {
  * before reporting back. Safe to call repeatedly.
  */
 export async function syncOrderPayment(order: Order): Promise<OrderPaymentCheck> {
+  if (order.status === "cancelled" && isPaymentLocked(order)) return { state: "refunding" };
   if (order.payment_status === "paid") return { state: "paid" };
   if (order.payment_status === "refund_pending" || order.payment_status === "refunded") return { state: "refunding" };
   const unpaid = order.status === "cancelled" ? "cancelled" as const : "unpaid" as const;
@@ -392,171 +395,6 @@ export async function recordFailedPayment(p: { razorpayOrderId: string; razorpay
     ? await sendEmailOnce("payment_failed", who.email, T.paymentFailedEmail({ customerName: order.customer_name, orderNumber: order.order_number, total: order.total, reason }), `payment:${pay.id}:customer-failed`)
     : { sent: true };
   return { state: "failed" as const, orderId: order.id, notificationsSent: notification.sent, failureReason: reason };
-}
-
-/* ---------------- Refunds ---------------- */
-export async function createRefundRequest(p: { order: Order; amount: number; reason: string; requestedBy: "customer" | "canteen" | "admin" | "system" }) {
-  const { data, error } = await db
-    .from("refunds")
-    .insert({ order_id: p.order.id, user_id: p.order.user_id, amount: p.amount, reason: p.reason, requested_by: p.requestedBy })
-    .select("*")
-    .single();
-  if (error) {
-    if (error.code === "23505") throw new Error("A refund is already in progress for this order.");
-    throw new Error("Could not create refund request.");
-  }
-  let customerEmailSent = false;
-  if (p.requestedBy === "customer") {
-    const who = await customer(p.order.user_id);
-    if (who.email) {
-      const result = await sendEmailOnce("refund_requested", who.email, T.refundRequestedEmail({ customerName: p.order.customer_name, orderNumber: p.order.order_number, amount: p.amount }), data.id);
-      customerEmailSent = result.sent;
-    }
-  }
-  return { ...data, customerEmailSent };
-}
-
-function bankRefundReference(refund: { acquirer_data?: { rrn?: string | null; arn?: string | null; utr?: string | null } | null }) {
-  const data = refund.acquirer_data;
-  return data?.rrn?.trim() || data?.arn?.trim() || data?.utr?.trim() || null;
-}
-
-/** A customer is still waiting for money: the only refund news that reaches the official inbox. */
-const refundAlert = (orderNumber: string, refund: { id: string; amount: number }, detail: string) =>
-  raiseAlert({ key: `refund-failed:${refund.id}`, category: "refunds", title: "A refund needs attention", detail: `${orderNumber}, ₹${refund.amount}. ${detail}` });
-
-/** Sends the refund to Razorpay. Only one caller can move a refund into processing. */
-export async function startRefund(refundId: string) {
-  const { data: previous } = await db.from("refunds").select("*").eq("id", refundId).maybeSingle();
-  if (!previous) throw new Error("This refund wasn't found.");
-  // A final gateway failure is a completed attempt. Create a fresh attempt
-  // when an admin explicitly retries it.
-  if (previous.status === "failed" && previous.razorpay_refund_id) {
-    const { data: retry, error } = await db.from("refunds").insert({
-      order_id: previous.order_id,
-      user_id: previous.user_id,
-      amount: previous.amount,
-      reason: previous.reason,
-      requested_by: previous.requested_by,
-      admin_note: `Retry of Razorpay refund ${previous.razorpay_refund_id}`,
-    }).select("id").single();
-    if (error || !retry) throw new Error("Could not create a new refund attempt.");
-    return startRefund(retry.id);
-  }
-  const { data: r } = await db.from("refunds").update({ status: "processing" }).eq("id", refundId).in("status", ["requested", "failed"]).select("*").maybeSingle();
-  if (!r) throw new Error("This refund isn't waiting to be processed.");
-  const order = await getOrder(r.order_id);
-  if (!order) throw new Error("Order not found");
-  const { data: pay } = await db
-    .from("payments")
-    .select("*")
-    .eq("order_id", order.id)
-    .eq("status", "captured")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const who = await customer(order.user_id);
-  if (!pay) {
-    await db.from("refunds").update({ status: "failed", admin_note: "No captured payment found for this order" }).eq("id", r.id);
-    if (who.email) await sendEmailOnce("refund_failed", who.email, T.refundFailedEmail({ customerName: order.customer_name, orderNumber: order.order_number, amount: r.amount }), r.id);
-    await refundAlert(order.order_number, r, "No captured payment was found for this order.");
-    throw new Error("No captured payment found for this order.");
-  }
-  try {
-    const rf = await createRazorpayRefund(pay.razorpay_payment_id, rupeesToPaise(r.amount), { hungry_refund_id: r.id, order_number: order.order_number }, r.id);
-    const refundReference = bankRefundReference(rf);
-    let { error: saveRefundError } = await db.from("refunds").update({ razorpay_refund_id: rf.id, payment_id: pay.id, refund_reference: refundReference }).eq("id", r.id);
-    // Keep the refund path working during a rolling database migration; the
-    // Razorpay ID is still stored so the refund can be reconciled safely.
-    if (saveRefundError) {
-      const fallback = await db.from("refunds").update({ razorpay_refund_id: rf.id, payment_id: pay.id }).eq("id", r.id);
-      saveRefundError = fallback.error;
-    }
-    if (saveRefundError) throw new Error("Razorpay accepted the refund, but the refund record could not be updated. Retry from the admin dashboard.");
-    // Stop the kitchen and return stock/coupon if the food wasn't collected yet.
-    await db.rpc("hungry_release_order", { p_order: order.id });
-    if (rf.status === "failed") {
-      await finalizeRefund(rf.id, "failed");
-      return { razorpayRefundId: rf.id, status: rf.status };
-    }
-    if (rf.status === "processed") {
-      await finalizeRefund(rf.id, "processed", refundReference);
-      return { razorpayRefundId: rf.id, status: rf.status };
-    }
-    const { error: paymentStatusError } = await db.from("orders").update({ payment_status: "refund_pending" }).eq("id", order.id);
-    if (paymentStatusError) throw new Error("Razorpay accepted the refund, but the order payment status could not be updated.");
-    if (who.email) {
-      const processingEmail = r.requested_by === "canteen"
-        ? T.canteenCancelledRefundEmail({ customerName: order.customer_name, orderNumber: order.order_number, amount: r.amount, refundReference })
-        : T.refundProcessingEmail({ customerName: order.customer_name, orderNumber: order.order_number, amount: r.amount, refundReference });
-      await sendEmailOnce("refund_processing", who.email, processingEmail, r.id);
-    }
-    return { razorpayRefundId: rf.id, status: rf.status };
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    const { data: latest } = await db.from("refunds").select("razorpay_refund_id").eq("id", r.id).maybeSingle();
-    const gatewayAccepted = Boolean(latest?.razorpay_refund_id);
-    const ambiguous = !gatewayAccepted && (!(e instanceof RazorpayError) || msg.includes("Razorpay accepted the refund"));
-    const definitivelyFailed = !gatewayAccepted && !ambiguous;
-    await db.from("refunds").update({ ...(definitivelyFailed ? { status: "failed" } : {}), admin_note: msg.slice(0, 480) }).eq("id", r.id).eq("status", "processing");
-    if (who.email && definitivelyFailed) await sendEmailOnce("refund_failed", who.email, T.refundFailedEmail({ customerName: order.customer_name, orderNumber: order.order_number, amount: r.amount }), r.id);
-    await refundAlert(order.order_number, r, `${gatewayAccepted || ambiguous ? "Razorpay may have accepted it: check the refund in Razorpay before retrying." : "Razorpay refused it."} ${msg.slice(0, 200)}`);
-    throw new Error(gatewayAccepted || ambiguous ? "The refund result is being checked. HUNGRY Z has been notified and will email you with an update." : "Razorpay couldn't start this refund. HUNGRY Z has been notified and will review it.");
-  }
-}
-
-/** Applies the final refund result reported by Razorpay. Idempotent. */
-export async function finalizeRefund(razorpayRefundId: string, outcome: "processed" | "failed", refundReference?: string | null) {
-  let { data: r } = await db
-    .from("refunds")
-    .update({ status: outcome, ...(refundReference ? { refund_reference: refundReference } : {}) })
-    .eq("razorpay_refund_id", razorpayRefundId)
-    .eq("status", "processing")
-    .select("*")
-    .maybeSingle();
-  if (!r && refundReference) {
-    const fallback = await db.from("refunds").update({ status: outcome }).eq("razorpay_refund_id", razorpayRefundId).eq("status", "processing").select("*").maybeSingle();
-    r = fallback.data;
-  }
-  if (!r) return false;
-  const order = await getOrder(r.order_id);
-  if (!order) return false;
-  const who = await customer(order.user_id);
-  if (outcome === "processed") {
-    await db.from("orders").update({ payment_status: "refunded" }).eq("id", order.id);
-    if (r.payment_id) {
-      const { data: pay } = await db.from("payments").select("amount_paise").eq("id", r.payment_id).maybeSingle();
-      await db
-        .from("payments")
-        .update({ status: pay && rupeesToPaise(r.amount) < pay.amount_paise ? "partially_refunded" : "refunded" })
-        .eq("id", r.payment_id);
-    }
-    if (who.email)
-      await sendEmailOnce("refund_processed", who.email, T.refundProcessedEmail({ customerName: order.customer_name, orderNumber: order.order_number, amount: r.amount, refundReference: refundReference ?? r.refund_reference }), r.id);
-  } else if (who.email) {
-    await db.from("orders").update({ payment_status: "paid" }).eq("id", order.id).eq("payment_status", "refund_pending");
-    await sendEmailOnce("refund_failed", who.email, T.refundFailedEmail({ customerName: order.customer_name, orderNumber: order.order_number, amount: r.amount }), r.id);
-  } else {
-    await db.from("orders").update({ payment_status: "paid" }).eq("id", order.id).eq("payment_status", "refund_pending");
-  }
-  if (outcome === "failed") await refundAlert(order.order_number, r, `Razorpay reported that refund ${razorpayRefundId} failed.`);
-  return true;
-}
-
-async function refundLatePayment(order: Order, paymentRowId: string) {
-  let refundId: string | null = null;
-  try {
-    const r = await createRefundRequest({ order, amount: order.total, reason: "Paid after the order expired or was cancelled", requestedBy: "system" });
-    refundId = r.id;
-  } catch {
-    return; // a refund already exists for this order
-  }
-  await db.from("refunds").update({ payment_id: paymentRowId }).eq("id", refundId);
-  try {
-    await startRefund(refundId);
-  } catch (e) {
-    console.error("[orders] automatic refund failed", e instanceof Error ? e.message : e);
-  }
 }
 
 export async function sendWelcomeOnce(userId: string) {

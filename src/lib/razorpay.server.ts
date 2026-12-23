@@ -55,6 +55,8 @@ export type RzpRefund = {
   amount: number;
   status: "pending" | "processed" | "failed";
   acquirer_data?: { rrn?: string | null; arn?: string | null; utr?: string | null } | null;
+  /** Razorpay sends an empty list when there are none. */
+  notes?: Record<string, string> | unknown[] | null;
 };
 
 export function createRazorpayOrder(p: { amountPaise: number; receipt: string; notes: Record<string, string> }) {
@@ -77,4 +79,12 @@ export function captureRazorpayPayment(paymentId: string, amountPaise: number) {
 
 export function createRazorpayRefund(paymentId: string, amountPaise: number, notes: Record<string, string>, idempotencyKey: string) {
   return call<RzpRefund>("POST", `/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", notes }, { "X-Refund-Idempotency": idempotencyKey });
+}
+
+export function fetchRazorpayRefund(refundId: string) {
+  return call<RzpRefund>("GET", `/refunds/${encodeURIComponent(refundId)}`);
+}
+
+export async function fetchRazorpayPaymentRefunds(paymentId: string) {
+  return (await call<{ items?: RzpRefund[] }>("GET", `/payments/${encodeURIComponent(paymentId)}/refunds?count=100`)).items ?? [];
 }

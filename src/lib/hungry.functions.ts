@@ -1094,56 +1094,74 @@ export const setCouponActive = createServerFn({ method: "POST" })
 export const openRefundRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
-    orderNumber: z.string().trim().toUpperCase().min(4, "Enter the Order ID").max(40),
+    orderNumber: z.string().trim().toUpperCase().min(4, "Enter the Order ID or invoice number").max(40),
     paymentReference: z.string().trim().min(4, "Enter the payment reference").max(80),
-    reason: z.string().trim().min(3, "Enter the reason").max(380),
+    reason: z.string().trim().min(3, "Enter the reason").max(480),
+    invoiceReceived: z.boolean().refine((on) => on, "Check that the customer attached their invoice."),
   }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const db = await admin();
+    const loose = db as unknown as { from: (table: string) => any };
+    const { openRefund } = await import("@/lib/refunds.server");
+    const request = { source: "request" as const, reason: data.reason, paymentReference: data.paymentReference, invoiceReceived: data.invoiceReceived };
+    const wrongPayment = "This payment reference belongs to a different purchase. Please check it.";
+    const paymentId = /^pay_/i.test(data.paymentReference) ? data.paymentReference : null;
+    if (data.orderNumber.startsWith("HZS")) {
+      const { data: s } = await loose.from("subscriptions").select("id,razorpay_payment_id").eq("invoice_number", data.orderNumber).maybeSingle();
+      if (!s) throw new Error("No subscription has this invoice number.");
+      if (paymentId && s.razorpay_payment_id !== paymentId) throw new Error(wrongPayment);
+      const opened = await openRefund({ ...request, subscriptionId: s.id });
+      return { ok: true, id: opened!.refund.id, orderNumber: data.orderNumber, emailed: opened!.emailed };
+    }
     const { data: o } = await db.from("orders").select("*").eq("order_number", data.orderNumber).maybeSingle();
     if (!o) throw new Error("No order has this Order ID.");
     if (!canOpenRefund(o)) throw new Error("Only an order paid online, and not already refunded, can be refunded here.");
-    if (/^pay_/i.test(data.paymentReference)) {
-      const { data: payment } = await db.from("payments").select("id").eq("order_id", o.id).eq("razorpay_payment_id", data.paymentReference).maybeSingle();
-      if (!payment) throw new Error("This payment reference belongs to a different order. Please check it.");
+    if (paymentId) {
+      const { data: payment } = await db.from("payments").select("id").eq("order_id", o.id).eq("razorpay_payment_id", paymentId).maybeSingle();
+      if (!payment) throw new Error(wrongPayment);
     }
-    const { createRefundRequest } = await import("@/lib/orders.server");
-    const refund = await createRefundRequest({ order: o, amount: o.total, reason: `${data.reason} (Payment reference: ${data.paymentReference})`, requestedBy: "customer" });
-    return { ok: true, id: refund.id, orderNumber: o.order_number };
+    const opened = await openRefund({ ...request, orderId: o.id });
+    return { ok: true, id: opened!.refund.id, orderNumber: o.order_number, emailed: opened!.emailed };
   });
+
+const refundId = (input: unknown) => z.object({ id: z.string().uuid() }).parse(input);
 
 export const approveRefund = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .inputValidator(refundId)
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
-    const { startRefund } = await import("@/lib/orders.server");
-    return startRefund(data.id);
+    const refunds = await import("@/lib/refunds.server");
+    return refunds.approveRefund(data.id, context.userId);
   });
 
 export const rejectRefund = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), note: z.string().trim().max(500).default("") }).parse(input))
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), note: z.string().trim().min(3, "Enter the reason. The customer will see it.").max(480) }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
-    const db = await admin();
-    const { data: r } = await db
-      .from("refunds")
-      .update({ status: "rejected", admin_note: data.note || null })
-      .eq("id", data.id)
-      .eq("status", "requested")
-      .select("*")
-      .maybeSingle();
-    if (!r) throw new Error("This refund isn't awaiting review.");
-    const { data: o } = await db.from("orders").select("order_number, customer_name, user_id").eq("id", r.order_id).maybeSingle();
-    const { data: p } = await db.from("profiles").select("email").eq("id", r.user_id).maybeSingle();
-    if (o && p?.email) {
-      const { sendEmail } = await import("@/lib/mailer.server");
-      const { refundRejectedEmail } = await import("@/lib/email-templates");
-      await sendEmail("refund_rejected", p.email, refundRejectedEmail({ customerName: o.customer_name, orderNumber: o.order_number, amount: r.amount, note: data.note }), r.id);
-    }
-    return { ok: true };
+    const refunds = await import("@/lib/refunds.server");
+    return refunds.rejectRefund(data.id, context.userId, data.note);
+  });
+
+/** Asks Razorpay what happened to an approved refund. */
+export const checkRefundStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(refundId)
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const refunds = await import("@/lib/refunds.server");
+    return refunds.checkRefund(data.id);
+  });
+
+/** Runs when an admin opens Refunds, in case a webhook was lost. Never sends money. */
+export const checkOpenRefunds = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const refunds = await import("@/lib/refunds.server");
+    return refunds.checkOpenRefunds();
   });
 
 /* ---------------- Customers ---------------- */
@@ -1496,7 +1514,7 @@ export const verifySubscriptionPayment = createServerFn({ method: "POST" })
     await ownSubscription(context.userId, { razorpayOrderId: data.razorpayOrderId });
     const { verifyCheckoutSignature } = await import("@/lib/razorpay-signature");
     const valid = await verifyCheckoutSignature({ orderId: data.razorpayOrderId, paymentId: data.razorpayPaymentId, signature: data.signature, secret: (process.env["RAZORPAY_KEY_SECRET"] ?? "").trim() });
-    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically or refunded.");
+    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically, or our team will refund it.");
     const outcome = await confirmSubscriptionPayment(data.razorpayOrderId, data.razorpayPaymentId);
     if (!outcome) throw new Error("Subscription not found");
     return outcome;
@@ -1568,15 +1586,6 @@ export const deleteBusinessEntry = createServerFn({ method: "POST" })
     await assertAdmin(context);
     const { deleteEntry } = await import("@/lib/business.server");
     return deleteEntry(data.kind, data.id);
-  });
-
-export const refundSubscriptionPayment = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
-  .handler(async ({ data, context }) => {
-    await assertAdmin(context);
-    const { refundSubscription } = await import("@/lib/subscriptions.server");
-    return refundSubscription(data.id);
   });
 
 const linesSchema = z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(1).max(20) })).min(1).max(30);
@@ -1797,7 +1806,7 @@ export const verifyRazorpayPayment = createServerFn({ method: "POST" })
       signature: data.signature,
       secret: (process.env["RAZORPAY_KEY_SECRET"] ?? "").trim(),
     });
-    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically or refunded.");
+    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically, or our team will refund it.");
     const { confirmOnlinePayment } = await import("@/lib/orders.server");
     return confirmOnlinePayment({ razorpayOrderId: data.razorpayOrderId, razorpayPaymentId: data.razorpayPaymentId, signatureVerified: true });
   });

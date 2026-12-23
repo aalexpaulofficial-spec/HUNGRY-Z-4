@@ -32,6 +32,8 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   const [apps, setApps] = useState<Application[] | null>(null);
   const [canteens, setCanteens] = useState<Canteen[] | null>(null);
   const [waiting, setWaiting] = useState({ locations: 0, refunds: 0 });
+  // The invoice an admin chose in Subscriptions, ready in the refund form.
+  const [refundFor, setRefundFor] = useState("");
   const [loadError, setLoadError] = useState(false);
   // Goes up whenever something new is recorded, so the open page reloads what it shows.
   const [version, setVersion] = useState(0);
@@ -69,7 +71,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
 
   const counts: Partial<Record<Tab, number>> = { pending: apps?.filter((a) => a.status === "pending").length ?? 0, locations: waiting.locations, refunds: waiting.refunds };
   const current = TABS.find((item) => item.id === tab) ?? TABS[0]!;
-  const open = (next: Tab) => { setMenu(false); setTab(next); window.scrollTo({ top: 0 }); };
+  const open = (next: Tab) => { setMenu(false); setRefundFor(""); setTab(next); window.scrollTo({ top: 0 }); };
 
   const links = (layout: string) => (
     <ul className="ad-links">
@@ -115,10 +117,10 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
         <main key={tab} className="ad-content">
           {loadError && <p role="alert" className="rd-notice ad-notice">Some admin data could not be loaded. <button type="button" onClick={() => void load()}>Try again</button></p>}
           {tab === "locations" ? <LocationRequestsPanel onReviewed={load} />
-            : tab === "refunds" ? <RefundsPanel onChanged={load} />
+            : tab === "refunds" ? <RefundsPanel onChanged={load} invoice={refundFor} />
             : tab === "coupons" ? <CouponsPanel canteens={canteens ?? []} />
             : tab === "payments" ? <PaymentsPanel version={version} />
-            : tab === "subscriptions" ? <SubscriptionsPanel version={version} />
+            : tab === "subscriptions" ? <SubscriptionsPanel version={version} onRefund={(invoice) => { open("refunds"); setRefundFor(invoice); }} />
             : tab === "accounts" ? <AccountsPanel version={version} />
             : tab === "activity" ? <ActivityPanel version={version} />
             : tab === "emails" ? <EmailLogPanel />

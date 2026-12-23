@@ -48,7 +48,9 @@ describe("paid orders", () => {
     const id = await order();
     const [r] = await q(`INSERT INTO refunds (order_id,user_id,amount,reason) VALUES ($1,$2,120,'Canteen closed') RETURNING id`, [id, customer]);
     expect(await fails(`SELECT hungry_release_order($1)`, [id])).toContain("paid_order_locked");
-    await q(`UPDATE refunds SET status='processing' WHERE id=$1`, [r.id]);
+    expect(await fails(`UPDATE refunds SET status='processing' WHERE id=$1`, [r.id])).toContain("refund_needs_approval");
+    expect(await fails(`UPDATE refunds SET status='processing', decided_by=$2 WHERE id=$1`, [r.id, owner])).toContain("refund_needs_approval");
+    await q(`UPDATE refunds SET status='processing', decided_by=$2 WHERE id=$1`, [r.id, admin]);
     await q(`SELECT hungry_release_order($1)`, [id]);
     expect(await status(id)).toBe("cancelled");
   });
@@ -81,7 +83,9 @@ describe("uncollected orders", () => {
     await mode("closed");
     await uncollect(id);
     expect(await q(`SELECT 1 FROM refunds WHERE order_id=$1`, [id])).toHaveLength(0);
-    await q(`INSERT INTO refunds (order_id,user_id,amount,reason,status) VALUES ($1,$2,120,'Approved','processing')`, [id, customer]);
+    expect(await fails(`INSERT INTO refunds (order_id,user_id,amount,reason,status) VALUES ($1,$2,120,'Skips approval','processing')`, [id, customer])).toContain("refund_needs_approval");
+    const [r] = await q(`INSERT INTO refunds (order_id,user_id,amount,reason) VALUES ($1,$2,120,'Exceptional') RETURNING id`, [id, customer]);
+    await q(`UPDATE refunds SET status='processing', decided_by=$2 WHERE id=$1`, [r.id, admin]);
     expect((await q(`SELECT hungry_release_order($1) r`, [id]))[0].r).toBe(false);
     expect(await status(id)).toBe("uncollected");
   });
@@ -141,11 +145,11 @@ describe("pickup notifications", () => {
   it("announces every refund step once", async () => {
     const id = await order("collected");
     const [r] = await q(`INSERT INTO refunds (order_id,user_id,amount,reason) VALUES ($1,$2,120,'Wrong food') RETURNING id`, [id, customer]);
-    for (const s of ["processing", "processing", "processed"]) await q(`UPDATE refunds SET status=$2 WHERE id=$1`, [r.id, s]);
+    for (const s of ["processing", "processing", "processed"]) await q(`UPDATE refunds SET status=$2, decided_by=$3, razorpay_refund_id='rfnd_1' WHERE id=$1`, [r.id, s, admin]);
     expect((await notices("refund_update")).map((n) => n.title)).toEqual(["Refund request received", "Refund approved", "Refund completed"]);
     const second = await order("collected");
     const [no] = await q(`INSERT INTO refunds (order_id,user_id,amount,reason) VALUES ($1,$2,120,'Changed my mind') RETURNING id`, [second, customer]);
-    await q(`UPDATE refunds SET status='rejected', admin_note='Food was collected' WHERE id=$1`, [no.id]);
+    await q(`UPDATE refunds SET status='rejected', admin_note='Food was collected', decided_by=$2 WHERE id=$1`, [no.id, admin]);
     expect((await notices("refund_update")).at(-1).body).toContain("Reason: Food was collected");
   });
 });
