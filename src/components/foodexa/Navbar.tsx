@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { BackButton, useBackNavigationEnabled } from "@/lib/back-nav";
-import { ThemeToggle } from "@/components/ThemeToggle";
 
 const links = [
   { label: "For Students", href: "#students" },
@@ -88,7 +87,6 @@ export function Navbar() {
           )}
 
           <div className="flex items-center gap-2">
-            <ThemeToggle />
             {siteNavigationEnabled && (
               <>
                 <a

@@ -31,7 +31,7 @@ import { clearSessionState, useSessionState } from "@/lib/session-state";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel";
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
-import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
+import { FlamesoneLine, OwnerFreeLine } from "@/components/foodexa/FlamesoneLine";
 import { FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
 import burgerPhoto from "@/assets/oz-burger.webp";
 import platePhoto from "@/assets/oz-plate.webp";
@@ -1365,6 +1365,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <p>Add a new dish to your menu</p>
           <button type="button" className="co-primary" onClick={openNewDish}>Add Now</button>
         </div>
+        <OwnerFreeLine className="co-owner-note" />
         <FlamesoneLine className="co-flamesone" product={false} />
       </aside>
       <main className="co-main">
@@ -1596,7 +1597,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               ["Feedback & Report", "For order, payment and canteen operations support.", MessageSquareText, () => setOwnerFeedbackOpen(true)],
               ["Privacy Policy", "How HUNGRY Z handles your data.", ShieldCheck, () => setOwnerLegalPage("privacy")],
               ["Terms & Conditions", "The rules for using HUNGRY Z.", FileText, () => setOwnerLegalPage("terms")],
-            ] as const).map(([label, detail, Icon, open]) => <article key={label} className="co-card co-help-card"><span className="co-metric-icon"><Icon aria-hidden="true" /></span><h2>{label}</h2><p>{detail}</p><button type="button" className="co-outline is-green" onClick={open} aria-label={label}>Open</button></article>)}
+            ] as const).map(([label, detail, Icon, open]) => <article key={label} className="co-card co-help-card"><span className="co-metric-icon"><Icon aria-hidden="true" /></span><h2>{label}</h2><p>{detail}</p><button type="button" className="co-outline is-accent" onClick={open} aria-label={label}>Open</button></article>)}
             <article className="co-card co-help-contact"><div><h2>Payment support</h2><p>Include the Order ID and payment reference.</p></div><a className="co-primary" href="mailto:official@flamesone.com"><Mail aria-hidden="true" /> official@flamesone.com</a></article>
             <article className="co-card co-help-contact"><div><h2>HUNGRY Z</h2><p><FlamesoneLine /></p></div><a className="co-secondary" href="https://www.flamesone.com/" target="_blank" rel="noopener">www.flamesone.com</a></article>
           </section>

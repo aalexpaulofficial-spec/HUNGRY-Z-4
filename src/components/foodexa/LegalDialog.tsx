@@ -73,7 +73,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
           <h2 id="hungry-legal-dialog-title" className="display mt-2 text-xl sm:text-3xl">{legalDocument.title}</h2>
           <p className="mt-2 text-xs text-muted-foreground">Last updated: November 19, 2026</p>
           <div className="absolute right-3 top-3 z-10 flex items-center gap-2 sm:right-6 sm:top-6">
-            <ThemeToggle scope={themeScope} className="h-9 w-9 sm:h-10 sm:w-10" />
+            {themeScope === "canteen" && <ThemeToggle scope="canteen" className="h-9 w-9 sm:h-10 sm:w-10" />}
             <button
               ref={closeButton}
               type="button"

@@ -1,5 +1,6 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v30`;
+const CACHE_NAME = `${CACHE_PREFIX}v31`;
+const SPLASH_LOGO = "/hungryz-splash-logo.webp";
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest-student.webmanifest",
@@ -12,7 +13,7 @@ const PRECACHE_URLS = [
   "/icons/canteen-512.png",
   "/icons/student-192.png",
   "/icons/student-512.png",
-  "/hungryz-splash-logo.webp",
+  SPLASH_LOGO,
 ];
 
 self.addEventListener("install", (event) => {
@@ -177,6 +178,11 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
+    // The launch logo comes from the phone, so the splash never waits for the network.
+    if (url.pathname === SPLASH_LOGO) {
+      const saved = await cache.match(request);
+      if (saved) return saved;
+    }
     try {
       const response = await fetch(request);
       if (response.ok && response.type === "basic") await cache.put(request, response.clone());

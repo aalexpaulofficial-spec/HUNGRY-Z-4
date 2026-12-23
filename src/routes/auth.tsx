@@ -17,6 +17,8 @@ import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { markStudentIntroCompleted } from "@/components/foodexa/MobileAppIntro";
 
+import { setLaunchCheckingSession } from "@/lib/app-launch";
+import { iosSplashLinks } from "@/lib/ios-splash";
 import { pageSeo } from "@/lib/seo";
 
 const seo = pageSeo("/auth", "Sign in to HUNGRY Z — Campus Food Ordering by FLAMESONE", "Create your HUNGRY Z account as a student, faculty member or guest, or log in. HUNGRY Z is a FLAMESONE product.");
@@ -27,7 +29,7 @@ export const Route = createFileRoute("/auth")({
   validateSearch: z.object({ mode: z.enum(["login", "signup"]).optional(), orderId: z.string().uuid().optional() }),
   head: () => ({
     meta: seo.meta,
-    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png" }, seo.canonical],
+    links: [{ rel: "manifest", href: "/manifest-student.webmanifest" }, { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png" }, ...iosSplashLinks, seo.canonical],
   }),
   component: AuthPage,
 });
@@ -58,12 +60,15 @@ function AuthPage() {
   useEffect(() => {
     if (!backendConfigured) return;
     let active = true;
+    setLaunchCheckingSession(true);
     void supabase.auth.getSession().then(({ data, error }) => {
       if (active && !error && data.session?.user) navigate({ to: "/app", search: orderId ? { orderId } : {}, replace: true });
+      else setLaunchCheckingSession(false);
     }).catch(() => {
+      setLaunchCheckingSession(false);
       // Leave the auth screen usable when the saved session cannot be read.
     });
-    return () => { active = false; };
+    return () => { active = false; setLaunchCheckingSession(false); };
   }, [navigate, orderId]);
 
   if (!backendConfigured) return <SetupNotice />;

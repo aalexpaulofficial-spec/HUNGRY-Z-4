@@ -1153,7 +1153,7 @@ export function CanteenAnalytics({
               paymentRows.map((row) => {
                 const totalPayments = paymentRows.reduce((sum, item) => sum + item.value, 0);
                 const color =
-                  row.name === "Paid" ? "var(--chart-2)" : row.name === "Pending" ? "var(--chart-4)" : "var(--chart-5)";
+                  row.name === "Paid" ? "var(--co-ok)" : row.name === "Pending" ? "var(--chart-4)" : "var(--co-red)";
                 return (
                   <div key={row.name}>
                     <div className="mb-1 flex justify-between text-xs">
@@ -1256,13 +1256,15 @@ export function CanteenAnalytics({
               Quantities and revenue from paid orders in the selected period
             </p>
           </div>
-          <label className="relative w-full sm:w-auto">
-            <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <label className="co-field-search w-full sm:w-64">
+            <Search aria-hidden="true" />
             <input
+              type="text"
+              inputMode="search"
+              aria-label="Search food items"
               value={itemSearch}
               onChange={(event) => setItemSearch(event.target.value)}
               placeholder="Search food items"
-              className="w-full rounded-full border border-input bg-ink-soft py-2 pl-9 pr-3 text-xs outline-none focus:border-primary sm:w-56"
             />
           </label>
         </div>

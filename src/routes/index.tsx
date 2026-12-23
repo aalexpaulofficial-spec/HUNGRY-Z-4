@@ -17,6 +17,7 @@ import { FinalCTA } from "@/components/foodexa/FinalCTA";
 import { Footer } from "@/components/foodexa/Footer";
 import { WebsiteHelpChat } from "@/components/foodexa/WebsiteHelpChat";
 
+import { iosSplashLinks } from "@/lib/ios-splash";
 import { brandStructuredData, pageSeo } from "@/lib/seo";
 
 export const landingManifestHref = "/manifest-student.webmanifest";
@@ -29,7 +30,7 @@ const seo = pageSeo("/", title, description);
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: seo.meta,
-    links: [{ rel: "manifest", href: landingManifestHref }, seo.canonical],
+    links: [{ rel: "manifest", href: landingManifestHref }, ...iosSplashLinks, seo.canonical],
     scripts: [{ type: "application/ld+json", children: brandStructuredData(description) }],
   }),
   component: Index,
