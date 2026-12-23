@@ -1,6 +1,7 @@
+import { dashboardLocale, translateDashboardText, type DashboardLanguage } from "@/lib/dashboard-language";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bell, BellOff, CalendarDays, CheckCheck, ChefHat, CircleCheck, LoaderCircle, PackageCheck, Receipt, Smartphone, Store, X } from "lucide-react";
+import { BadgeCheck, Banknote, Bell, BellOff, CalendarDays, CheckCheck, ChefHat, CircleCheck, CircleX, Clock, LoaderCircle, PackageCheck, PackageX, Receipt, Smartphone, Store, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -17,9 +18,8 @@ type NotificationRow = {
 
 type PushPermission = "default" | "granted" | "denied" | "unsupported";
 type PushRegistrationState = "idle" | "working" | "enabled" | "disabled" | "error";
-type DashboardLanguage = "en" | "hi" | "kn";
 
-const COPY: Record<DashboardLanguage, Record<string, string>> = {
+const COPY: Record<"en" | "hi" | "kn", Record<string, string>> = {
   en: {
     notifications: "Notifications",
     markAll: "Mark all read",
@@ -38,6 +38,7 @@ const COPY: Record<DashboardLanguage, Record<string, string>> = {
     error: "Could not update this device. Please try again.",
     pushServiceError: "Your browser couldn't reach its push service. Check your connection or VPN, reload HUNGRY Z, and try again.",
     open: "Open notification",
+    view: "View",
     close: "Close notifications",
   },
   hi: {
@@ -58,6 +59,7 @@ const COPY: Record<DashboardLanguage, Record<string, string>> = {
     error: "डिवाइस अपडेट नहीं हो सका। फिर कोशिश करें।",
     pushServiceError: "ब्राउज़र पुश सेवा तक नहीं पहुँच सका। इंटरनेट या VPN जाँचें, HUNGRY Z रीलोड करें और फिर कोशिश करें।",
     open: "सूचना खोलें",
+    view: "देखें",
     close: "सूचनाएँ बंद करें",
   },
   kn: {
@@ -78,9 +80,15 @@ const COPY: Record<DashboardLanguage, Record<string, string>> = {
     error: "ಸಾಧನವನ್ನು ನವೀಕರಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     pushServiceError: "ಬ್ರೌಸರ್ ತನ್ನ ಪುಶ್ ಸೇವೆಯನ್ನು ತಲುಪಲಾಗಲಿಲ್ಲ. ಇಂಟರ್ನೆಟ್ ಅಥವಾ VPN ಪರಿಶೀಲಿಸಿ, HUNGRY Z ಮರುಲೋಡ್ ಮಾಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
     open: "ಅಧಿಸೂಚನೆ ತೆರೆಯಿರಿ",
+    view: "ನೋಡಿ",
     close: "ಅಧಿಸೂಚನೆಗಳನ್ನು ಮುಚ್ಚಿ",
   },
 };
+
+/** Tamil and Malayalam come from the dashboard's own table, so each text is written once. */
+const copyIn = (language: DashboardLanguage) => language === "ta" || language === "ml"
+  ? Object.fromEntries(Object.entries(COPY.en).map(([key, text]) => [key, translateDashboardText(text, language)])) as Record<string, string>
+  : COPY[language];
 
 function base64UrlToBytes(value: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Push setup is invalid. Please reload HUNGRY Z and try again.");
@@ -124,6 +132,13 @@ async function subscribeWithRetry(
   }
 }
 
+const PUSH_OFF_KEY = "hungry:push-off";
+const pushTurnedOff = () => { try { return localStorage.getItem(PUSH_OFF_KEY) === "1"; } catch { return false; } };
+const rememberPushOff = (off: boolean) => { try { if (off) localStorage.setItem(PUSH_OFF_KEY, "1"); else localStorage.removeItem(PUSH_OFF_KEY); } catch { /* Private mode: the browser permission still applies. */ } };
+
+/** Notifications only ever open pages of this site. */
+const safeHref = (href: string) => (href.startsWith("/") && !href.startsWith("//") ? href : "/app");
+
 function publicVapidKey(): string | null {
   const key = import.meta.env["VITE_VAPID_PUBLIC_KEY"];
   return typeof key === "string" && key.length > 0 ? key : null;
@@ -143,7 +158,7 @@ export function NotificationBell({
   pageHost?: HTMLElement | null;
 }) {
   const customer = appearance === "customer";
-  const labels = COPY[language];
+  const labels = useMemo(() => copyIn(language), [language]);
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
@@ -212,7 +227,13 @@ export function NotificationBell({
         (payload) => {
           if (payload.eventType === "INSERT") {
             const notification = payload.new as NotificationRow;
-            toast(notification.title, { description: notification.body });
+            // One toast per notification, even if the live connection repeats it.
+            toast(notification.title, {
+              id: notification.id,
+              description: notification.body,
+              duration: 10_000,
+              action: { label: labels.view, onClick: () => window.location.assign(safeHref(notification.href)) },
+            });
           }
           void refresh();
         },
@@ -221,7 +242,7 @@ export function NotificationBell({
     return () => {
       if (typeof supabase.removeChannel === "function") void supabase.removeChannel(channel);
     };
-  }, [refresh, userId]);
+  }, [refresh, userId, labels.view]);
 
   useEffect(() => {
     if (
@@ -238,7 +259,13 @@ export function NotificationBell({
     let active = true;
     void navigator.serviceWorker.ready
       .then(async (registration) => {
-        const subscription = await registration.pushManager.getSubscription();
+        let subscription = await registration.pushManager.getSubscription();
+        // Browsers sometimes drop a subscription. Permission is still given, so quietly restore it,
+        // unless the person turned notifications off here.
+        if (!subscription && !pushTurnedOff()) {
+          const key = publicVapidKey();
+          if (key) subscription = await subscribeWithRetry(registration, base64UrlToBytes(key));
+        }
         if (!active || !subscription) return;
         await registerSubscription(subscription);
         if (active) setPushState("enabled");
@@ -316,6 +343,7 @@ export function NotificationBell({
       }
       subscription ??= await subscribeWithRetry(registration, applicationServerKey);
       await registerSubscription(subscription);
+      rememberPushOff(false);
       setPushState("enabled");
       setMessage(labels.enabled);
     } catch (error) {
@@ -344,6 +372,7 @@ export function NotificationBell({
         });
         if (error) throw error;
       }
+      rememberPushOff(true);
       setPushState("disabled");
       setMessage(labels.disabled);
     } catch {
@@ -367,11 +396,7 @@ export function NotificationBell({
       setUnreadCount((count) => Math.max(0, count - 1));
     }
     setOpen(false);
-    const href =
-      notification.href.startsWith("/") && !notification.href.startsWith("//")
-        ? notification.href
-        : "/app";
-    window.location.assign(href);
+    window.location.assign(safeHref(notification.href));
   }
 
   async function markAllRead() {
@@ -447,7 +472,7 @@ export function NotificationBell({
                         dateTime={notification.created_at}
                       >
                         {new Date(notification.created_at).toLocaleString(
-                          language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : undefined,
+                          language === "en" ? undefined : dashboardLocale(language),
                           { dateStyle: "medium", timeStyle: "short" },
                         )}
                       </time>
@@ -525,10 +550,15 @@ function NotificationIcon({ type }: { type: string }) {
   const Icon =
     type === "order_ready" ? PackageCheck
     : type === "order_preparing" ? ChefHat
+    : type === "order_reminder" ? Clock
+    : type === "refund_update" ? Banknote
+    : type === "order_uncollected" ? PackageX
+    : type === "order_cancelled" ? CircleX
     : type === "order_collected" ? CircleCheck
     : type === "order_accepted" || type === "new_online_order" ? Receipt
     : type.startsWith("faculty_event") || type === "quotation_received" ? CalendarDays
     : type === "canteen_registration" ? Store
+    : type.startsWith("subscription_") ? BadgeCheck
     : Bell;
   return (
     <span className="rd-notify-icon" data-type={type} aria-hidden="true">

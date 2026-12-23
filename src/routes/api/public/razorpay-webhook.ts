@@ -18,12 +18,20 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
     handlers: {
       POST: async ({ request }) => {
         const secret = (process.env["RAZORPAY_WEBHOOK_SECRET"] ?? "").trim();
-        if (!secret) return new Response("Webhook not configured", { status: 503 });
+        if (!secret) {
+          const { raiseAlert } = await import("@/lib/alerts.server");
+          await raiseAlert({ key: "webhook-not-configured", category: "payments", title: "Razorpay webhooks are being refused", detail: "RAZORPAY_WEBHOOK_SECRET is not set in Vercel." });
+          return new Response("Webhook not configured", { status: 503 });
+        }
         const raw = await request.text();
         if (raw.length > 512_000) return new Response("Payload too large", { status: 413 });
 
         const { verifyWebhookSignature } = await import("@/lib/razorpay-signature");
         if (!(await verifyWebhookSignature(raw, request.headers.get("x-razorpay-signature"), secret))) {
+          // Anyone can send a forged request, so this is counted in the dashboard once a day and never emailed.
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const db = supabaseAdmin as unknown as { rpc: (name: string, args: object) => PromiseLike<unknown> };
+          await db.rpc("hz_log_activity", { p_category: "system", p_severity: "attention", p_title: "Webhook with a wrong signature refused", p_detail: "If payments are not confirming, check that the webhook secret in Razorpay and Vercel is the same.", p_key: `webhook-signature:${new Date().toISOString().slice(0, 10)}` });
           return new Response("Invalid signature", { status: 401 });
         }
 
@@ -54,20 +62,21 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
 
         try {
           const orders = await import("@/lib/orders.server");
+          const subscriptions = await import("@/lib/subscriptions.server");
           switch (parsed.event) {
             case "payment.authorized":
             case "payment.captured":
             case "order.paid":
-              if (pay?.order_id) await orders.confirmOnlinePayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id, signatureVerified: false });
+              if (pay?.order_id && !(await subscriptions.confirmSubscriptionPayment(pay.order_id, pay.id))) await orders.confirmOnlinePayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id, signatureVerified: false });
               break;
             case "payment.failed":
-              if (pay?.order_id) await orders.recordFailedPayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id });
+              if (pay?.order_id && !(await subscriptions.confirmSubscriptionPayment(pay.order_id, pay.id))) await orders.recordFailedPayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id });
               break;
             case "refund.processed":
-              if (refund) await orders.finalizeRefund(refund.id, "processed", refund.acquirer_data?.rrn ?? refund.acquirer_data?.arn ?? refund.acquirer_data?.utr ?? null);
+              if (refund && !(await subscriptions.finishSubscriptionRefund(refund.id, "processed", refund.payment_id))) await orders.finalizeRefund(refund.id, "processed", refund.acquirer_data?.rrn ?? refund.acquirer_data?.arn ?? refund.acquirer_data?.utr ?? null);
               break;
             case "refund.failed":
-              if (refund) await orders.finalizeRefund(refund.id, "failed");
+              if (refund && !(await subscriptions.finishSubscriptionRefund(refund.id, "failed", refund.payment_id))) await orders.finalizeRefund(refund.id, "failed");
               break;
             default:
               break;
@@ -78,6 +87,10 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
           const msg = e instanceof Error ? e.message : String(e);
           console.error(`[razorpay-webhook] ${parsed.event} failed: ${msg}`);
           await db.from("payment_events").update({ error: msg.slice(0, 500) }).eq("event_id", eventId.slice(0, 120));
+          // The error is already in Admin > Activity. Razorpay retries by itself, so email only if it keeps failing.
+          const { raiseAlert } = await import("@/lib/alerts.server");
+          // A wrong amount has already sent its own alert.
+          if (!msg.startsWith("Payment amount didn't match")) await raiseAlert({ key: `webhook-failing:${parsed.event}`, category: "payments", title: `Razorpay ${parsed.event} webhooks keep failing`, detail: msg.slice(0, 300), emailAfter: 3 });
           // Non-2xx makes Razorpay retry later; handlers are idempotent.
           return new Response("Processing failed", { status: 500 });
         }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Banknote, Check, Copy, CreditCard, ImageIcon, KeyRound, Mail, MapPin, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
+import { approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { REFUND_STATUS_LABELS } from "@/lib/order-rules";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
@@ -217,6 +217,7 @@ type RefundRow = { id: string; order_id: string; amount: number; reason: string;
 export function RefundsPanel({ onChanged }: { onChanged: () => Promise<void> }) {
   const approve = useServerFn(approveRefund);
   const reject = useServerFn(rejectRefund);
+  const open = useServerFn(openRefundRequest);
   const [rows, setRows] = useState<RefundRow[] | null>(null);
   const load = useCallback(async () => {
     const { data } = await supabase.from("refunds").select("*, orders(order_number, customer_name)").order("created_at", { ascending: false }).limit(200);
@@ -228,10 +229,31 @@ export function RefundsPanel({ onChanged }: { onChanged: () => Promise<void> }) 
     return () => { void supabase.removeChannel(channel); };
   }, [load]);
   const { busy, msg, act, setAsk, dialog } = useActions(async () => { await Promise.all([load(), onChanged()]); });
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    const text = (key: string) => String(fd.get(key) ?? "").trim();
+    void act("new", async () => {
+      const result = await open({ data: { orderNumber: text("orderNumber"), paymentReference: text("paymentReference"), reason: text("reason") } });
+      form.reset();
+      return `Refund request opened for ${result.orderNumber}. The customer has been told. Approve or decline it below.`;
+    });
+  }
+
   return (
     <>
+      <form onSubmit={submit} className="ad-card ad-form is-static" aria-label="Open a refund request">
+        <h3>Open a refund request</h3>
+        <p className="is-wide">Use the details from the customer’s email to official@flamesone.com. No money moves until you approve the request.</p>
+        <label>Order ID<input name="orderNumber" required minLength={4} maxLength={40} autoComplete="off" className="rd-input ad-upper" /></label>
+        <label>Payment reference<input name="paymentReference" required minLength={4} maxLength={80} autoComplete="off" placeholder="pay_… or UPI reference" className="rd-input" /></label>
+        <label className="is-wide">Reason<input name="reason" required minLength={3} maxLength={380} autoComplete="off" className="rd-input" /></label>
+        <button type="submit" className="rd-btn is-wide" disabled={busy === "new"}>{busy === "new" ? "Opening…" : "Open request"}</button>
+      </form>
       <Notice>{msg}</Notice>
-      {!rows ? <Loading /> : !rows.length ? <Empty icon={Banknote} title="No refund requests" text="Refund requests from customers and canteens appear here." /> : (
+      {!rows ? <Loading /> : !rows.length ? <Empty icon={Banknote} title="No refund requests" text="Requests you open from customer emails appear here, with refunds the system starts for late payments." /> : (
         <div className="ad-list is-two oz-stagger">
           {rows.map((r) => {
             const order = r.orders?.order_number ?? r.order_id.slice(0, 8);
@@ -367,11 +389,11 @@ export function CouponsPanel({ canteens }: { canteens: Canteen[] }) {
 /* ---------------- Payments ---------------- */
 type PaymentRow = { id: string; razorpay_payment_id: string; razorpay_order_id: string; amount_paise: number; status: string; method: string | null; error_description: string | null; signature_verified: boolean; created_at: string; orders: { order_number: string } | null };
 
-export function PaymentsPanel() {
+export function PaymentsPanel({ version }: { version: number }) {
   const [rows, setRows] = useState<PaymentRow[] | null>(null);
   useEffect(() => {
     void supabase.from("payments").select("*, orders(order_number)").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data as unknown as PaymentRow[]) ?? []));
-  }, []);
+  }, [version]);
   const { query, setQuery, found } = useSearch(rows ?? [], (p) => `${p.orders?.order_number ?? ""} ${p.razorpay_payment_id} ${p.method ?? ""} ${p.status}`);
   if (!rows) return <Loading />;
   if (!rows.length) return <Empty icon={CreditCard} title="No online payments yet" text="Razorpay payments appear here." />;
@@ -399,7 +421,10 @@ type EmailRow = { id: string; kind: string; recipient: string; subject: string; 
 export function EmailLogPanel() {
   const [rows, setRows] = useState<EmailRow[] | null>(null);
   useEffect(() => {
-    void supabase.from("email_logs").select("*").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data as EmailRow[]) ?? []));
+    const load = () => void supabase.from("email_logs").select("*").order("created_at", { ascending: false }).limit(200).then(({ data }) => setRows((data as EmailRow[]) ?? []));
+    load();
+    const channel = supabase.channel(`admin-emails-${Math.random().toString(36).slice(2)}`).on("postgres_changes", { event: "INSERT", schema: "public", table: "email_logs" }, load).subscribe();
+    return () => { void supabase.removeChannel(channel); };
   }, []);
   const { query, setQuery, found } = useSearch(rows ?? [], (r) => `${r.subject} ${r.recipient} ${r.kind} ${r.status}`);
   if (!rows) return <Loading />;

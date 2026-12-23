@@ -12,7 +12,7 @@ import { Check, ChevronLeft, Eye, EyeOff, IdCard, Lock, Mail, UserRound, X } fro
 import { AuthFrame, Onboarding, TapRipple } from "@/components/foodexa/UserKit";
 import { BackButton, useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
-import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
+import { readStoredDashboardLanguage, translateDashboardText, type DashboardLanguage } from "@/lib/dashboard-language";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { markStudentIntroCompleted } from "@/components/foodexa/MobileAppIntro";
@@ -39,7 +39,7 @@ const field = "fx-field-input";
 function AuthPage() {
   const { mode: initial, orderId } = Route.useSearch();
   const [mode, setMode] = useState<"welcome" | "login" | "signup">(initial ?? "welcome");
-  const [language, setLanguage] = useState<"en" | "hi" | "kn">("en");
+  const [language, setLanguage] = useState<DashboardLanguage>("en");
   const standaloneApp = !useBackNavigationEnabled();
   const navigate = useNavigate();
   const t = (value: string) => translateDashboardText(value, language);
@@ -116,7 +116,7 @@ function ErrorText({ msg }: { msg?: string | undefined }) {
   return msg ? <p className="rd-form-error">{msg}</p> : null;
 }
 
-export function SignupForm({ onDone, orderId, language }: { onDone: () => void; orderId?: string; language: "en" | "hi" | "kn" }) {
+export function SignupForm({ onDone, orderId, language }: { onDone: () => void; orderId?: string; language: DashboardLanguage }) {
   const t = (value: string) => translateDashboardText(value, language);
   const [role, setRole] = useState<Role>("student");
   const [errors, setErrors] = useState<Partial<Record<"fullName"|"registrationNumber"|"email"|"password"|"accessCode"|"role"|"acceptedTerms", string>>>({});
@@ -287,7 +287,7 @@ function GoogleMark() {
 }
 
 /** Google sign-in through Supabase Auth. It only works once Google is enabled as a provider in Supabase. */
-function GoogleAuthButton({ orderId, language, onLegal }: { orderId?: string; language: "en" | "hi" | "kn"; onLegal?: (page: "privacy" | "terms") => void }) {
+function GoogleAuthButton({ orderId, language, onLegal }: { orderId?: string; language: DashboardLanguage; onLegal?: (page: "privacy" | "terms") => void }) {
   const t = (text: string) => translateDashboardText(text, language);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -329,7 +329,7 @@ function GoogleAuthButton({ orderId, language, onLegal }: { orderId?: string; la
   );
 }
 
-export function LoginForm({ orderId, language }: { orderId?: string; language: "en" | "hi" | "kn" }) {
+export function LoginForm({ orderId, language }: { orderId?: string; language: DashboardLanguage }) {
   const navigate = useNavigate();
   const [errors, setErrors] = useState<Partial<Record<"fullName"|"registrationNumber"|"email"|"password"|"accessCode"|"role", string>>>({});
   const [busy, setBusy] = useState(false);

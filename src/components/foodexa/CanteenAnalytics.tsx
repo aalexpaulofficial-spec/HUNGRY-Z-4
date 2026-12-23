@@ -629,6 +629,7 @@ export function CanteenAnalytics({
   const zeroSales = itemRows.filter((item) => item.quantity === 0);
   const completed = filteredOrders.filter(isCompletedOrder).length;
   const cancelled = filteredOrders.filter((order) => order.status === "cancelled").length;
+  const uncollected = filteredOrders.filter((order) => order.status === "uncollected").length;
   const pending = filteredOrders.filter((order) =>
     ["pending_payment", "placed", "preparing", "ready"].includes(order.status) && !isPrintedOrderComplete(order),
   ).length;
@@ -660,6 +661,7 @@ export function CanteenAnalytics({
             ["ONLINE Average Order Value", round(average)],
             ["ONLINE Completed Orders", completed],
             ["ONLINE Cancelled Orders", cancelled],
+            ["ONLINE Uncollected Orders", uncollected],
             ["ONLINE Pending Orders", pending],
             ["ONLINE This Month Revenue to Date", round(monthComparison.current)],
             ["ONLINE Previous Month Revenue (same period)", round(monthComparison.previous)],

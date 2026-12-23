@@ -1,4 +1,5 @@
 // Client-safe order and payment rules shared by the UI and server code.
+import { SUBSCRIPTION_NEEDED } from "@/lib/subscription-plans";
 
 export const ORDER_TYPES = ["dine_in", "parcel"] as const;
 export type OrderType = (typeof ORDER_TYPES)[number];
@@ -60,32 +61,36 @@ export const REFUND_STATUS_LABELS: Record<string, string> = {
   failed: "Refund failed — our team is on it",
 };
 
-/** Customers can ask for a refund on online-paid orders that haven't been collected yet. */
-export function canRequestRefund(o: { payment_method: string; payment_status: string; status: string }): boolean {
-  return o.payment_method === "razorpay" && o.payment_status === "paid" && ["placed", "preparing", "ready"].includes(o.status);
+/** Shown before every online payment and repeated in the policies. */
+export const PAYMENT_NOTICE = "Once payment is successful, orders cannot be cancelled directly. Uncollected orders are not eligible for automatic refunds. For exceptional refund requests, contact official@flamesone.com.";
+
+/** A paid order can only be ended by a refund that a HUNGRY Z admin approved. The database enforces the same rule. */
+export function isPaymentLocked(o: { payment_status: string }): boolean {
+  return ["paid", "refund_pending", "refunded"].includes(o.payment_status);
 }
 
-/** A canteen cancellation of a captured Razorpay order must start a full refund. */
-export function shouldAutoRefundCanteenCancellation(o: { payment_method: string; payment_status: string }): boolean {
+/** Orders an admin can open a refund request for, after the customer's email. */
+export function canOpenRefund(o: { payment_method: string; payment_status: string }): boolean {
   return o.payment_method === "razorpay" && o.payment_status === "paid";
 }
 
 /**
  * Canteen order flow. The countdown starts automatically when an order is paid/placed and the
  * database switches it to "ready" (time to collect) when the countdown ends. Staff only ever
- * mark an order collected, or cancel it before collection. Printing never changes status.
+ * mark an order collected, cancel one that is not paid yet, or mark a ready order uncollected after
+ * closing time. Printing never changes status.
  */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
   placed: ["collected", "cancelled"],
   preparing: ["collected", "cancelled"],
-  ready: ["collected", "cancelled"],
+  ready: ["collected", "cancelled", "uncollected"],
 };
 
 export type OrderLane = "new" | "awaiting" | "completed";
 
 /** Online orders board columns: New → Awaiting Collection (bill printed) → Completed. */
 export function orderLane(o: { status: string; bill_print_confirmed_at?: string | null; completion_workflow?: string | null; food_received_confirmed_at?: string | null }): OrderLane {
-  if (o.status === "collected" || o.status === "cancelled") return "completed";
+  if (["collected", "uncollected", "cancelled"].includes(o.status)) return "completed";
   if (o.completion_workflow === "printed" && o.food_received_confirmed_at) return "completed";
   return o.bill_print_confirmed_at ? "awaiting" : "new";
 }
@@ -126,11 +131,12 @@ const SQL_ERRORS: Record<string, string> = {
   coupon_min_order: "Your order doesn't meet this coupon's minimum value.",
   coupon_exhausted: "This coupon has reached its usage limit.",
   coupon_already_used: "You've already used this coupon.",
+  subscription_required: SUBSCRIPTION_NEEDED,
 };
 
-/** Turns a database rule violation ("HUNGRY Z:code") into a friendly message. */
+/** Turns a database rule violation ("HUNGRY:code") into a friendly message. */
 export function friendlyOrderError(message: string | undefined | null): string | null {
-  const m = /HUNGRY Z:([a-z_]+)/.exec(message ?? "");
+  const m = /HUNGRY(?: Z)?:([a-z_]+)/.exec(message ?? "");
   return m ? (SQL_ERRORS[m[1]!] ?? "Could not place order.") : null;
 }
 

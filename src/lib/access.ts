@@ -99,5 +99,6 @@ export const ORDER_LABELS: Record<string, string> = {
   preparing: "Preparing",
   ready: "Ready for pickup",
   collected: "Collected",
+  uncollected: "Uncollected",
   cancelled: "Cancelled",
 };

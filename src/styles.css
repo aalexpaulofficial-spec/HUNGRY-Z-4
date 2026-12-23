@@ -18,8 +18,8 @@
   --radius-3xl: calc(var(--radius) + 12px);
   --radius-4xl: calc(var(--radius) + 16px);
 
-  --font-display: "Sora", "Noto Sans Devanagari", "Noto Sans Kannada", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Manrope", "Noto Sans Devanagari", "Noto Sans Kannada", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Sora", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Malayalam", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Tamil", "Noto Sans Malayalam", ui-sans-serif, system-ui, sans-serif;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -1163,3 +1163,16 @@ html[data-app-launch="done"] .hz-app-splash { opacity: 0; pointer-events: none; 
 .hz-more-policies { display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem; margin-top: 1.25rem; }
 .hz-more-policies button { min-height: 2.25rem; color: var(--primary-bright); font-size: 0.82rem; font-weight: 600; text-align: left; text-decoration: underline; text-underline-offset: 4px; }
 .oz-legal-body nav a[aria-current="page"] { border-color: var(--primary); color: var(--primary); }
+
+/* ---------- Subscriptions ---------- */
+.sub-picker { display: grid; gap: .9rem; } .sub-plans { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+.sub-plan { position: relative; display: grid; align-content: start; gap: .1rem; padding: 1rem 1rem .95rem; border: 1.5px solid var(--border); border-radius: 1.35rem; background: #fff; text-align: left; transition: border-color .2s, background .2s, box-shadow .2s; } .sub-plan:hover { border-color: #c5c5cb; } .sub-plan > i { position: absolute; top: 1rem; right: 1rem; width: 1.25rem; height: 1.25rem; border: 1.5px solid #c5c5cb; border-radius: 50%; }
+.sub-plan-name { padding-right: 1.6rem; font-size: .92rem; font-weight: 600; } .sub-plan strong { font-size: 1.55rem; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.25; } .sub-plan small { color: #6a6a70; font-size: .76rem; line-height: 1.4; }
+.sub-plan[aria-checked="true"] { border-color: var(--primary); background: #fff7f5; box-shadow: 0 8px 22px rgb(217 36 0 / 12%); } .sub-plan[aria-checked="true"] strong { color: var(--primary); } .sub-plan[aria-checked="true"] > i { border: .38rem solid var(--primary); } .sub-plan:focus-visible { outline: 3px solid rgb(217 36 0 / 40%); outline-offset: 2px; }
+.sub-cta { width: 100%; font-weight: 600; } .sub-fine { display: flex; align-items: flex-start; gap: .5rem; color: #6a6a70; font-size: .78rem; line-height: 1.5; } .sub-fine svg { width: 1rem; height: 1rem; flex: none; margin-top: .12rem; color: var(--oz-ok); }
+.sub-back { position: fixed; inset: 0; z-index: 110; display: grid; overflow-y: auto; padding: 1rem; background: rgb(10 10 12 / 58%); backdrop-filter: blur(4px); animation: oz-fade .22s backwards; } .sub-dialog { width: 100%; max-width: 27rem; margin: auto; overflow: hidden; }
+.sub-hero { position: relative; padding: 1.5rem 1.4rem 1.35rem; background: radial-gradient(120% 130% at 100% 0, #e8583c 0, #d92400 34%, #4a0f04 72%, #0a0a0b 100%); color: #fff; } .sub-hero > span { display: grid; width: 3rem; height: 3rem; place-items: center; border-radius: 1rem; background: rgb(255 255 255 / 18%); } .sub-hero > span svg { width: 1.35rem; } .sub-dialog .sub-hero h2 { margin-top: .9rem; font-size: 1.6rem; font-weight: 400; } .sub-hero p { margin-top: .5rem; color: rgb(255 255 255 / 88%); font-size: .88rem; line-height: 1.55; } .sub-hero .sub-close { position: absolute; top: 1rem; right: 1rem; }
+.sub-body { padding: 1.2rem 1.25rem 1.35rem; }
+.sub-status { display: flex; align-items: center; gap: 1rem; padding: 1.35rem; border-radius: 1.5rem; background: linear-gradient(135deg, #0a0a0b, #2a1512); color: #fff; } .sub-status.is-active { background: var(--oz-red); } .sub-status > span { display: grid; width: 3rem; height: 3rem; flex: none; place-items: center; border-radius: 50%; background: rgb(255 255 255 / 18%); } .sub-status .oz-display { font-size: 1.25rem; } .sub-status p { margin-top: .25rem; font-size: .86rem; line-height: 1.5; opacity: .94; }
+.sub-page { max-width: 40rem; margin-inline: auto; } .sub-history li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid var(--border); font-size: .92rem; } .sub-history li:last-child { border: 0; }
+@media (max-width: 340px) { .sub-plan { padding: .85rem .8rem; } .sub-plan strong { font-size: 1.35rem; } }

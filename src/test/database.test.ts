@@ -83,6 +83,9 @@ CREATE PUBLICATION supabase_realtime;`);
     )).rows;
     expect(expiryJob).toEqual({ schedule: "* * * * *", command: "SELECT public.hungry_expire_stale_orders(30);" });
     await db.exec(readFileSync(path.join(root, "drizzle/migrations/0037_cancel_unpaid_orders_after_one_minute.sql"), "utf8").replace(/^CREATE EXTENSION.*$/gm, ""));
+    await db.exec(`CREATE FUNCTION cron.unschedule(job_name text) RETURNS boolean LANGUAGE sql AS $$ DELETE FROM cron.job WHERE jobname = job_name RETURNING true $$;`);
+    for (const file of ["0038_paid_order_rules_and_pickup_reminders", "0039_admin_activity_and_grouped_alerts"])
+      for (let run = 0; run < 2; run++) await db.exec(readFileSync(path.join(root, `drizzle/migrations/${file}.sql`), "utf8"));
     const realtimeTables = (await db.query<{ tablename: string }>(
       "SELECT tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public'",
     )).rows.map((row) => row.tablename);

@@ -1,48 +1,38 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+const load = vi.hoisted(() => vi.fn());
 vi.mock("@/components/foodexa/use-gsap", () => ({ useGsap: () => null }));
 vi.mock("@/components/foodexa/Phone", () => ({ Phone: () => <div aria-hidden="true" /> }));
+vi.mock("@tanstack/react-start", async (original) => ({ ...(await original<object>()), useServerFn: () => load }));
 
 import { Pricing } from "@/components/foodexa/Pricing";
+import { STUDENT_SCANNER_PLANS } from "@/lib/scanner";
+import { DEFAULT_PLANS } from "@/lib/subscription-plans";
 
-describe("public scanner pricing cards", () => {
+describe("public pricing", () => {
   afterEach(() => cleanup());
 
-  it.each([
-    ["desktop", 1440],
-    ["mobile", 390],
-  ])("shows official product names, descriptions, features and statuses on %s", (_label, width) => {
-    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
+  it("shows the four subscription plans instead of HUNGRY AI, which stays in the code", () => {
+    load.mockRejectedValue(new Error("offline"));
     const { container } = render(<Pricing />);
-    const cards = [...container.querySelectorAll("article")];
-    expect(cards).toHaveLength(3);
-
-    const [versionOne, versionTwo, versionThree] = cards.map((card) => within(card));
-    expect(versionOne!.getByRole("heading", { name: "HUNGRY AI SCAN" })).toBeInTheDocument();
-    expect(versionOne!.getByText("Version 1.0")).toBeInTheDocument();
-    expect(versionOne!.getByText("AVAILABLE NOW")).toBeInTheDocument();
-    expect(versionOne!.getByText("AI-powered food recognition and nutrition analysis.")).toBeInTheDocument();
-    expect(versionOne!.getByText("One eligible completed food order provides one AI usage.")).toBeInTheDocument();
-    for (const feature of ["Camera scanning", "Gallery upload", "Food identification", "Portion estimation", "Calories", "Protein", "Carbohydrates", "Fats", "Fibre", "Sugar"]) {
-      expect(versionOne!.getByText(feature)).toBeInTheDocument();
+    const cards = [...container.querySelectorAll("article")].map((card) => within(card));
+    expect(cards).toHaveLength(4);
+    for (const [i, [name, price, period]] of ([["Weekly", "₹39", "for 7 days"], ["Monthly", "₹149", "for 1 month"], ["Semester", "₹799", "for 6 months"], ["Yearly", "₹1,499", "for 12 months"]] as const).entries()) {
+      expect(cards[i]!.getByRole("heading", { name })).toBeInTheDocument();
+      expect(cards[i]!.getByText(price)).toBeInTheDocument();
+      expect(cards[i]!.getByText(period)).toBeInTheDocument();
     }
+    expect(container.textContent).not.toMatch(/HUNGRY AI|NUTRI|INSIGHT|AI usage/);
+    expect(STUDENT_SCANNER_PLANS).toHaveLength(3);
+    expect(screen.getByText(/An active plan is needed to place food orders/)).toBeInTheDocument();
+    expect(screen.getByText(/Canteens keep 100% of their eligible food sales/)).toBeInTheDocument();
+  });
 
-    for (const [card, product, version, description, features] of [
-      [versionTwo!, "HUNGRYZ NUTRI", "Version 2.0", "Your personal AI nutrition coach.", ["Daily nutrition tracking", "Personalised food recommendations", "Meal planning", "Nutrition reports", "AI nutrition chat"]],
-      [versionThree!, "HUNGRYZ INSIGHT", "Version 3.0", "Advanced AI-powered nutrition intelligence.", ["Multiple food recognition", "Advanced portion analysis", "Detailed nutritional insights", "Intelligent meal analysis"]],
-    ] as const) {
-      expect(card.getByRole("heading", { name: product })).toBeInTheDocument();
-      expect(card.getByText(version)).toBeInTheDocument();
-      expect(card.getByText("COMING SOON")).toBeInTheDocument();
-      expect(card.getByText(description)).toBeInTheDocument();
-      for (const feature of features) expect(card.getByText(feature)).toBeInTheDocument();
-      expect(card.getByText("FREE")).toBeInTheDocument();
-      expect(card.getByText((_, element) => element?.classList.contains("text-primary-bright") ?? false).textContent).toBe("\u20B90");
-      expect(card.queryByRole("button")).not.toBeInTheDocument();
-      expect(card.queryByRole("link")).not.toBeInTheDocument();
-    }
-
-    expect(screen.getAllByText("COMING SOON")).toHaveLength(2);
+  it("uses the prices the admin has set", async () => {
+    load.mockResolvedValue({ required: true, plans: [{ ...DEFAULT_PLANS[0]!, price: 45 }] });
+    render(<Pricing />);
+    await waitFor(() => expect(screen.getByText("₹45")).toBeInTheDocument());
+    expect(screen.queryByText("₹149")).not.toBeInTheDocument();
   });
 });

@@ -33,7 +33,7 @@ describe("dashboard support and legal dialogs", () => {
     render(<LegalDialog legalDocument={termsConditions} onClose={() => undefined} />);
 
     expect(screen.getByRole("dialog", { name: "Terms & Conditions" })).toBeInTheDocument();
-    expect(screen.getByText("11. Changes and contact")).toBeInTheDocument();
+    expect(screen.getByText("12. Changes and contact")).toBeInTheDocument();
   });
 
   it("closes a legal popup with Escape without changing its dashboard route", () => {

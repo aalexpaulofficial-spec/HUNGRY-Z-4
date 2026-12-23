@@ -45,6 +45,9 @@ export type RzpPayment = {
   error_code?: string | null;
   error_description?: string | null;
   amount_refunded?: number;
+  /** What Razorpay charged, in paise. `fee` already includes `tax` (GST). Set once the payment is captured. */
+  fee?: number | null;
+  tax?: number | null;
 };
 export type RzpRefund = {
   id: string;

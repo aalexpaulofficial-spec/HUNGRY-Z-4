@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent, Cookie } from "lucide-react";
+import { Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, BadgeCheck, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent, Cookie } from "lucide-react";
 import { CategoryArt } from "@/components/foodexa/FoodArt";
 import { AuthFrame, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART } from "@/components/foodexa/UserKit";
 import { CanteenDefaultBanner } from "@/components/foodexa/CanteenDefaultBanner";
@@ -34,7 +34,6 @@ import {
   placeOrder,
   quoteOrder,
   reportPaymentFailure,
-  requestRefund,
   resumePayment,
   sendRegistrationConfirmation,
   deleteOwnAccount,
@@ -47,7 +46,8 @@ import {
   PAYMENT_METHOD_LABELS,
   REFUND_STATUS_LABELS,
   allowedPaymentMethods,
-  canRequestRefund,
+  PAYMENT_NOTICE,
+  isPaymentLocked,
   isPaymentAllowed,
   orderPaymentMethodLabel,
   orderPaymentStatusLabel,
@@ -69,10 +69,12 @@ import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
 import { describeTodayHours, formatCanteenTime, nextScheduledOpening, type WeeklyHours } from "@/lib/canteen-availability";
 import { FacultyEventSections } from "@/components/foodexa/FacultyEventSections";
 import { StudentEventsTab } from "@/components/foodexa/StudentEventsTab";
+import { SubscribeDialog, SubscriptionPage, useMySubscription, type SubscriptionState } from "@/components/foodexa/Subscription";
+import { isSubscriptionNeeded, subscriptionDate } from "@/lib/subscription-plans";
 import { z } from "zod";
 
 export const Route = createFileRoute("/_authenticated/app")({
-  validateSearch: z.object({ orderId: z.string().uuid().optional(), eventId: z.string().uuid().optional() }),
+  validateSearch: z.object({ orderId: z.string().uuid().optional(), eventId: z.string().uuid().optional(), subscription: z.literal(1).optional().catch(undefined) }),
   head: () => ({
     links: [
       { rel: "manifest", href: "/manifest-student.webmanifest" },
@@ -148,7 +150,7 @@ function clearPendingPaymentOrder(userId: string) {
 
 function OrderingApp() {
   const navigate = useNavigate();
-  const { orderId: qrOrderId, eventId: notificationEventId } = Route.useSearch();
+  const { orderId: qrOrderId, eventId: notificationEventId, subscription: openSubscription } = Route.useSearch();
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
   // A new Google sign-in has no profile yet (Google sends no role or registration number).
   const [googleSetup, setGoogleSetup] = useState<null | { fullName: string }>(null);
@@ -168,6 +170,12 @@ function OrderingApp() {
   const [checkout, setCheckout] = useState(false);
   const [openOrderId, setOpenOrderId] = useSessionState<string | null>("hungry-student-dashboard-order", null);
   const [switching, setSwitching] = useState(false);
+  const [subscriptionPage, setSubscriptionPage] = useState(false);
+  const [subscribePopup, setSubscribePopup] = useState(false);
+  const [justSubscribed, setJustSubscribed] = useState(false);
+  const subscription = useMySubscription(profile?.id);
+  const closeSubscribePopup = useCallback(() => setSubscribePopup(false), []);
+  const onSubscribed = useCallback(() => { setSubscribePopup(false); setJustSubscribed(true); }, []);
   const [drawer, setDrawer] = useState(false);
   const [menuIntent, setMenuIntent] = useState<MenuIntent>(null);
   const [justPlacedId, setJustPlacedId] = useState<string | null>(null);
@@ -196,6 +204,12 @@ function OrderingApp() {
   }
   useBackStep(!!openOrderId, closeOrderDetails);
   useBackStep(switching, () => setSwitching(false));
+  function closeSubscription() {
+    setSubscriptionPage(false);
+    if (openSubscription) navigate({ to: "/app", search: {}, replace: true });
+  }
+  useBackStep(subscriptionPage, closeSubscription);
+  useBackStep(subscribePopup, closeSubscribePopup);
   const welcome = useServerFn(ensureWelcomeEmail);
   const getOwnOrder = useServerFn(getOwnOrderDetails);
   const getPublishedEventCount = useServerFn(countPublishedFacultyEvents);
@@ -533,6 +547,9 @@ function OrderingApp() {
     if (notificationEventId) setTab("events");
   }, [notificationEventId, setTab]);
 
+  // Opened from a subscription notification or its email.
+  useEffect(() => { if (openSubscription) setSubscriptionPage(true); }, [openSubscription]);
+
   useEffect(() => {
     if (!qrOrderId || !userId) return;
     let active = true;
@@ -671,7 +688,7 @@ function OrderingApp() {
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
           {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} onBrowse={() => goMenu("All")} />}
           {tab === "scan" && aiVisible && <ScannerTab userId={profile.id} />}
-          {tab === "you" && <YouTab profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={() => goTab("events")} eventCount={publishedEventCount} />}
+          {tab === "you" && <YouTab subscription={subscription} onSubscription={() => setSubscriptionPage(true)} profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={() => goTab("events")} eventCount={publishedEventCount} />}
         </main>
 
         <nav aria-label="Main navigation" className="oz-nav">
@@ -691,6 +708,7 @@ function OrderingApp() {
         { Icon: UtensilsCrossed, label: "Full Menu", onClick: () => goMenu("All") },
         { Icon: Heart, label: "Favourites", onClick: () => goTab("saved") },
         { Icon: Ticket, label: "Campus Events", badge: publishedEventCount, onClick: () => goTab("events") },
+        { Icon: BadgeCheck, label: "My Subscription", onClick: () => setSubscriptionPage(true) },
         { Icon: Bell, label: "Notifications", onClick: openNotificationsPanel },
         { Icon: Repeat, label: "Switch Canteen", onClick: () => setSwitching(true) },
         { Icon: User, label: "Profile", onClick: () => goTab("you") },
@@ -706,6 +724,9 @@ function OrderingApp() {
           ordering={ordering}
           canteen={canteen}
           closedMessage={closedMessage}
+          subscribed={!subscription.blocked}
+          unlocked={justSubscribed && subscription.active}
+          onNeedSubscription={() => { setSubscribePopup(true); void subscription.refresh(); }}
           onAdd={add}
           onClose={() => setCheckout(false)}
           onPaymentStarting={(id) => { if (userId) savePendingPaymentOrder(userId, id); }}
@@ -746,6 +767,10 @@ function OrderingApp() {
           }}
         />
       </Sheet>
+      <Sheet open={subscriptionPage} variant="page">
+        <SubscriptionPage sub={subscription} customer={{ name: profile.full_name, email: profile.email }} onBack={closeSubscription} />
+      </Sheet>
+      {subscribePopup && <SubscribeDialog sub={subscription} onClose={closeSubscribePopup} onSubscribed={onSubscribed} />}
       <FoodReceivedConfirmationDialog order={foodReceiptQueue[0] ?? null} busy={foodReceiptBusy} error={foodReceiptError} onConfirm={() => void confirmCurrentPrintedOrderReceived()} />
       <SocialThankYouDialog open={foodReceiptQueue.length === 0 && thankYouQueue.length > 0} onClose={() => void acknowledgeCurrentThankYou()} />
     </div>
@@ -1053,7 +1078,7 @@ export function HomeTab({ menu, canteen, onOpen, onAdd, goMenu, selectedCategory
     }
     return items.slice(0, 8);
   }, [orders, menu]);
-  const running = orders.find((o) => !["collected", "cancelled"].includes(displayedCustomerOrderStatus(o)));
+  const running = orders.find((o) => !isOrderFinished(displayedCustomerOrderStatus(o)));
   const qtyOf = (m: MenuItem) => cart.find((l) => l.item.id === m.id)?.qty ?? 0;
   const card = (m: MenuItem) => <FoodCard key={m.id} item={m} qty={qtyOf(m)} onOpen={onOpen} onAdd={onAdd} />;
   const filtersOn = foodType !== "all" || sort !== "default" || time !== "any" || price !== "any";
@@ -1340,7 +1365,7 @@ function useRazorpayPay() {
   );
 }
 
-function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onPlaced, onPaymentStarting, onClose }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteen: Canteen; closedMessage: string; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void; onClose: () => void }) {
+function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocked, onNeedSubscription, canteen, onAdd, onPlaced, onPaymentStarting, onClose }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteen: Canteen; closedMessage: string; subscribed: boolean; unlocked: boolean; onNeedSubscription: () => void; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void; onClose: () => void }) {
   const [step, setStep] = useState<"products" | "purchase">("products");
   const [priceOpen, setPriceOpen] = useState(false);
   const toTop = () => document.querySelector(".rd-sheet")?.scrollTo?.({ top: 0 });
@@ -1422,6 +1447,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
 
   async function submit() {
     setErr("");
+    if (!subscribed) return onNeedSubscription();
     setBusy(true);
     try {
       const r = await place({ data: { lines, orderType, paymentMethod: method, couponCode: applied?.code ?? null, idempotencyKey: idemKey } });
@@ -1431,7 +1457,10 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
       const res = await pay(r.payment);
       onPlaced(r.orderId, `${res.message}${emailNotice}`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not place order");
+      const message = e instanceof Error ? e.message : "Could not place order";
+      // The server has the last word, for example when a plan ended a moment ago.
+      if (isSubscriptionNeeded(message)) onNeedSubscription();
+      else setErr(message);
     } finally {
       setBusy(false);
     }
@@ -1450,6 +1479,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
     <>
       {err && <p role="alert" className="rd-form-error">{err}</p>}
       {!ordering && <p role="status" className="rd-warn">Orders are paused. {closedMessage}</p>}
+      {unlocked && <p role="status" className="rd-notice">Your subscription is active. You can place your order now.</p>}
     </>
   );
   const count = cart.reduce((sum, l) => sum + l.qty, 0);
@@ -1525,6 +1555,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
           <strong>₹{total}</strong>
         </div>
         {priceOpen && bill}
+        {method === "razorpay" && <p className="rd-notice" role="note">{PAYMENT_NOTICE}</p>}
         {alerts}
       </div>
       <div className="oz-sticky">
@@ -1539,6 +1570,9 @@ function Checkout({ cart, subtotal, ordering, closedMessage, canteen, onAdd, onP
 function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
   return <div className={cn("rd-row", bold && "is-total")}><span>{k}</span><span>{v}</span></div>;
 }
+
+/** Nothing more will happen to the food of this order. */
+const isOrderFinished = (status: string) => ["collected", "uncollected", "cancelled"].includes(status);
 
 function displayedCustomerOrderStatus(order: Order) {
   if (order.status === "cancelled") return "cancelled";
@@ -1563,14 +1597,14 @@ function OrdersTab({ orders, menu, onOpen, onBrowse }: { orders: Order[]; menu: 
           <span className="rd-order-meta"><span data-no-translate>{o.order_number}</span> · {itemCount} {itemCount === 1 ? "item" : "items"} · {orderPaymentStatusLabel(o.payment_status)}</span>
           <span className="rd-order-foot">
             <span className="rd-order-price">₹{o.total}</span>
-            {status !== "collected" && status !== "cancelled" && <OrderTimePill order={o} />}
+            {!isOrderFinished(status) && <OrderTimePill order={o} />}
             <span className="rd-status" data-status={status}>{ORDER_LABELS[status] ?? status}</span>
           </span>
         </span>
       </button>
     );
   };
-  const active = orders.filter((o) => { const st = displayedCustomerOrderStatus(o); return st !== "collected" && st !== "cancelled"; });
+  const active = orders.filter((o) => !isOrderFinished(displayedCustomerOrderStatus(o)));
   const past = orders.filter((o) => !active.includes(o));
   return (
     <div className="oz-list">
@@ -1762,15 +1796,16 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
 function OrderTimeline({ order }: { order: Order }) {
   const status = displayedCustomerOrderStatus(order);
   const time = (value?: string | null) => value ? new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value)) : "";
-  const ready = status === "ready" || status === "collected";
+  const uncollected = status === "uncollected";
+  const ready = status === "ready" || status === "collected" || uncollected;
   const online = order.payment_method === "razorpay";
   const paid = order.payment_status === "paid";
   const steps: [string, string, "done" | "now" | "next"][] = [
     ["Order Accepted", time(order.created_at), "done"],
     ...(online ? [[paid ? "Payment Confirmed" : "Confirming Payment", time(order.paid_at), paid ? "done" : "now"] as [string, string, "done" | "now"]] : []),
     ["Preparing Food", ready ? time(order.preparing_started_at) : `${order.prep_minutes} min`, ready ? "done" : online && !paid ? "next" : "now"],
-    ["Ready to Collect", ready ? "" : time(new Date(customerCountdownEnd(order)).toISOString()), status === "collected" ? "done" : ready ? "now" : "next"],
-    ["Collected", status === "collected" ? time(order.food_received_confirmed_at) : "", status === "collected" ? "done" : "next"],
+    ["Ready to Collect", ready ? "" : time(new Date(customerCountdownEnd(order)).toISOString()), status === "collected" || uncollected ? "done" : ready ? "now" : "next"],
+    [uncollected ? "Not Collected" : "Collected", status === "collected" ? time(order.food_received_confirmed_at) : "", status === "collected" ? "done" : uncollected ? "now" : "next"],
   ];
   return (
     <ol className="oz-timeline" aria-label="Order progress">
@@ -1906,21 +1941,26 @@ function OrderExperienceRating({ order, onFeedback }: { order: Order; onFeedback
   );
 }
 
+/** An email with the Order ID filled in. The customer adds the payment reference and the reason. */
+function refundEmailLink(order: Order) {
+  const body = `Order ID: ${order.order_number}\nPayment reference (from your UPI app, bank or Razorpay message): \nReason for the refund: \n`;
+  return `mailto:official@flamesone.com?subject=${encodeURIComponent(`Refund request ${order.order_number}`)}&body=${encodeURIComponent(body)}`;
+}
+
 function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady, notice, onNotice, onOrderUpdated, onHome, onBack }: { order: Order; canteenName: string; menu?: MenuItem[]; refund: Refund | null; refundStatusReady: boolean; notice: string; onNotice: (m: string) => void; onOrderUpdated?: (order: Order) => void; onHome?: () => void; onBack: () => void }) {
   const resume = useServerFn(resumePayment);
   const reloadOrder = useServerFn(getOwnOrderDetails);
   const checkPayment = useServerFn(checkOrderPayment);
   const cancel = useServerFn(cancelPendingOrder);
-  const askRefund = useServerFn(requestRefund);
   const pay = useRazorpayPay();
   const [busy, setBusy] = useState(false);
-  const [refundOpen, setRefundOpen] = useState(false);
-  const [reason, setReason] = useState("");
   const [support, setSupport] = useState<null | { mode: "student-report"; category: "Order issue" | "Feedback" }>(null);
   const trackingStatus = displayedCustomerOrderStatus(order);
   const awaiting = order.status === "pending_payment";
   const cancelled = order.status === "cancelled";
   const collected = trackingStatus === "collected";
+  const uncollected = trackingStatus === "uncollected";
+  const finished = collected || uncollected;
   const paidOnline = order.payment_method === "razorpay" && order.payment_status === "paid";
   const itemCount = order.lines.reduce((sum, line) => sum + line.qty, 0);
   const placedAt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(order.created_at));
@@ -2028,7 +2068,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   const actions = (
     <div className="grid gap-2.5">
       <button type="button" onClick={() => void downloadBill()} className="rd-btn-outline w-full"><Download className="h-4 w-4" aria-hidden="true" />View Invoice</button>
-      {(awaiting || cancelled) && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} className="rd-btn-outline w-full"><MessageSquareWarning className="h-4 w-4" aria-hidden="true" />Something Wrong?</button>}
+      {(awaiting || cancelled || uncollected) && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} className="rd-btn-outline w-full"><MessageSquareWarning className="h-4 w-4" aria-hidden="true" />Something Wrong?</button>}
       {onHome && <button type="button" onClick={onHome} className="rd-btn w-full">Back to Home</button>}
     </div>
   );
@@ -2038,27 +2078,21 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       {refund && !cancelled && (
         <div className="rd-notice text-sm">
           <p className="font-semibold text-primary-bright">{REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
-          {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. A cancellation does not automatically qualify for a refund. We’ll email you when its status changes.</p>}
+          {refund.status === "requested" && <p className="mt-2 text-xs text-muted-foreground">Your request is received and awaiting review. We’ll notify and email you when its status changes.</p>}
           {refund.status === "processing" && <p className="mt-2 text-xs text-muted-foreground">Your refund has been initiated to your original payment method. It usually reaches your account within 5-7 business days. We’ll email you with updates.</p>}
           {refund.status === "processed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay has confirmed your refund to the original payment method. Your bank may take additional time to show the credit.</p>}
           {refund.status === "failed" && <p className="mt-2 text-xs text-muted-foreground">Razorpay could not initiate this refund automatically. Our team has been alerted and will email you with an update. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> with your Order ID.</p>}
           {refund.refund_reference && <p className="mt-2 break-all text-xs text-muted-foreground">Refund reference (RRN/ARN/UTR): <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
-          {refund.status === "rejected" && <p className="mt-2 text-xs text-muted-foreground">This request was not approved. Cancellation does not automatically qualify for a refund.</p>}
+          {refund.status === "rejected" && <p className="mt-2 text-xs text-muted-foreground">This request was not approved.</p>}
           {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground">{refund.admin_note}</p>}
         </div>
       )}
-      {!refund && canRequestRefund(order) && (
-        refundOpen ? (
-          <div className="space-y-3">
-            <textarea value={reason} onChange={(e) => setReason(e.target.value.slice(0, 500))} rows={3} placeholder="Why do you need a refund?" aria-label="Refund reason" className="w-full rd-input min-h-24 py-3" />
-            <div className="flex gap-2">
-              <button disabled={busy || reason.trim().length < 3} onClick={() => run(async () => { const result = await askRefund({ data: { orderId: order.id, reason } }); setRefundOpen(false); return result.emailSent ? "Refund requested. Confirmation email sent." : "Refund request saved, but the confirmation email could not be delivered. Please check your email settings or contact support."; })} className="rd-btn min-h-10 px-5 text-xs">Send request</button>
-              <button onClick={() => setRefundOpen(false)} className="rd-btn-outline min-h-10 px-5 text-xs">Back</button>
-            </div>
-          </div>
-        ) : (
-          <button onClick={() => setRefundOpen(true)} className="w-full py-1 text-center text-xs font-medium text-muted-foreground underline">Request a refund</button>
-        )
+      {!refund && order.payment_method === "razorpay" && isPaymentLocked(order) && (
+        <div className="rd-notice text-sm">
+          <p className="font-semibold">Paid orders can’t be cancelled</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. For an exceptional refund, email us your Order ID, payment reference and reason. HUNGRY Z reviews every request and tells you the decision.</p>
+          <a className="mt-2 inline-block text-xs font-semibold text-primary-bright underline" href={refundEmailLink(order)}>Email official@flamesone.com</a>
+        </div>
       )}
     </>
   );
@@ -2069,9 +2103,9 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   if (!awaiting && !cancelled) {
     return (
       <div className="fx-order">
-        <PageHead title={collected ? "Order Details" : "Track Order"} onBack={onBack} />
-        {!collected && <OrderCountdown order={order} canteenName={canteenName} />}
-        <div className={cn("oz-order-sheet oz-stagger", collected && "is-flat")}>
+        <PageHead title={finished ? "Order Details" : "Track Order"} onBack={onBack} />
+        {!finished && <OrderCountdown order={order} canteenName={canteenName} />}
+        <div className={cn("oz-order-sheet oz-stagger", finished && "is-flat")}>
           {collected && (
             <div className="oz-done">
               <span aria-hidden="true"><Check strokeWidth={2.4} /></span>
@@ -2079,13 +2113,19 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
               <p>Your order has been collected. Thank you for using HUNGRY Z.</p>
             </div>
           )}
+          {uncollected && (
+            <div className="rd-warn text-sm">
+              <p className="font-semibold">Order Not Collected</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">This order was not collected before the canteen closed.</p>
+            </div>
+          )}
           {noticeBox}
           <div className="oz-canteen">
             <span aria-hidden="true"><Store /></span>
             <p className="min-w-0 flex-1"><b data-no-translate>{canteenName}</b><em>Collect at <span data-no-translate>{order.counter || "the canteen counter"}</span></em></p>
-            {!collected && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} aria-label="Report a problem with this order" title="Something wrong?"><MessageSquareWarning aria-hidden="true" /></button>}
+            {!finished && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} aria-label="Report a problem with this order" title="Something wrong?"><MessageSquareWarning aria-hidden="true" /></button>}
           </div>
-          {!collected && (
+          {!finished && (
             <div className="rd-pickup-card">
               <div><p className="rd-pickup-label">Pickup code</p><p className="rd-pickup-note">{order.counter ? <><span>Show it at</span> <b data-no-translate>{order.counter}</b></> : "Show it at the counter"}</p></div>
               <p className="rd-pickup-code">{order.pickup_code}</p>
@@ -2098,7 +2138,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
             <OrderItemsList order={order} menu={menu} />
           </div>
           {summary}
-          {!paidOnline && !collected && <p className="rd-notice">{order.payment_method === "razorpay" ? "We’re confirming your payment with Razorpay." : <>Pay ₹{order.total} at the counter before collecting.</>}</p>}
+          {!paidOnline && !finished && <p className="rd-notice">{order.payment_method === "razorpay" ? "We’re confirming your payment with Razorpay." : <>Pay ₹{order.total} at the counter before collecting.</>}</p>}
           {refundPanel}
           {actions}
         </div>
@@ -2123,6 +2163,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 1 minute.</p>
           {secondsToPay !== null && <p className="mt-2 text-sm font-semibold" role="timer">Time left to pay: <span className="tabular-nums" data-no-translate>{Math.floor(secondsToPay / 60)}:{String(secondsToPay % 60).padStart(2, "0")}</span></p>}
           <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:official@flamesone.com" className="text-primary-bright underline">official@flamesone.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
+          <p className="rd-notice mt-3 text-xs" role="note">{PAYMENT_NOTICE}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={busy || secondsToPay === 0} onClick={() => run(payPendingOrder)} className="rd-btn min-h-10 px-5 text-xs">Pay ₹{order.total} now</button>
             <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
@@ -2274,7 +2315,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
   );
 }
 
-function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwitch, onSignOut, onOrders, onSaved, onEvents, eventCount = 0 }: { profile: Profile; canteen: Canteen; ordering: boolean; orderCount: number; favouriteCount: number; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onSaved: () => void; onEvents: () => void; eventCount?: number }) {
+function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwitch, onSignOut, onOrders, onSaved, onEvents, subscription, onSubscription, eventCount = 0 }: { subscription: SubscriptionState; onSubscription: () => void; profile: Profile; canteen: Canteen; ordering: boolean; orderCount: number; favouriteCount: number; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onSaved: () => void; onEvents: () => void; eventCount?: number }) {
   const send = useServerFn(submitSupportRequest);
   const [feedback, setFeedback] = useState<null | { mode: "rate" | "student-report"; category?: "Feedback" | "Report an issue" }>(null);
   const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
@@ -2346,6 +2387,7 @@ function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwit
             <p className="col-span-full text-xs text-muted-foreground">Need a correction? <a href={correctionMail} className="font-medium text-primary-bright underline">Email HUNGRY Z Support</a> from your account email.</p>
           </dl>
         )}
+        <YouRow Icon={BadgeCheck} label="My Subscription" hint={subscription.active ? `Active until ${subscriptionDate(subscription.data!.until!)}` : subscription.blocked ? "Choose a plan to order food" : "Plans, renewal and invoices"} onClick={onSubscription} />
         <YouRow Icon={Heart} label="Favourites" hint="Dishes you saved" onClick={onSaved} />
         <YouRow Icon={Bell} label="Notifications" hint="Order and event updates" onClick={openNotificationsPanel} />
         <YouRow Icon={Ticket} label="Campus Events" hint={eventCount > 0 ? `${eventCount} published` : "Events and participation tokens"} onClick={onEvents} />
@@ -2376,7 +2418,7 @@ function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwit
             <section role="alertdialog" aria-modal="true" aria-labelledby="delete-account-title" aria-describedby="delete-account-text" className="rd-dialog rd-delete-dialog relative my-auto w-full max-w-sm p-6 text-center">
               <span className="rd-delete-icon" aria-hidden="true"><Trash2 className="h-7 w-7" /></span>
               <h2 id="delete-account-title" className="mt-4 text-lg font-semibold">Delete your HUNGRY Z account?</h2>
-              <p id="delete-account-text" className="mt-2 text-sm leading-relaxed text-muted-foreground">Your login, profile, notifications and saved settings for <span data-no-translate className="font-medium text-foreground">{profile.email}</span> will be permanently deleted right away. This can’t be undone. Past order and payment records stay with the canteen without your name, as described in the Privacy Policy.</p>
+              <p id="delete-account-text" className="mt-2 text-sm leading-relaxed text-muted-foreground">Your login, profile, notifications and saved settings for <span data-no-translate className="font-medium text-foreground">{profile.email}</span> will be permanently deleted right away. This can’t be undone. Past order and payment records stay with the canteen without your name, as described in the Privacy Policy.{subscription.active && <b className="mt-2 block text-foreground">Your subscription ends too, and the days left on it are not refunded.</b>}</p>
               {message && <p className="mt-3 rounded-xl bg-[#fdecea] px-3 py-2 text-left text-sm text-[#b42318]" role="alert">{message}</p>}
               <div className="mt-5 grid gap-2">
                 <button type="button" disabled={deleteStep === "sending"} onClick={() => void requestDeletion()} className="rd-btn-danger">{deleteStep === "sending" ? "Deleting…" : "Delete permanently"}</button>

@@ -1,20 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { AlignLeft, Banknote, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, Store, Ticket, X, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, Store, Ticket, X, type LucideIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { BackButton, useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { TapRipple } from "@/components/foodexa/UserKit";
+import { AccountsPanel, SubscriptionsPanel } from "@/components/admin/BusinessPanels";
+import { ActivityPanel } from "@/components/admin/ActivityPanel";
 import { ApplicationsPanel, CanteensPanel, CouponsPanel, EmailLogPanel, LocationRequestsPanel, PaymentsPanel, RefundsPanel, type Application, type Canteen } from "@/components/admin/AdminPanels";
 
-type Tab = "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails";
+type Tab = "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts";
 const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideIcon }[] = [
   { id: "pending", label: "Applications", title: "Canteen applications", text: "Review each canteen before it can take orders.", icon: ClipboardList },
   { id: "reviewed", label: "Reviewed", title: "Reviewed applications", text: "Applications you approved or rejected.", icon: ClipboardCheck },
   { id: "canteens", label: "Canteens", title: "Canteens", text: "Visibility and owner access for approved canteens.", icon: Store },
   { id: "locations", label: "Locations", title: "Location changes", text: "Check the pin before customers see it.", icon: MapPin },
   { id: "refunds", label: "Refunds", title: "Refunds", text: "Approve or decline refund requests.", icon: Banknote },
+  { id: "subscriptions", label: "Subscriptions", title: "Subscriptions", text: "Plans, the order rule and every subscription.", icon: BadgeCheck },
+  { id: "accounts", label: "Accounts", title: "Accounts", text: "Canteen money, income, costs and profit, kept apart.", icon: Calculator },
+  { id: "activity", label: "Activity", title: "Activity", text: "Everything happening on HUNGRY Z, as it happens.", icon: Activity },
   { id: "coupons", label: "Coupons", title: "Coupons", text: "Create coupons and switch them on or off.", icon: Ticket },
   { id: "payments", label: "Payments", title: "Payments", text: "The latest 200 online payments.", icon: CreditCard },
   { id: "emails", label: "Email log", title: "Email log", text: "The latest 200 emails HUNGRY Z sent.", icon: Mail },
@@ -28,6 +33,8 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   const [canteens, setCanteens] = useState<Canteen[] | null>(null);
   const [waiting, setWaiting] = useState({ locations: 0, refunds: 0 });
   const [loadError, setLoadError] = useState(false);
+  // Goes up whenever something new is recorded, so the open page reloads what it shows.
+  const [version, setVersion] = useState(0);
   useBackStep(tab !== "pending", () => setTab("pending"));
   useBackStep(menu, () => setMenu(false));
 
@@ -43,7 +50,16 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
     setCanteens((c.data as Canteen[] | null) ?? []);
     setWaiting({ locations: locations.count ?? 0, refunds: refunds.count ?? 0 });
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, version]);
+  useEffect(() => {
+    let timer: number | undefined;
+    const bump = () => { window.clearTimeout(timer); timer = window.setTimeout(() => setVersion((n) => n + 1), 600); };
+    const channel = supabase.channel(`admin-activity-${userId}`).on("postgres_changes", { event: "*", schema: "public", table: "admin_activity" }, bump).subscribe();
+    // Catches up on anything missed while the phone was locked or offline.
+    const onShow = () => { if (document.visibilityState === "visible") bump(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", onShow); void supabase.removeChannel(channel); };
+  }, [userId]);
   useEffect(() => {
     if (!menu) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMenu(false); };
@@ -101,7 +117,10 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
           {tab === "locations" ? <LocationRequestsPanel onReviewed={load} />
             : tab === "refunds" ? <RefundsPanel onChanged={load} />
             : tab === "coupons" ? <CouponsPanel canteens={canteens ?? []} />
-            : tab === "payments" ? <PaymentsPanel />
+            : tab === "payments" ? <PaymentsPanel version={version} />
+            : tab === "subscriptions" ? <SubscriptionsPanel version={version} />
+            : tab === "accounts" ? <AccountsPanel version={version} />
+            : tab === "activity" ? <ActivityPanel version={version} />
             : tab === "emails" ? <EmailLogPanel />
             : tab === "canteens" ? <CanteensPanel rows={canteens} reload={load} />
             : <ApplicationsPanel rows={apps} pending={tab === "pending"} reload={load} />}

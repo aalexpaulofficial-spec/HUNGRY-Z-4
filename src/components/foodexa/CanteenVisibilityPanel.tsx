@@ -37,7 +37,7 @@ export function CanteenVisibilityPanel({ visibility, saving, onSave }: Props) {
         <h2 id="canteen-visibility-title" className="display text-lg">Canteen Visibility</h2>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">Choose who can find your canteen, or pause new orders for maintenance.</p>
-      <div className="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Canteen visibility">
+      <div className="co-choice mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Canteen visibility">
         {options.map((option) => (
           <button
             key={option.value}

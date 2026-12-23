@@ -33,6 +33,8 @@ vi.mock("@/integrations/supabase/client", () => ({
     },
     rpc: mocks.rpc,
     from: mocks.from,
+    channel: () => { const channel = { on: () => channel, subscribe: () => channel }; return channel; },
+    removeChannel: async () => "ok",
   },
 }));
 vi.mock("@/lib/hungry.functions", () => ({

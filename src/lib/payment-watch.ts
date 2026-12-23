@@ -36,6 +36,8 @@ export function watchPayment(o: {
   /** Seconds until an unpaid order is cancelled: ask for the final answer then. */
   expiresIn?: number;
   t?: (text: string) => string;
+  /** What the unpaid screen says. Food orders by default. */
+  words?: { unpaid: string; leave: string };
 }): PaymentWatch {
   const t = o.t ?? ((text: string) => text);
   const root = document.createElement("div");
@@ -85,11 +87,11 @@ export function watchPayment(o: {
       panel.append(spinner, title, text);
     } else {
       title.textContent = t("No payment received yet");
-      text.textContent = t("If money was deducted, don't pay again. We'll confirm your order automatically.");
+      text.textContent = t(o.words?.unpaid ?? "If money was deducted, don't pay again. We'll confirm your order automatically.");
       const actions = document.createElement("div");
       actions.append(
         button("Back to payment", "rd-btn", () => show("hint")),
-        button("View my order", "rd-btn-outline", () => { if (!stopped) { stop(); o.onLeave(); } }),
+        button(o.words?.leave ?? "View my order", "rd-btn-outline", () => { if (!stopped) { stop(); o.onLeave(); } }),
       );
       panel.append(title, text, actions);
     }

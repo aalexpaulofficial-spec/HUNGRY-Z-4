@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v31`;
+const CACHE_NAME = `${CACHE_PREFIX}v32`;
 const SPLASH_LOGO = "/hungryz-splash-logo.webp";
 const PRECACHE_URLS = [
   "/offline.html",
@@ -70,6 +70,10 @@ self.addEventListener("message", (event) => {
   })());
 });
 
+function isApplePush(subscription) {
+  try { return new URL(subscription.endpoint).hostname.endsWith("push.apple.com"); } catch { return false; }
+}
+
 self.addEventListener("push", (event) => {
   event.waitUntil((async () => {
     let message = {};
@@ -82,13 +86,17 @@ self.addEventListener("push", (event) => {
       badge: "/icons/student-192.png",
       tag: typeof message.notificationId === "string" ? `hz-${message.notificationId}` : "hz-notification",
       renotify: false,
+      vibrate: [200, 100, 200],
       data: { href: typeof message.href === "string" ? message.href : "/app" },
     };
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const foreground = windows.find((client) => client.visibilityState === "visible");
     if (foreground) {
       foreground.postMessage({ type: "HUNGRYZ_PUSH", notification: message });
-      return;
+      // The open app already shows this one. iPhones are the exception: iOS cancels the subscription of
+      // an app that receives a push without showing it. The shared tag still keeps it to one notification.
+      const subscription = await self.registration.pushManager.getSubscription().catch(() => null);
+      if (!isApplePush(subscription)) return;
     }
     await self.registration.showNotification(title, options);
   })());
@@ -104,11 +112,14 @@ self.addEventListener("notificationclick", (event) => {
   }
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    for (const client of windows) {
-      if (client.url.startsWith(self.location.origin) && "focus" in client) {
-        await client.navigate(target.href);
-        return client.focus();
-      }
+    // Reuse a window that already shows the same part of the app (customer, canteen or admin).
+    const area = (href) => new URL(href).pathname.split("/")[1];
+    const client = windows.find((item) => item.url.startsWith(self.location.origin) && area(item.url) === area(target.href));
+    if (client) {
+      try {
+        const opened = await client.navigate(target.href);
+        return await (opened ?? client).focus();
+      } catch { /* A window this worker does not control can't be moved: open the order in a new one. */ }
     }
     return self.clients.openWindow(target.href);
   })());

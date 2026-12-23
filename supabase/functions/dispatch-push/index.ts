@@ -83,7 +83,8 @@ Deno.serve(async (request) => {
           }),
           vapid: { subject: vapidSubject, publicKey: vapidPublicKey, privateKey: vapidPrivateKey },
           ttl: 60 * 60 * 24,
-          urgency: "normal",
+          // Wakes a locked or sleeping phone straight away. "normal" can wait until it is next used.
+          urgency: "high",
         });
         if (response.kind === "gone") {
           await admin.from("push_subscriptions").delete().eq("id", row.id);

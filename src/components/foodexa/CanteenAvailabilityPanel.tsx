@@ -122,7 +122,7 @@ export function CanteenAvailabilityPanel({ isActive, visibility, settings, savin
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-        <div className="grid grid-cols-3 gap-2" role="group" aria-label="Canteen availability override">
+        <div className="co-choice grid grid-cols-3 gap-2" role="group" aria-label="Canteen availability override">
           {modes.map((mode) => (
             <button
               key={mode.value}

@@ -64,6 +64,18 @@ export function isCanteenAcceptingOrders(canteen: AvailabilitySettings | null | 
   return isWithinHours(canteen.operating_hours?.[parts.weekday] ?? null, parts.minute);
 }
 
+/**
+ * "After closing time" for one order: the canteen is closed now, or the order is from an earlier day
+ * (for canteens that never close). The database applies the same rule in hungry_order_past_closing.
+ */
+export function isPastClosing(canteen: Pick<AvailabilitySettings, "availability_mode" | "operating_hours">, orderedAt: string, now = new Date()) {
+  const today = localParts(now, CANTEEN_TIMEZONE), ordered = localParts(new Date(orderedAt), CANTEEN_TIMEZONE);
+  if (Date.UTC(ordered.year, ordered.month, ordered.day) < Date.UTC(today.year, today.month, today.day)) return true;
+  if (canteen.availability_mode === "open") return false;
+  if (canteen.availability_mode === "closed") return true;
+  return !isWithinHours(canteen.operating_hours?.[today.weekday] ?? null, today.minute);
+}
+
 function localDateToUtc(year: number, month: number, day: number, hour: number, minute: number, timezone: string) {
   const target = Date.UTC(year, month - 1, day, hour, minute);
   let guess = target;

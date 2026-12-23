@@ -2,10 +2,9 @@
 // Runs the real payment, refund and webhook code against an in-memory Postgres and a
 // simulated Razorpay API. No network calls, real keys or real money are involved.
 import { createHmac } from "node:crypto";
-import { readFileSync } from "node:fs";
-import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fullDatabase } from "./full-database";
 
 const h = vi.hoisted(() => ({ pg: null as unknown as PGlite, emails: [] as string[] }));
 
@@ -113,23 +112,8 @@ beforeAll(async () => {
   vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_workflow");
   vi.stubEnv("RAZORPAY_KEY_SECRET", "key-secret-for-tests");
   vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET);
-  h.pg = new PGlite();
-  await h.pg.exec(`
-CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
-CREATE SCHEMA auth;
-CREATE TABLE auth.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text, raw_user_meta_data jsonb DEFAULT '{}'::jsonb);
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
-CREATE PUBLICATION supabase_realtime;`);
-  for (const f of ["001_hungry_core", "002_payments_coupons_refunds", "014_refund_bank_reference"])
-    await h.pg.exec(readFileSync(path.resolve(__dirname, `../../database/${f}.sql`), "utf8"));
-  await h.pg.exec(`CREATE SCHEMA net; CREATE SCHEMA cron;
-    CREATE TABLE http_posts (url text); CREATE TABLE cron.job (jobid bigserial, jobname text UNIQUE, schedule text, command text);
-    CREATE FUNCTION net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO public.http_posts VALUES (url) RETURNING 1::bigint $$;
-    CREATE FUNCTION cron.schedule(n text, s text, c text) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO cron.job (jobname,schedule,command) VALUES (n,s,c) ON CONFLICT (jobname) DO UPDATE SET schedule=excluded.schedule RETURNING jobid $$;`);
-  const limitSql = readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0037_cancel_unpaid_orders_after_one_minute.sql"), "utf8").replace(/^CREATE EXTENSION.*$/gm, "");
-  await h.pg.exec(limitSql);
-  await h.pg.exec(limitSql); // Running it twice is harmless.
-  const [u] = await q(`INSERT INTO auth.users (email, raw_user_meta_data) VALUES ('a@x.com','{"role":"guest","full_name":"Asha"}') RETURNING id`);
+  h.pg = await fullDatabase();
+  const [u] = await q(`INSERT INTO auth.users (email, raw_user_meta_data) VALUES ('a@x.com','{"role":"guest","full_name":"Asha","accepted_terms":true,"terms_version":"2026-11-19-ai-15-order"}') RETURNING id`);
   userId = u!["id"] as string;
   const [c] = await q(`INSERT INTO canteens (code,name,university_name,campus_location,contact_email) VALUES ('ABC1234','Main','Uni','Block A','o@x.com') RETURNING id`);
   canteenId = c!["id"] as string;
@@ -204,7 +188,10 @@ describe("Razorpay payment workflow", () => {
     expect((await webhook("payment.captured", pay, { secret: "wrong" })).status).toBe(401);
     expect((await webhook("payment.captured", pay)).status).toBe(500);
     expect(await orderState(id)).toEqual({ status: "pending_payment", payment_status: "pending" });
-    expect(h.emails).toContain("admin_payment_failed");
+    // One grouped alert for the wrong amount; the refused webhook itself is not emailed.
+    expect(h.emails.filter((kind) => kind === "admin_alert")).toHaveLength(1);
+    expect((await webhook("payment.captured", pay)).status).toBe(500);
+    expect(h.emails.filter((kind) => kind === "admin_alert")).toHaveLength(1);
   });
 
   it("refunds in full and finishes when Razorpay confirms", async () => {

@@ -12,6 +12,9 @@ export type CheckoutParams = {
   /** Seconds left to pay before the order is cancelled. */
   expiresIn: number;
   prefill: { name: string; email: string };
+  /** For payments that are not food orders. */
+  description?: string;
+  notes?: Record<string, string>;
 };
 
 type RazorpaySuccess = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
@@ -22,6 +25,9 @@ declare global {
     Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
   }
 }
+
+/** The HUNGRY Z app logo, shown at the top of the payment window. */
+export const CHECKOUT_LOGO = "https://www.hungryz.in/icons/razorpay-256.png";
 
 let loading: Promise<void> | null = null;
 export function loadRazorpay(): Promise<void> {
@@ -79,9 +85,11 @@ export async function openRazorpay(
     currency: p.currency,
     order_id: p.razorpayOrderId,
     name: "HUNGRY Z",
-    description: `Order ${p.orderNumber}`,
+    // Without this Razorpay shows the logo saved in the account. It must be a public https address.
+    image: CHECKOUT_LOGO,
+    description: p.description ?? `Order ${p.orderNumber}`,
     prefill: { name: p.prefill.name, email: p.prefill.email },
-    notes: { hungry_order_id: p.orderId },
+    notes: p.notes ?? { hungry_order_id: p.orderId },
     // Razorpay closes its window when the time to pay is over.
     timeout: Math.max(1, p.expiresIn),
     theme: { color: "#d92400" },

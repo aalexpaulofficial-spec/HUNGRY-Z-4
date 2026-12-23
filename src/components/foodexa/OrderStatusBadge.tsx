@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export function orderStatusBorderClass(status: string) {
   if (status === "placed") return "order-card-placed";
   if (status === "collected") return "order-card-collected";
-  if (status === "cancelled") return "order-card-cancelled";
+  if (status === "cancelled" || status === "uncollected") return "order-card-cancelled";
   return "order-card-other";
 }
 
@@ -12,10 +12,10 @@ export function OrderStatusBadge({ status, className, label: labelOverride }: { 
   const label = labelOverride ?? ORDER_LABELS[status] ?? status.replaceAll("_", " ");
   const statusClass = status === "placed" ? "order-status-placed"
     : status === "collected" ? "order-status-collected"
-      : status === "cancelled" ? "order-status-cancelled" : "order-status-other";
+      : status === "cancelled" || status === "uncollected" ? "order-status-cancelled" : "order-status-other";
   const dotClass = status === "placed" ? "order-status-dot-placed"
     : status === "collected" ? "order-status-dot-collected"
-      : status === "cancelled" ? "order-status-dot-cancelled" : "order-status-dot-other";
+      : status === "cancelled" || status === "uncollected" ? "order-status-dot-cancelled" : "order-status-dot-other";
   return (
     <span
       data-order-status={status}

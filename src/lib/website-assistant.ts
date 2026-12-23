@@ -1,8 +1,13 @@
 export type AssistantLanguage = "en" | "hi" | "kn";
 
-type Topic = "features" | "fees" | "order" | "payment" | "event" | "cancel" | "refund" | "account" | "canteen" | "scanner" | "privacy" | "support";
+type Topic = "subscription" | "features" | "fees" | "order" | "payment" | "event" | "cancel" | "refund" | "account" | "canteen" | "scanner" | "privacy" | "support";
 
 const topicWords: Record<Topic, Record<AssistantLanguage, string[]>> = {
+  subscription: {
+    en: ["subscription", "subscribe", " plan", "plans", "renew", "₹39", "₹149", "₹799", "₹1,499"],
+    hi: ["सब्सक्रिप्शन", "सदस्यता", "प्लान", "नवीनीकरण"],
+    kn: ["ಚಂದಾದಾರಿಕೆ", "ಸಬ್‌ಸ್ಕ್ರಿಪ್ಶನ್", "ಪ್ಲಾನ್", "ನವೀಕರ"],
+  },
   features: {
     en: ["features", "what can hungry", "what does hungry", "what is hungry z", "website do"],
     hi: ["फीचर", "सुविधा", "हंग्री ज़ेड क्या", "हंग्री जेड क्या"],
@@ -66,15 +71,20 @@ const topicWords: Record<Topic, Record<AssistantLanguage, string[]>> = {
 };
 
 const answers: Record<Topic, Record<AssistantLanguage, string>> = {
+  subscription: {
+    en: "Creating an account, logging in and browsing menus are free. Students, faculty and guests need an active plan to place food orders, online or at the counter: Weekly ₹39, Monthly ₹149, Semester (6 months) ₹799 or Yearly ₹1,499. You pay once through Razorpay and it never renews by itself. Renew early and the new period starts when the current one ends. Plans and invoices are in Profile > My Subscription. Food is paid for separately with ₹0 platform fee, and canteen owners never pay a subscription. For a refund question, email official@flamesone.com with your invoice number.",
+    hi: "खाता बनाना, लॉगिन करना और menu देखना मुफ़्त है। Student, Faculty और Guest को online या counter पर food order करने के लिए active plan चाहिए: Weekly ₹39, Monthly ₹149, Semester (6 महीने) ₹799 या Yearly ₹1,499। भुगतान Razorpay से एक बार होता है और plan अपने आप renew नहीं होता। पहले renew करने पर नई अवधि मौजूदा अवधि खत्म होने पर शुरू होती है। Plans और invoices Profile > My Subscription में हैं। खाने का भुगतान अलग है और platform fee ₹0 है। कैंटीन मालिकों के लिए कोई subscription शुल्क नहीं है। रिफंड के सवाल के लिए invoice number के साथ official@flamesone.com पर लिखें।",
+    kn: "ಖಾತೆ ತೆರೆಯುವುದು, ಲಾಗಿನ್ ಮತ್ತು menu ನೋಡುವುದು ಉಚಿತ. Online ಅಥವಾ counter ನಲ್ಲಿ ಆಹಾರ ಆರ್ಡರ್ ಮಾಡಲು Student, Faculty ಮತ್ತು Guest ಗೆ active plan ಬೇಕು: Weekly ₹39, Monthly ₹149, Semester (6 ತಿಂಗಳು) ₹799 ಅಥವಾ Yearly ₹1,499. Razorpay ಮೂಲಕ ಒಮ್ಮೆ ಪಾವತಿಸುತ್ತೀರಿ; plan ತಾನಾಗಿಯೇ renew ಆಗುವುದಿಲ್ಲ. ಮೊದಲೇ renew ಮಾಡಿದರೆ ಈಗಿನ ಅವಧಿ ಮುಗಿದ ನಂತರ ಹೊಸ ಅವಧಿ ಆರಂಭವಾಗುತ್ತದೆ. Plans ಮತ್ತು invoices Profile > My Subscription ನಲ್ಲಿವೆ. ಆಹಾರದ ಹಣ ಪ್ರತ್ಯೇಕ, platform fee ₹0. ಕ್ಯಾಂಟೀನ್ ಮಾಲೀಕರಿಗೆ subscription ಶುಲ್ಕವಿಲ್ಲ. ಮರುಪಾವತಿ ಪ್ರಶ್ನೆಗೆ invoice number ನೊಂದಿಗೆ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
+  },
   features: {
-    en: "HUNGRY Z brings participating campus canteens online: users can browse live menus, order and track pickup, choose available payment methods, and request eligible refunds. Faculty can coordinate food for events, while eligible users can join published events with capacity-limited tokens. Canteen owners manage menus, order fulfilment and event serving. HUNGRY AI Scan provides an estimated food and nutrition lookup. The website help chat answers common questions locally.",
-    hi: "HUNGRY Z में कैंपस कैंटीन के live menus देखना, खाना ऑर्डर और pickup track करना, उपलब्ध भुगतान चुनना और पात्र refund माँगना शामिल है। फैकल्टी कार्यक्रमों के लिए भोजन का समन्वय कर सकती है; पात्र उपयोगकर्ता प्रकाशित कार्यक्रम में क्षमता-सीमित token से भाग ले सकते हैं। कैंटीन मालिक menu, order और event serving संभालते हैं। HUNGRY AI Scan भोजन और nutrition का अनुमान देता है। वेबसाइट चैट सामान्य सवालों के जवाब यहीं देती है।",
-    kn: "HUNGRY Z ಮೂಲಕ ಭಾಗವಹಿಸುವ ಕ್ಯಾಂಪಸ್ ಕ್ಯಾಂಟೀನ್‌ಗಳ live menu ನೋಡಬಹುದು, ಆಹಾರ ಆರ್ಡರ್ ಮಾಡಿ pickup ಸ್ಥಿತಿ ಪರಿಶೀಲಿಸಬಹುದು, ಲಭ್ಯ ಪಾವತಿ ಆಯ್ಕೆಮಾಡಬಹುದು ಮತ್ತು ಅರ್ಹ ಮರುಪಾವತಿ ಕೇಳಬಹುದು. ಉಪನ್ಯಾಸಕರು ಕಾರ್ಯಕ್ರಮದ ಆಹಾರವನ್ನು ಸಂಯೋಜಿಸಬಹುದು; ಅರ್ಹ ಬಳಕೆದಾರರು ಪ್ರಕಟಿತ ಕಾರ್ಯಕ್ರಮಕ್ಕೆ ಸಾಮರ್ಥ್ಯ-ಮಿತಿಯ token ಮೂಲಕ ಭಾಗವಹಿಸಬಹುದು. ಕ್ಯಾಂಟೀನ್ ಮಾಲೀಕರು menu, order ಮತ್ತು event serving ನಿರ್ವಹಿಸುತ್ತಾರೆ. HUNGRY AI Scan ಆಹಾರ ಮತ್ತು ಪೌಷ್ಟಿಕಾಂಶದ ಅಂದಾಜು ನೀಡುತ್ತದೆ. ವೆಬ್‌ಸೈಟ್ ಚಾಟ್ ಸಾಮಾನ್ಯ ಪ್ರಶ್ನೆಗಳಿಗೆ ಇಲ್ಲಿಯೇ ಉತ್ತರಿಸುತ್ತದೆ.",
+    en: "HUNGRY Z brings participating campus canteens online: users can browse live menus, order and track pickup, choose available payment methods, and get refund updates. Faculty can coordinate food for events, while eligible users can join published events with capacity-limited tokens. Canteen owners manage menus, order fulfilment and event serving. An active subscription is needed to place food orders. The website help chat answers common questions locally.",
+    hi: "HUNGRY Z में कैंपस कैंटीन के live menus देखना, खाना ऑर्डर और pickup track करना, उपलब्ध भुगतान चुनना और पात्र refund माँगना शामिल है। फैकल्टी कार्यक्रमों के लिए भोजन का समन्वय कर सकती है; पात्र उपयोगकर्ता प्रकाशित कार्यक्रम में क्षमता-सीमित token से भाग ले सकते हैं। कैंटीन मालिक menu, order और event serving संभालते हैं। Food order के लिए active subscription चाहिए। वेबसाइट चैट सामान्य सवालों के जवाब यहीं देती है।",
+    kn: "HUNGRY Z ಮೂಲಕ ಭಾಗವಹಿಸುವ ಕ್ಯಾಂಪಸ್ ಕ್ಯಾಂಟೀನ್‌ಗಳ live menu ನೋಡಬಹುದು, ಆಹಾರ ಆರ್ಡರ್ ಮಾಡಿ pickup ಸ್ಥಿತಿ ಪರಿಶೀಲಿಸಬಹುದು, ಲಭ್ಯ ಪಾವತಿ ಆಯ್ಕೆಮಾಡಬಹುದು ಮತ್ತು ಅರ್ಹ ಮರುಪಾವತಿ ಕೇಳಬಹುದು. ಉಪನ್ಯಾಸಕರು ಕಾರ್ಯಕ್ರಮದ ಆಹಾರವನ್ನು ಸಂಯೋಜಿಸಬಹುದು; ಅರ್ಹ ಬಳಕೆದಾರರು ಪ್ರಕಟಿತ ಕಾರ್ಯಕ್ರಮಕ್ಕೆ ಸಾಮರ್ಥ್ಯ-ಮಿತಿಯ token ಮೂಲಕ ಭಾಗವಹಿಸಬಹುದು. ಕ್ಯಾಂಟೀನ್ ಮಾಲೀಕರು menu, order ಮತ್ತು event serving ನಿರ್ವಹಿಸುತ್ತಾರೆ. ಆಹಾರ ಆರ್ಡರ್ ಮಾಡಲು active subscription ಬೇಕು. ವೆಬ್‌ಸೈಟ್ ಚಾಟ್ ಸಾಮಾನ್ಯ ಪ್ರಶ್ನೆಗಳಿಗೆ ಇಲ್ಲಿಯೇ ಉತ್ತರಿಸುತ್ತದೆ.",
   },
   fees: {
-    en: "The website currently advertises a ₹0 HUNGRY Z platform fee per food order. The canteen's listed item prices and any clearly shown order charges still apply; review the checkout total before placing an order.",
-    hi: "वेबसाइट पर हर food order के लिए HUNGRY Z platform fee ₹0 बताई गई है। कैंटीन के item prices और स्पष्ट रूप से दिखाए गए अन्य order charges लागू हो सकते हैं; ऑर्डर से पहले checkout total देखें।",
-    kn: "ಪ್ರತಿ ಆಹಾರ ಆರ್ಡರ್‌ಗೆ HUNGRY Z platform fee ₹0 ಎಂದು ವೆಬ್‌ಸೈಟ್ ತಿಳಿಸುತ್ತದೆ. ಕ್ಯಾಂಟೀನ್‌ನ ಐಟಂ ಬೆಲೆಗಳು ಮತ್ತು ಸ್ಪಷ್ಟವಾಗಿ ತೋರಿಸಿದ ಇತರ order charges ಅನ್ವಯಿಸಬಹುದು; ಆರ್ಡರ್ ಮಾಡುವ ಮೊದಲು checkout total ಪರಿಶೀಲಿಸಿ.",
+    en: "The HUNGRY Z platform fee is ₹0 on every food order. Placing orders needs an active subscription, which is paid separately. The canteen's listed item prices and any clearly shown order charges still apply; review the checkout total before placing an order.",
+    hi: "वेबसाइट पर हर food order के लिए HUNGRY Z platform fee ₹0 है। Order करने के लिए active subscription चाहिए, जिसका भुगतान अलग है। कैंटीन के item prices और स्पष्ट रूप से दिखाए गए अन्य order charges लागू हो सकते हैं; ऑर्डर से पहले checkout total देखें।",
+    kn: "ಪ್ರತಿ ಆಹಾರ ಆರ್ಡರ್‌ಗೆ HUNGRY Z platform fee ₹0. ಆರ್ಡರ್ ಮಾಡಲು active subscription ಬೇಕು; ಅದನ್ನು ಪ್ರತ್ಯೇಕವಾಗಿ ಪಾವತಿಸಬೇಕು. ಕ್ಯಾಂಟೀನ್‌ನ ಐಟಂ ಬೆಲೆಗಳು ಮತ್ತು ಸ್ಪಷ್ಟವಾಗಿ ತೋರಿಸಿದ ಇತರ order charges ಅನ್ವಯಿಸಬಹುದು; ಆರ್ಡರ್ ಮಾಡುವ ಮೊದಲು checkout total ಪರಿಶೀಲಿಸಿ.",
   },
   order: {
     en: "Sign in or create an account, enter your participating canteen's 7-character code, choose available food and quantities, then select Dine In or Parcel. Both order types show currently available payment options, including UPI / online payment or Pay at Counter. Track the order in Orders and show its 4-digit collection code at the listed counter when it is ready.",
@@ -92,14 +102,14 @@ const answers: Record<Topic, Record<AssistantLanguage, string>> = {
     kn: "ಉಪನ್ಯಾಸಕರು ಕಾರ್ಯಕ್ರಮದ ವಿವರ, ನಿರೀಕ್ಷಿತ ಭಾಗವಹಿಸುವವರ ಸಂಖ್ಯೆ, 7 ಅಂಕಿಯ ಪ್ರವೇಶ ಕೋಡ್, ಆಹಾರದ ಪ್ರಮಾಣ ಮತ್ತು ಐಚ್ಛಿಕ ಸೂಚನೆಗಳನ್ನು ಕಳುಹಿಸುತ್ತಾರೆ. ಕ್ಯಾಂಟೀನ್ ವಿನಂತಿಯನ್ನು ಪರಿಶೀಲಿಸಿ ಐಟಂ ಬೆಲೆಗಳು ಮತ್ತು ಅಂದಾಜು ಬಜೆಟ್ ಕಳುಹಿಸುತ್ತದೆ; ಉಪನ್ಯಾಸಕರು ಬದಲಾವಣೆ ಕೇಳಬಹುದು ಅಥವಾ ಅನುಮೋದಿಸಬಹುದು. ಅನುಮೋದನೆಯ ನಂತರ ಕ್ಯಾಂಟೀನ್ ಪ್ರಕಟಿಸುತ್ತದೆ. ಆ ಕ್ಯಾಂಟೀನ್‌ಗೆ ಸೇರಿದ ಸೈನ್-ಇನ್ ಮಾಡಿದ ಅರ್ಹ ಬಳಕೆದಾರರು ಕೋಡ್ ನಮೂದಿಸಿ QR ಹೊಂದಿರುವ ಒಂದು 4 ಅಂಕಿಯ ಟೋಕನ್ ಪಡೆಯಬಹುದು; ಸಾಮರ್ಥ್ಯ ಉಳಿದಿರಬೇಕು. ಇದು ಭಾಗವಹಿಸುವಿಕೆಯ ಟೋಕನ್; ಸಾಮಾನ್ಯ ಆಹಾರ ಕಾರ್ಟ್ ಅಥವಾ checkout ಬಳಸುವುದಿಲ್ಲ.",
   },
   cancel: {
-    en: "An online order that is still awaiting payment may show a Cancel option in its order details. For an accepted or preparing order, contact the canteen or HUNGRY Z support; available cancellation depends on the order state and payment method. Email official@flamesone.com with your Order ID if you need help.",
-    hi: "भुगतान की प्रतीक्षा कर रहे online order के विवरण में Cancel विकल्प दिख सकता है। स्वीकार या तैयार हो रहे ऑर्डर के लिए कैंटीन या HUNGRY Z support से संपर्क करें; रद्द करना order की स्थिति और भुगतान तरीके पर निर्भर करता है। मदद के लिए Order ID के साथ official@flamesone.com पर लिखें।",
-    kn: "ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿರುವ online order ವಿವರಗಳಲ್ಲಿ Cancel ಆಯ್ಕೆ ಕಾಣಬಹುದು. ಸ್ವೀಕರಿಸಿದ ಅಥವಾ ತಯಾರಾಗುತ್ತಿರುವ ಆರ್ಡರ್‌ಗಾಗಿ ಕ್ಯಾಂಟೀನ್ ಅಥವಾ HUNGRY Z ಬೆಂಬಲವನ್ನು ಸಂಪರ್ಕಿಸಿ; ರದ್ದುಪಡಿಸುವುದು ಆರ್ಡರ್ ಸ್ಥಿತಿ ಮತ್ತು ಪಾವತಿ ವಿಧಾನವನ್ನು ಅವಲಂಬಿಸಿರುತ್ತದೆ. ಸಹಾಯಕ್ಕೆ Order ID ಜೊತೆಗೆ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
+    en: "An online order that is still waiting for payment can be cancelled from its order details. Once payment is successful, neither you nor the canteen can cancel it directly. For an exceptional refund request, email official@flamesone.com with your Order ID, payment reference and reason.",
+    hi: "भुगतान की प्रतीक्षा कर रहा online order उसके विवरण से रद्द किया जा सकता है। भुगतान सफल होने के बाद आप या कैंटीन उसे सीधे रद्द नहीं कर सकते। विशेष रिफंड अनुरोध के लिए Order ID, payment reference और कारण के साथ official@flamesone.com पर लिखें।",
+    kn: "ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿರುವ online order ಅನ್ನು ಅದರ ವಿವರಗಳಿಂದ ರದ್ದುಮಾಡಬಹುದು. ಪಾವತಿ ಯಶಸ್ವಿಯಾದ ನಂತರ ನೀವು ಅಥವಾ ಕ್ಯಾಂಟೀನ್ ಅದನ್ನು ನೇರವಾಗಿ ರದ್ದುಮಾಡಲಾಗದು. ವಿಶೇಷ ಮರುಪಾವತಿ ವಿನಂತಿಗೆ Order ID, payment reference ಮತ್ತು ಕಾರಣದೊಂದಿಗೆ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
   },
   refund: {
-    en: "If an order shows a Request a refund option, submit a request from its details. Refunds are reviewed and cancellation does not automatically qualify. If approved, the refund is sent through Razorpay to the original payment method. Once approval is followed by successful refund initiation, eligible refunds generally take 5–7 business working days to appear; bank and payment-provider processing can vary. Check the refund status and amount in order details. HUNGRY Z emails you when a refund is initiated and when its status changes. A refund is shown as completed only after gateway confirmation. For help, email official@flamesone.com with your Order ID.",
-    hi: "यदि ऑर्डर विवरण में Request a refund विकल्प दिखे, तो वहीं से अनुरोध भेजें। रिफंड की समीक्षा होती है और केवल रद्द होने से रिफंड अपने-आप मंज़ूर नहीं होता। मंज़ूरी मिलने पर रिफंड Razorpay के माध्यम से मूल भुगतान तरीके पर भेजा जाता है। मंज़ूरी के बाद रिफंड सफलतापूर्वक शुरू होने पर, पात्र रिफंड आमतौर पर 5–7 व्यावसायिक कार्यदिवस में दिखाई देते हैं; बैंक और भुगतान सेवा के अनुसार समय बदल सकता है। ऑर्डर विवरण में रिफंड की स्थिति और राशि देखें। रिफंड शुरू होने और स्थिति बदलने पर HUNGRY Z ईमेल भेजता है। गेटवे की पुष्टि मिलने के बाद ही रिफंड को पूरा दिखाया जाता है। मदद के लिए Order ID के साथ official@flamesone.com पर ईमेल करें।",
-    kn: "ಆರ್ಡರ್ ವಿವರಗಳಲ್ಲಿ Request a refund ಆಯ್ಕೆ ಕಂಡರೆ ಅಲ್ಲಿಂದ ವಿನಂತಿ ಕಳುಹಿಸಿ. ವಿನಂತಿಯನ್ನು ಪರಿಶೀಲಿಸಲಾಗುತ್ತದೆ; ಆರ್ಡರ್ ರದ್ದಾದ ಮಾತ್ರಕ್ಕೆ ಮರುಪಾವತಿ ಸ್ವಯಂ ಅನುಮೋದನೆಯಾಗುವುದಿಲ್ಲ. ಅನುಮೋದಿಸಿದರೆ, ಮರುಪಾವತಿಯನ್ನು Razorpay ಮೂಲಕ ಮೂಲ ಪಾವತಿ ವಿಧಾನಕ್ಕೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ. ಅನುಮೋದನೆಯ ನಂತರ ಮರುಪಾವತಿ ಯಶಸ್ವಿಯಾಗಿ ಪ್ರಾರಂಭವಾದರೆ, ಅರ್ಹ ಮರುಪಾವತಿಗಳು ಸಾಮಾನ್ಯವಾಗಿ 5–7 ವ್ಯವಹಾರಿಕ ಕೆಲಸದ ದಿನಗಳಲ್ಲಿ ಕಾಣಿಸುತ್ತವೆ; ಬ್ಯಾಂಕ್ ಮತ್ತು ಪಾವತಿ ಸೇವೆಯ ಪ್ರಕ್ರಿಯೆಗೆ ಅನುಗುಣವಾಗಿ ಸಮಯ ಬದಲಾಗಬಹುದು. ಆರ್ಡರ್ ವಿವರಗಳಲ್ಲಿ ಮರುಪಾವತಿಯ ಸ್ಥಿತಿ ಮತ್ತು ಮೊತ್ತವನ್ನು ನೋಡಿ. ಮರುಪಾವತಿ ಪ್ರಾರಂಭವಾದಾಗ ಮತ್ತು ಸ್ಥಿತಿ ಬದಲಾದಾಗ HUNGRY Z ಇಮೇಲ್ ಕಳುಹಿಸುತ್ತದೆ. ಪಾವತಿ ಗೇಟ್‌ವೇ ದೃಢೀಕರಿಸಿದ ನಂತರವೇ ಮರುಪಾವತಿಯನ್ನು ಪೂರ್ಣವಾಗಿದೆ ಎಂದು ತೋರಿಸಲಾಗುತ್ತದೆ. ಸಹಾಯಕ್ಕೆ Order ID ಜೊತೆಗೆ official@flamesone.com ಗೆ ಇಮೇಲ್ ಮಾಡಿ.",
+    en: "Paid and uncollected orders are not refunded automatically. For an exceptional refund, email official@flamesone.com with your Order ID, payment reference and reason. A HUNGRY Z administrator reviews it and you are notified of the decision. An approved refund goes through Razorpay to the original payment method, usually within 5–7 business working days, and is shown as completed only after gateway confirmation. Your legal rights are not affected.",
+    hi: "भुगतान किए गए और न लिए गए ऑर्डर का रिफंड अपने आप नहीं होता। विशेष रिफंड के लिए Order ID, payment reference और कारण के साथ official@flamesone.com पर ईमेल करें। HUNGRY Z का एडमिन इसकी समीक्षा करता है और आपको निर्णय बताया जाता है। मंज़ूर रिफंड Razorpay से मूल भुगतान तरीके पर आमतौर पर 5–7 व्यावसायिक कार्यदिवस में पहुँचता है और गेटवे की पुष्टि के बाद ही पूरा दिखता है। आपके कानूनी अधिकार बने रहते हैं।",
+    kn: "ಪಾವತಿಸಿದ ಮತ್ತು ಪಡೆಯದ ಆರ್ಡರ್‌ಗಳಿಗೆ ತಾನಾಗಿಯೇ ಮರುಪಾವತಿ ಆಗುವುದಿಲ್ಲ. ವಿಶೇಷ ಮರುಪಾವತಿಗೆ Order ID, payment reference ಮತ್ತು ಕಾರಣದೊಂದಿಗೆ official@flamesone.com ಗೆ ಇಮೇಲ್ ಮಾಡಿ. HUNGRY Z ಅಡ್ಮಿನ್ ಪರಿಶೀಲಿಸುತ್ತಾರೆ ಮತ್ತು ನಿರ್ಧಾರವನ್ನು ನಿಮಗೆ ತಿಳಿಸಲಾಗುತ್ತದೆ. ಅನುಮೋದಿತ ಮರುಪಾವತಿ Razorpay ಮೂಲಕ ಮೂಲ ಪಾವತಿ ವಿಧಾನಕ್ಕೆ ಸಾಮಾನ್ಯವಾಗಿ 5–7 ವ್ಯವಹಾರಿಕ ಕೆಲಸದ ದಿನಗಳಲ್ಲಿ ತಲುಪುತ್ತದೆ; ಗೇಟ್‌ವೇ ದೃಢೀಕರಿಸಿದ ನಂತರವೇ ಪೂರ್ಣವೆಂದು ತೋರಿಸಲಾಗುತ್ತದೆ. ನಿಮ್ಮ ಕಾನೂನು ಹಕ್ಕುಗಳಿಗೆ ಧಕ್ಕೆ ಇಲ್ಲ.",
   },
   account: {
     en: "Choose Start Ordering, then create an account or log in with accurate details. Customer accounts can be for students, faculty or guests. Google sign-in is optional when it is shown. Use your own account and keep passwords, one-time codes and canteen owner access details private.",
@@ -112,14 +122,14 @@ const answers: Record<Topic, Record<AssistantLanguage, string>> = {
     kn: "ಕ್ಯಾಂಟೀನ್ ಮಾಲೀಕರು Canteen Portal ಮೂಲಕ ಸಂಸ್ಥೆ, ಕ್ಯಾಂಟೀನ್, ಮಾಲೀಕ, ವ್ಯವಹಾರ ಮತ್ತು ಸಹಾಯಕ ವಿವರಗಳನ್ನು ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಬಹುದು. ಅನುಮೋದಿತ ಕ್ಯಾಂಟೀನ್‌ಗಳಿಗೆ ಪ್ರತ್ಯೇಕ owner login ವಿವರಗಳು ಮತ್ತು ಗ್ರಾಹಕರಿಗಾಗಿ 7 ಅಕ್ಷರಗಳ Canteen Code ಸಿಗುತ್ತದೆ. ಅರ್ಜಿ ಸಹಾಯಕ್ಕೆ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
   },
   scanner: {
-    en: "Signed-in Students, Faculty and Guests earn one HUNGRY AI scan usage for every 15 completed food orders. Completed means collected, or customer-confirmed receipt for a printed bill. HUNGRY AI Scan can identify food from a photo and request an estimated nutrition lookup. Results may be incomplete or inaccurate and are not medical, allergy or dietary advice. Check ingredients and allergy questions directly with the canteen.",
-    hi: "साइन-इन किए हुए Student, Faculty और Guest को हर 15 पूरे हुए फूड ऑर्डर पर HUNGRY AI स्कैन का एक उपयोग मिलता है। पूरा ऑर्डर वह है जो लिया जा चुका हो, या प्रिंटेड बिल पर ग्राहक ने खाना मिलने की पुष्टि की हो। HUNGRY AI Scan फोटो से भोजन पहचानकर अनुमानित nutrition जानकारी दिखा सकता है। परिणाम अधूरे या गलत हो सकते हैं; यह चिकित्सा, एलर्जी या आहार सलाह नहीं है। सामग्री और एलर्जी के बारे में कैंटीन से सीधे पूछें।",
-    kn: "ಸೈನ್-ಇನ್ ಮಾಡಿದ Student, Faculty ಮತ್ತು Guest ಖಾತೆಗಳಿಗೆ ಪ್ರತಿ 15 ಪೂರ್ಣಗೊಂಡ ಆಹಾರ ಆರ್ಡರ್‌ಗಳಿಗೆ ಒಂದು HUNGRY AI ಸ್ಕ್ಯಾನ್ ಬಳಕೆ ಸಿಗುತ್ತದೆ. ಆರ್ಡರ್ ಸಂಗ್ರಹಿಸಿದಾಗ, ಅಥವಾ ಮುದ್ರಿತ ಬಿಲ್‌ನ ಆಹಾರ ಸ್ವೀಕೃತಿಯನ್ನು ಗ್ರಾಹಕರು ದೃಢಪಡಿಸಿದಾಗ ಅದು ಪೂರ್ಣಗೊಳ್ಳುತ್ತದೆ. HUNGRY AI Scan ಫೋಟೋದಿಂದ ಆಹಾರ ಗುರುತಿಸಿ ಅಂದಾಜು ಪೌಷ್ಟಿಕಾಂಶ ಮಾಹಿತಿಯನ್ನು ಪಡೆಯಬಹುದು. ಫಲಿತಾಂಶಗಳು ಅಪೂರ್ಣ ಅಥವಾ ತಪ್ಪಾಗಿರಬಹುದು; ಇದು ವೈದ್ಯಕೀಯ, ಅಲರ್ಜಿ ಅಥವಾ ಆಹಾರ ಸಲಹೆಯಲ್ಲ. ಪದಾರ್ಥ ಮತ್ತು ಅಲರ್ಜಿ ಬಗ್ಗೆ ಕ್ಯಾಂಟೀನ್‌ನಿಂದಲೇ ಖಚಿತಪಡಿಸಿಕೊಳ್ಳಿ.",
+    en: "HUNGRY AI is not available at the moment. For ingredients, allergies or dietary questions, ask your canteen directly before you order.",
+    hi: "HUNGRY AI अभी उपलब्ध नहीं है। सामग्री, एलर्जी या आहार के सवाल order करने से पहले सीधे अपनी कैंटीन से पूछें।",
+    kn: "HUNGRY AI ಸದ್ಯ ಲಭ್ಯವಿಲ್ಲ. ಪದಾರ್ಥಗಳು, ಅಲರ್ಜಿ ಅಥವಾ ಆಹಾರ ಕ್ರಮದ ಪ್ರಶ್ನೆಗಳನ್ನು ಆರ್ಡರ್ ಮಾಡುವ ಮೊದಲು ನೇರವಾಗಿ ನಿಮ್ಮ ಕ್ಯಾಂಟೀನ್ ಅನ್ನು ಕೇಳಿ.",
   },
   privacy: {
-    en: "The Privacy Policy and Terms & Conditions are available at www.hungryz.in from the website footer, sign-up flow and dashboard profile. The policy explains account, order, payment, support, scanner and event information. You can email privacy questions or requests to official@flamesone.com.",
-    hi: "Privacy Policy और Terms & Conditions www.hungryz.in पर website footer, sign-up और dashboard profile से उपलब्ध हैं। नीति में account, order, payment, support, scanner और event जानकारी समझाई गई है। गोपनीयता संबंधी सवाल या अनुरोध official@flamesone.com पर भेजें।",
-    kn: "Privacy Policy ಮತ್ತು Terms & Conditions www.hungryz.in ನಲ್ಲಿ website footer, sign-up ಮತ್ತು dashboard profile ಮೂಲಕ ಲಭ್ಯವಿವೆ. ನೀತಿಯಲ್ಲಿ account, order, payment, support, scanner ಮತ್ತು event ಮಾಹಿತಿಯನ್ನು ವಿವರಿಸಲಾಗಿದೆ. ಗೌಪ್ಯತೆ ಪ್ರಶ್ನೆ ಅಥವಾ ವಿನಂತಿಗಾಗಿ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
+    en: "The Privacy Policy and Terms & Conditions are available at www.hungryz.in from the website footer, sign-up flow and dashboard profile. The policy explains account, order, payment, subscription, support and event information. You can email privacy questions or requests to official@flamesone.com.",
+    hi: "Privacy Policy और Terms & Conditions www.hungryz.in पर website footer, sign-up और dashboard profile से उपलब्ध हैं। नीति में account, order, payment, subscription, support और event जानकारी समझाई गई है। गोपनीयता संबंधी सवाल या अनुरोध official@flamesone.com पर भेजें।",
+    kn: "Privacy Policy ಮತ್ತು Terms & Conditions www.hungryz.in ನಲ್ಲಿ website footer, sign-up ಮತ್ತು dashboard profile ಮೂಲಕ ಲಭ್ಯವಿವೆ. ನೀತಿಯಲ್ಲಿ account, order, payment, subscription, support ಮತ್ತು event ಮಾಹಿತಿಯನ್ನು ವಿವರಿಸಲಾಗಿದೆ. ಗೌಪ್ಯತೆ ಪ್ರಶ್ನೆ ಅಥವಾ ವಿನಂತಿಗಾಗಿ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
   },
   support: {
     en: "For account, order, payment, refund, event or privacy help, email official@flamesone.com. Include your Order ID and payment reference for payment problems. Never send a password, one-time code or full card details.",
@@ -129,14 +139,14 @@ const answers: Record<Topic, Record<AssistantLanguage, string>> = {
 };
 
 const fallback: Record<AssistantLanguage, string> = {
-  en: "I can help with HUNGRY Z features, platform fees, food orders, payments, accounts, canteens, faculty events, tokens, cancellations, refunds, HUNGRY AI Scan and privacy. Try asking about one of those, or email official@flamesone.com for personal help.",
-  hi: "मैं HUNGRY Z की सुविधाओं, platform fee, food orders, payments, accounts, canteen, faculty events, tokens, cancellations, refunds, HUNGRY AI Scan और privacy में मदद कर सकता हूँ। इनमें से किसी विषय पर पूछें, या व्यक्तिगत सहायता के लिए official@flamesone.com पर लिखें।",
-  kn: "HUNGRY Z ವೈಶಿಷ್ಟ್ಯಗಳು, platform fee, food orders, payments, accounts, canteen, faculty events, tokens, cancellations, refunds, HUNGRY AI Scan ಮತ್ತು privacy ಬಗ್ಗೆ ಸಹಾಯ ಮಾಡಬಹುದು. ಇವುಗಳಲ್ಲಿ ಯಾವುದಾದರೂ ವಿಷಯ ಕೇಳಿ ಅಥವಾ ವೈಯಕ್ತಿಕ ಸಹಾಯಕ್ಕೆ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
+  en: "I can help with HUNGRY Z features, platform fees, food orders, payments, accounts, canteens, faculty events, tokens, cancellations, refunds, subscriptions and privacy. Try asking about one of those, or email official@flamesone.com for personal help.",
+  hi: "मैं HUNGRY Z की सुविधाओं, platform fee, food orders, payments, accounts, canteen, faculty events, tokens, cancellations, refunds, subscriptions और privacy में मदद कर सकता हूँ। इनमें से किसी विषय पर पूछें, या व्यक्तिगत सहायता के लिए official@flamesone.com पर लिखें।",
+  kn: "HUNGRY Z ವೈಶಿಷ್ಟ್ಯಗಳು, platform fee, food orders, payments, accounts, canteen, faculty events, tokens, cancellations, refunds, subscriptions ಮತ್ತು privacy ಬಗ್ಗೆ ಸಹಾಯ ಮಾಡಬಹುದು. ಇವುಗಳಲ್ಲಿ ಯಾವುದಾದರೂ ವಿಷಯ ಕೇಳಿ ಅಥವಾ ವೈಯಕ್ತಿಕ ಸಹಾಯಕ್ಕೆ official@flamesone.com ಗೆ ಬರೆಯಿರಿ.",
 };
 
 export function getWebsiteAssistantAnswer(question: string, language: AssistantLanguage): string {
   const normalized = question.toLocaleLowerCase().normalize("NFC");
-  const topicOrder: Topic[] = ["event", "refund", "payment", "cancel", "fees", "canteen", "order", "account", "scanner", "privacy", "support", "features"];
+  const topicOrder: Topic[] = ["subscription", "event", "refund", "payment", "cancel", "fees", "canteen", "order", "account", "scanner", "privacy", "support", "features"];
   const matched = topicOrder.find((topic) =>
     Object.values(topicWords[topic]).some((words) => words.some((word) => normalized.includes(word.toLocaleLowerCase()))),
   );

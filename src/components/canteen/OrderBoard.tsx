@@ -1,8 +1,8 @@
 import { dashboardDate } from "@/lib/dashboard-language";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, Clock3, MapPin, Plus, Printer, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
+import { Check, Clock3, MapPin, PackageX, Plus, Printer, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
 import { LeafletMap } from "@/components/maps/LeafletMap";
-import { ORDER_DELAY_STEPS, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { ORDER_DELAY_STEPS, isPaymentLocked, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 import { foodImage } from "@/lib/foodexa-images";
 import type { MenuItem } from "@/lib/access";
 import { cn } from "@/lib/utils";
@@ -11,7 +11,7 @@ export type Order = { id: string; order_number: string; customer_name: string; c
 
 export type OrderActions = {
   busy: boolean; printing: boolean;
-  onPrint: () => void; onReprint: () => void; onCollected: () => void; onCancel: () => void; onDelay: (minutes: 5 | 10 | 15) => void;
+  onPrint: () => void; onReprint: () => void; onCollected: () => void; onCancel: () => void; onUncollected: () => void; canMarkUncollected: boolean; onDelay: (minutes: 5 | 10 | 15) => void;
 };
 export type CanteenSpot = { address: string; latitude: number; longitude: number };
 
@@ -40,7 +40,7 @@ function useOrderStage(order: Order) {
   const timeUp = order.status === "ready" || remaining === 0;
   const seconds = Math.ceil((remaining ?? 0) / 1000);
   const clock = remaining === null ? "\u2014" : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  const stage = order.status === "cancelled" ? "cancelled" as const : lane === "completed" ? "completed" as const : timeUp ? "collect" as const : "cooking" as const;
+  const stage = order.status === "cancelled" ? "cancelled" as const : order.status === "uncollected" ? "uncollected" as const : lane === "completed" ? "completed" as const : timeUp ? "collect" as const : "cooking" as const;
   return {
     stage, clock, counting, timeUp,
     active: lane !== "completed",
@@ -88,7 +88,9 @@ function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) 
       {open && <div role="menu" className="co-menu-list">
         {order.bill_print_confirmed_at && order.status !== "cancelled" && <button type="button" role="menuitem" disabled={actions.printing || actions.busy} onClick={run(actions.onReprint)}><Printer aria-hidden="true" /> Reprint bill</button>}
         {counting && !timeUp && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
-        {active && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> {order.payment_method === "razorpay" && order.payment_status === "paid" ? "Cancel & refund" : "Cancel order"}</button>}
+        {actions.canMarkUncollected && <button type="button" role="menuitem" disabled={actions.busy} onClick={run(actions.onUncollected)}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
+        {active && !isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> Cancel order</button>}
+        {active && isPaymentLocked(order) && <p>Paid orders can't be cancelled.</p>}
         {!order.bill_print_confirmed_at && !active && order.status !== "cancelled" && <p>No more actions for this order.</p>}
         {order.status === "cancelled" && <p>This order was cancelled.</p>}
       </div>}
@@ -122,13 +124,13 @@ export function OrderCard({ order, photoOf, selected, highlighted, onSelect, act
         {active ? <div className="co-order-buttons">
           {!order.bill_print_confirmed_at && <button type="button" disabled={actions.printing || actions.busy} onClick={actions.onPrint} className="co-outline is-print" title="Print Bill"><Printer aria-hidden="true" /><span>Print Bill</span></button>}
           <button type="button" disabled={actions.busy} onClick={actions.onCollected} className="co-outline is-green" aria-label={due ? "Paid & Collected" : "Mark Collected"} title={due ? "Paid & Collected" : "Mark Collected"}><Check aria-hidden="true" /><span>{due ? "Paid & Collected" : "Collected"}</span></button>
-        </div> : stage === "cancelled" ? <span className="co-outline is-red"><X aria-hidden="true" /> Cancelled</span> : <span className="co-outline is-green"><Check aria-hidden="true" /> Completed</span>}
+        </div> : stage === "cancelled" ? <span className="co-outline is-red"><X aria-hidden="true" /> Cancelled</span> : stage === "uncollected" ? <span className="co-outline is-red"><PackageX aria-hidden="true" /> Uncollected</span> : <span className="co-outline is-green"><Check aria-hidden="true" /> Completed</span>}
       </footer>
     </article>
   );
 }
 
-const HEADLINE = { cooking: "The order is being prepared", collect: "The order is ready to collect!", completed: "The order was collected", cancelled: "This order was cancelled." } as const;
+const HEADLINE = { cooking: "The order is being prepared", collect: "The order is ready to collect!", completed: "The order was collected", uncollected: "The order was not collected", cancelled: "This order was cancelled." } as const;
 
 function PickupMap({ spot, onAddLocation }: { spot: CanteenSpot | null | undefined; onAddLocation: () => void }) {
   if (spot === undefined) return <div className="co-track-map" aria-hidden="true" />;
@@ -165,7 +167,7 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
     <ol className="co-timeline" data-stage={stage}>
       <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "cooking" ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
       <li className={cn(printed && "is-done")}><i aria-hidden="true" /><span>{printed ? "Bill printed" : "Bill not printed"}</span></li>
-      <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "completed" ? "Collected" : "Awaiting Collection"}</span></li>
+      <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "uncollected" ? "Uncollected" : stage === "completed" ? "Collected" : "Awaiting Collection"}</span></li>
     </ol>
     <dl className="co-track-facts">
       <div><dt>Pickup code</dt><dd data-no-translate>{order.pickup_code}</dd></div>
@@ -176,6 +178,7 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
     {active && <div className="co-track-actions">
       {!printed && <button type="button" className="co-primary" disabled={actions.printing || actions.busy} onClick={actions.onPrint}><Printer aria-hidden="true" /> Print Bill</button>}
       <button type="button" className={printed ? "co-primary" : "co-secondary"} disabled={actions.busy} onClick={actions.onCollected}><Check aria-hidden="true" /> {due ? "Paid & Collected" : "Mark Collected"}</button>
+      {actions.canMarkUncollected && <button type="button" className="co-secondary" disabled={actions.busy} onClick={actions.onUncollected}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
     </div>}
   </>;
 }

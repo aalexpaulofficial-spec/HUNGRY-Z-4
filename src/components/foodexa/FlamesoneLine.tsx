@@ -7,5 +7,5 @@ export function FlamesoneLine({ className, product = true }: { className?: strin
 
 /** Shown above the FLAMESONE line in the Canteen Dashboard. */
 export function OwnerFreeLine({ className }: { className?: string }) {
-  return <p className={className} data-no-translate><span><strong>FREE SUBSCRIPTION</strong> FOR CANTEEN OWNERS FROM A. ALEX PAUL &amp; HUNGRY TEAM</span></p>;
+  return <p className={className} data-no-translate><span><strong>FREE SUBSCRIPTION</strong> FOR CANTEEN OWNERS</span><small>COURTESY OF <b>A. ALEX PAUL</b> – HUNGRY TEAM</small></p>;
 }

@@ -1,8 +1,49 @@
+import { useEffect, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { getSubscriptionPlans } from "@/lib/hungry.functions";
+import { DEFAULT_PLANS, planPeriod, pricePerMonth, rupees } from "@/lib/subscription-plans";
 import { useGsap } from "./use-gsap";
 import { Phone } from "./Phone";
 import { SCANNER_PRICE_INR, STUDENT_SCANNER_PLANS } from "@/lib/scanner";
 
 export const GENERAL_ENQUIRY_HREF = "/register-canteen";
+
+/** HUNGRY AI is hidden for now. Set to true to show its cards again under the plans. */
+const HUNGRY_AI_PRICING_VISIBLE: boolean = false;
+
+function SubscriptionPlans() {
+  const load = useServerFn(getSubscriptionPlans);
+  const [plans, setPlans] = useState(DEFAULT_PLANS);
+  // Admins can change prices, so the page always asks for the current ones.
+  useEffect(() => { load().then((r) => { if (r.plans.length) setPlans(r.plans); }).catch(() => {}); }, [load]);
+  return (
+    <div className="mt-16">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="scanner-pill scanner-pill-accent">SUBSCRIPTION PLANS</span>
+        <p className="text-sm text-muted-foreground">For students, faculty and guests. Creating an account and browsing menus is free.</p>
+      </div>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {plans.map((p) => {
+          const monthly = pricePerMonth(p);
+          return (
+            <article key={p.id} className="scanner-card flex flex-col p-7">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.24em] text-muted-foreground">{p.name}</h3>
+              <p className="display mt-5 text-5xl leading-none text-primary-bright">{rupees(p.price)}</p>
+              <p className="mt-3 text-sm text-foreground/80">for {planPeriod(p)}</p>
+              <p className="mt-1 min-h-5 text-xs text-muted-foreground">{monthly ? `About ${rupees(monthly)} a month` : ""}</p>
+              <ul className="mt-6 flex flex-col gap-2.5 text-sm text-muted-foreground">
+                {["Order online or at the counter", "₹0 platform fee on every order", "No automatic renewal"].map((f) => (
+                  <li key={f} className="flex items-start gap-3"><span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />{f}</li>
+                ))}
+              </ul>
+            </article>
+          );
+        })}
+      </div>
+      <p className="mt-5 text-sm leading-relaxed text-muted-foreground">An active plan is needed to place food orders. Food is paid for separately at the canteen&apos;s own price. You pay for a plan once, through Razorpay, and renew it only if you want to.</p>
+    </div>
+  );
+}
 
 export function Pricing() {
   const ref = useGsap(({ gsap, root }) => {
@@ -45,7 +86,9 @@ export function Pricing() {
           ))}
         </h2>
 
-        <div className="mt-16">
+        <SubscriptionPlans />
+
+        {HUNGRY_AI_PRICING_VISIBLE && <div className="mt-16">
           <div className="flex flex-wrap items-center gap-3">
             <span className="scanner-pill scanner-pill-accent">ORDER-BASED ACCESS</span>
             <p className="text-sm text-muted-foreground">₹0 — FREE. No card, no billing.</p>
@@ -75,7 +118,7 @@ export function Pricing() {
               </article>
             ))}
           </div>
-        </div>
+        </div>}
 
         <div
           data-panels
@@ -89,7 +132,7 @@ export function Pricing() {
               aria-hidden
               className="pointer-events-none absolute -left-1/3 top-0 h-full w-1/3 anim-sweep bg-gradient-to-r from-transparent via-primary/20 to-transparent"
             />
-            <p className="text-[10px] tracking-[0.3em] text-muted-foreground">FOR STUDENTS</p>
+            <p className="text-[10px] tracking-[0.3em] text-muted-foreground">ON EVERY FOOD ORDER</p>
             <div className="mt-6 flex flex-wrap items-end gap-5">
               <span className="display text-[clamp(5rem,20vw,12rem)] leading-none text-primary-bright text-glow">
                 ₹0
@@ -103,10 +146,10 @@ export function Pricing() {
             <p className="mt-4 text-lg text-foreground/80">Always.</p>
             <ul className="mt-9 flex flex-col gap-3 text-sm text-muted-foreground">
               {[
-                "Unlimited orders across campus canteens",
+                "No limit on orders while your plan is active",
                 "Live order status and pickup QR",
                 "Digital receipts and order history",
-                "No hidden charges at checkout",
+                "You pay the canteen's price, nothing added",
               ].map((f) => (
                 <li key={f} className="flex items-start gap-3">
                   <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
@@ -136,11 +179,11 @@ export function Pricing() {
               <p className="display mt-6 text-[clamp(1.8rem,5vw,3rem)]">Run daily service.</p>
               <div className="mt-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-primary/20 bg-black/30 p-5">
                 <div>
-                  <p className="text-[10px] font-semibold tracking-[0.22em] text-muted-foreground">PLATFORM FEE</p>
+                  <p className="text-[10px] font-semibold tracking-[0.22em] text-muted-foreground">SUBSCRIPTION</p>
                   <p className="display mt-2 text-4xl leading-none text-primary-bright">₹0</p>
                 </div>
                 <span className="rounded-full border border-primary/30 px-3 py-1.5 text-[10px] font-bold tracking-[0.18em] text-primary-bright">FREE</span>
-                <p className="w-full text-xs text-muted-foreground">No platform fee on canteen orders.</p>
+                <p className="w-full text-xs text-muted-foreground">No subscription, no platform fee. Canteens keep 100% of their eligible food sales.</p>
               </div>
               <p className="mt-5 text-sm text-muted-foreground">
                 Manage menu availability, incoming orders, fulfilment and sales reports from the

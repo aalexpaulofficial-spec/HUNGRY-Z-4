@@ -1172,6 +1172,7 @@ export type Database = {
         Returns: number
       }
       hungry_claim_unpaid_orders: { Args: { p_limit?: number }; Returns: Json }
+      hungry_mark_order_uncollected: { Args: { p_order: string; p_owner: string }; Returns: boolean }
       hungry_cancel_unpaid_order: { Args: { p_order: string; p_expired?: boolean }; Returns: boolean }
       hungry_restore_paid_order: { Args: { p_order: string }; Returns: string }
       hungry_mark_order_paid: { Args: { p_order: string }; Returns: string }

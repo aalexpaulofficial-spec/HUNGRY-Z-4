@@ -16,19 +16,19 @@ export type OrderBill = {
   total: number;
 };
 
-const PAGE_WIDTH = 1240;
-const PAGE_HEIGHT = 1754;
-const MARGIN = 88;
+export const PAGE_WIDTH = 1240;
+export const PAGE_HEIGHT = 1754;
+export const MARGIN = 88;
 const encoder = new TextEncoder();
-const FONT = "'HZ Inter', Arial, sans-serif";
-const RED = "#d92400";
+export const FONT = "'HZ Inter', Arial, sans-serif";
+export const RED = "#d92400";
 const RED_LIGHT = "#e8583c";
 const CANVAS = "#f6f6f6";
-const LINE = "#ededed";
-const HEADER_HEIGHT = 232;
+export const LINE = "#ededed";
+export const HEADER_HEIGHT = 232;
 
 /** Rounded rectangle where the browser supports it; plain rectangle otherwise. */
-function fillRounded(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function fillRounded(context: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rounded = context as CanvasRenderingContext2D & { roundRect?: (x: number, y: number, w: number, h: number, r: number) => void; fill?: () => void };
   if (typeof rounded.roundRect === "function" && typeof rounded.fill === "function") {
     context.beginPath();
@@ -62,7 +62,7 @@ function formatOrderDate(value: string) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
-function wrapText(context: CanvasRenderingContext2D, value: string, maxWidth: number) {
+export function wrapText(context: CanvasRenderingContext2D, value: string, maxWidth: number) {
   const words = value.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = "";
@@ -77,7 +77,7 @@ function wrapText(context: CanvasRenderingContext2D, value: string, maxWidth: nu
   return lines.length ? lines : [""];
 }
 
-function createCanvas(factory: () => HTMLCanvasElement) {
+export function createCanvas(factory: () => HTMLCanvasElement) {
   const canvas = factory();
   canvas.width = PAGE_WIDTH;
   canvas.height = PAGE_HEIGHT;
@@ -93,7 +93,7 @@ function createCanvas(factory: () => HTMLCanvasElement) {
   return { canvas, context };
 }
 
-function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolean, logo?: HTMLImageElement) {
+export function drawPageHeading(context: CanvasRenderingContext2D, heading: string, logo?: HTMLImageElement) {
   if (logo) {
     context.fillStyle = "#ffffff";
     fillRounded(context, MARGIN, 58, 96, 96, 48);
@@ -107,7 +107,7 @@ function drawPageHeading(context: CanvasRenderingContext2D, continuation: boolea
   context.fillText("NO QUEUES. SAVE TIME. SAVE FOOD.", textX, 150);
   context.textAlign = "right";
   context.font = `700 30px ${FONT}`;
-  context.fillText(continuation ? "ORDER BILL - CONTINUED" : "ORDER BILL", PAGE_WIDTH - MARGIN, 108);
+  context.fillText(heading, PAGE_WIDTH - MARGIN, 108);
   context.font = `17px ${FONT}`;
   context.fillText("SMART CAMPUS FOOD ORDERING", PAGE_WIDTH - MARGIN, 142);
   context.textAlign = "left";
@@ -133,7 +133,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   const pages: HTMLCanvasElement[] = [];
   let { canvas, context } = createCanvas(canvasFactory);
   pages.push(canvas);
-  drawPageHeading(context, false, logo);
+  drawPageHeading(context, "ORDER BILL", logo);
   let y = HEADER_HEIGHT + 74;
 
   const meta = [
@@ -184,7 +184,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
     if (y + rowHeight > PAGE_HEIGHT - 150) {
       ({ canvas, context } = createCanvas(canvasFactory));
       pages.push(canvas);
-      drawPageHeading(context, true, logo);
+      drawPageHeading(context, "ORDER BILL - CONTINUED", logo);
       y = drawTableHeading(context, HEADER_HEIGHT + 80);
     }
     if (index % 2 === 0) {
@@ -208,7 +208,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   if (y + totalsHeight > PAGE_HEIGHT - 150) {
     ({ canvas, context } = createCanvas(canvasFactory));
     pages.push(canvas);
-    drawPageHeading(context, true, logo);
+    drawPageHeading(context, "ORDER BILL - CONTINUED", logo);
     y = HEADER_HEIGHT + 60;
   }
   y += 30;
@@ -280,7 +280,10 @@ function pdfObject(id: number, body: Uint8Array[]) {
 
 /** Render the complete bill as paginated PDF pages without invoking print. */
 export function generateOrderBillPdf(order: OrderBill, canvasFactory: () => HTMLCanvasElement = () => document.createElement("canvas"), logo?: HTMLImageElement) {
-  const pages = renderBillPages(order, canvasFactory, logo);
+  return pagesToPdf(renderBillPages(order, canvasFactory, logo));
+}
+
+export function pagesToPdf(pages: HTMLCanvasElement[]) {
   const objects: { id: number; body: Uint8Array }[] = [];
   const kids: string[] = [];
   objects.push({ id: 1, body: bytes("<< /Type /Catalog /Pages 2 0 R >>") });

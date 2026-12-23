@@ -23,11 +23,11 @@ import {
   ORDER_TYPES,
   PAYMENT_METHODS,
   canOwnerMove,
-  canRequestRefund,
+  canOpenRefund,
   friendlyOrderError,
   isPaymentAllowed,
   mergeLines,
-  shouldAutoRefundCanteenCancellation,
+  isPaymentLocked,
 } from "@/lib/order-rules";
 
 async function admin() {
@@ -1090,6 +1090,29 @@ export const setCouponActive = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** Records a refund request a customer emailed to HUNGRY Z. An admin still has to approve or decline it. */
+export const openRefundRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    orderNumber: z.string().trim().toUpperCase().min(4, "Enter the Order ID").max(40),
+    paymentReference: z.string().trim().min(4, "Enter the payment reference").max(80),
+    reason: z.string().trim().min(3, "Enter the reason").max(380),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const db = await admin();
+    const { data: o } = await db.from("orders").select("*").eq("order_number", data.orderNumber).maybeSingle();
+    if (!o) throw new Error("No order has this Order ID.");
+    if (!canOpenRefund(o)) throw new Error("Only an order paid online, and not already refunded, can be refunded here.");
+    if (/^pay_/i.test(data.paymentReference)) {
+      const { data: payment } = await db.from("payments").select("id").eq("order_id", o.id).eq("razorpay_payment_id", data.paymentReference).maybeSingle();
+      if (!payment) throw new Error("This payment reference belongs to a different order. Please check it.");
+    }
+    const { createRefundRequest } = await import("@/lib/orders.server");
+    const refund = await createRefundRequest({ order: o, amount: o.total, reason: `${data.reason} (Payment reference: ${data.paymentReference})`, requestedBy: "customer" });
+    return { ok: true, id: refund.id, orderNumber: o.order_number };
+  });
+
 export const approveRefund = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
@@ -1259,7 +1282,7 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
     const { error: anonError } = await db.from("orders").update({ customer_name: "Deleted account" }).eq("user_id", userId);
     if (anonError) throw new Error("We couldn't delete your account right now. Please try again.");
 
-    const { accountDeletedEmail, ADMIN_ALERT_EMAIL } = await import("@/lib/email-templates");
+    const { accountDeletedEmail } = await import("@/lib/email-templates");
     const { sendEmail } = await import("@/lib/mailer.server");
     await sendEmail("account_deleted", profile.email, accountDeletedEmail({ name: profile.full_name }), `account-deleted:${userId}`).catch(() => null);
 
@@ -1268,11 +1291,6 @@ export const deleteOwnAccount = createServerFn({ method: "POST" })
       console.error("[deleteOwnAccount] auth delete failed", deleteError.message);
       throw new Error("We couldn't delete your account right now. Please try again or contact official@flamesone.com.");
     }
-    await sendEmail("support_request", ADMIN_ALERT_EMAIL, {
-      subject: `Account deleted: ${profile.role}`,
-      text: `A ${profile.role} account (user ${userId}) was deleted by its owner on ${new Date().toISOString()}. Order and payment records were kept with the customer name removed.`,
-      html: `<p>A <b>${profile.role}</b> account (user <code>${userId}</code>) was deleted by its owner on ${new Date().toISOString()}.</p><p>Order and payment records were kept with the customer name removed.</p>`,
-    }, `account-deleted-admin:${userId}`).catch(() => null);
     return { ok: true };
   });
 
@@ -1435,6 +1453,132 @@ export const getPaymentConfig = createServerFn({ method: "GET" })
     return { onlineEnabled: k.configured, testMode: k.testMode };
   });
 
+const rzpId = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9]{6,40}$`));
+
+/* ---------------- Subscriptions ---------------- */
+/** Public: the prices on the website. */
+export const getSubscriptionPlans = createServerFn({ method: "GET" }).handler(async () => {
+  const { readPlans } = await import("@/lib/subscriptions.server");
+  return readPlans();
+});
+
+export const getMySubscription = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { readSubscription } = await import("@/lib/subscriptions.server");
+    return readSubscription(context.userId);
+  });
+
+export const startSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ plan: z.enum(["weekly", "monthly", "semester", "yearly"]), price: z.number().int().positive() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const subscriptions = await import("@/lib/subscriptions.server");
+    return subscriptions.startSubscription(context.userId, data.plan, data.price);
+  });
+
+/** Asks Razorpay what happened to a purchase, whatever the payment window reported. */
+export const checkSubscriptionPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { ownSubscription, syncSubscription } = await import("@/lib/subscriptions.server");
+    return syncSubscription(await ownSubscription(context.userId, { id: data.id }));
+  });
+
+export const verifySubscriptionPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ razorpayOrderId: rzpId("order"), razorpayPaymentId: rzpId("pay"), signature: z.string().regex(/^[a-f0-9]{64}$/i) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { ownSubscription, confirmSubscriptionPayment } = await import("@/lib/subscriptions.server");
+    await ownSubscription(context.userId, { razorpayOrderId: data.razorpayOrderId });
+    const { verifyCheckoutSignature } = await import("@/lib/razorpay-signature");
+    const valid = await verifyCheckoutSignature({ orderId: data.razorpayOrderId, paymentId: data.razorpayPaymentId, signature: data.signature, secret: (process.env["RAZORPAY_KEY_SECRET"] ?? "").trim() });
+    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically or refunded.");
+    const outcome = await confirmSubscriptionPayment(data.razorpayOrderId, data.razorpayPaymentId);
+    if (!outcome) throw new Error("Subscription not found");
+    return outcome;
+  });
+
+/* Admin: plans, rule, accounts */
+const planSchema = z.object({ id: z.enum(["weekly", "monthly", "semester", "yearly"]), price: z.number().int().min(1).max(100_000), active: z.boolean() });
+
+export const getBusinessOverview = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ from: z.string().datetime({ offset: true }), to: z.string().datetime({ offset: true }) }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { businessOverview } = await import("@/lib/business.server");
+    return businessOverview(data.from, data.to);
+  });
+
+export const saveSubscriptionPlans = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ plans: z.array(planSchema).min(1).max(4).refine((p) => p.some((x) => x.active), "Keep at least one plan on sale.") }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { savePlans } = await import("@/lib/business.server");
+    return savePlans(data.plans);
+  });
+
+export const setSubscriptionRequired = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ required: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { setRequired } = await import("@/lib/business.server");
+    return setRequired(data.required);
+  });
+
+export const saveInvoiceDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({
+      gstRegistered: z.boolean(), gstRate: z.number().min(0).max(40), gstin: z.string().trim().toUpperCase().regex(/^([0-9]{2}[A-Z0-9]{13})?$/, "Enter a 15-character GSTIN."),
+      sellerName: z.string().trim().min(1).max(120), sellerAddress: z.string().trim().max(300),
+    }).refine((v) => !v.gstRegistered || v.gstin, "Enter your GSTIN to add GST to invoices.").parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { saveInvoice } = await import("@/lib/business.server");
+    return saveInvoice(data);
+  });
+
+const entryDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const addBusinessEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("expense"), category: z.enum(["hosting", "messaging", "marketing", "salaries", "legal", "taxes", "other"]), amount: z.number().int().min(1).max(100_000_000), note: z.string().trim().max(200), day: entryDay }),
+      z.object({ kind: z.literal("settlement"), canteenId: z.string().uuid(), amount: z.number().int().min(1).max(100_000_000), reference: z.string().trim().min(4).max(60), day: entryDay }),
+    ]).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { addEntry } = await import("@/lib/business.server");
+    return addEntry(data, context.userId);
+  });
+
+export const deleteBusinessEntry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ kind: z.enum(["expense", "settlement"]), id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { deleteEntry } = await import("@/lib/business.server");
+    return deleteEntry(data.kind, data.id);
+  });
+
+export const refundSubscriptionPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { refundSubscription } = await import("@/lib/subscriptions.server");
+    return refundSubscription(data.id);
+  });
+
 const linesSchema = z.array(z.object({ id: z.string().uuid(), qty: z.number().int().min(1).max(20) })).min(1).max(30);
 
 /** Prices the cart from the database and checks the coupon. Nothing is reserved. */
@@ -1574,6 +1718,8 @@ export const placeOrder = createServerFn({ method: "POST" })
         return { orderId: order.id, payment, emailSent: "skipped" in email ? undefined : email.sent, eventToken };
       } catch (e) {
         console.error("[placeOrder] could not create Razorpay order", e instanceof Error ? e.message : e);
+        const { raiseAlert } = await import("@/lib/alerts.server");
+        await raiseAlert({ key: "razorpay-create-order", category: "payments", title: "Customers can't start online payments", detail: e instanceof Error ? e.message.slice(0, 300) : "Unknown error", emailAfter: 3 });
         if (created) await db.rpc("hungry_release_order", { p_order: order.id, p_payment_status: "failed" });
         throw new Error("We couldn't start the payment and nothing was charged. Please try again or choose Pay at counter.");
       }
@@ -1635,8 +1781,6 @@ export const checkOrderPayment = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => checkPayment(await ownOrder(context.userId, data.orderId)));
 
-const rzpId = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9]{6,40}$`));
-
 export const verifyRazorpayPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
@@ -1690,24 +1834,13 @@ export const cancelPendingOrder = createServerFn({ method: "POST" })
     return { ok: true, notificationsSent: notifications.sent };
   });
 
-export const requestRefund = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), reason: z.string().trim().min(3, "Tell us why").max(500) }).parse(input))
-  .handler(async ({ data, context }) => {
-    const o = await ownOrder(context.userId, data.orderId);
-    if (!canRequestRefund(o)) throw new Error("Refunds can be requested for online-paid orders that haven't been collected.");
-    const { createRefundRequest } = await import("@/lib/orders.server");
-    const refund = await createRefundRequest({ order: o, amount: o.total, reason: data.reason, requestedBy: "customer" });
-    return { ok: true, emailSent: refund.customerEmailSent };
-  });
-
 /* ---------------- Canteen owners ---------------- */
 export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
     z.object({
       orderId: z.string().uuid(),
-      status: z.enum(["collected", "cancelled"]),
+      status: z.enum(["collected", "cancelled", "uncollected"]),
       counterPaymentConfirmed: z.boolean().optional().default(false),
     }).parse(input),
   )
@@ -1721,40 +1854,18 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
     if (!canOwnerMove(o.status, data.status)) throw new Error("That status change isn't allowed.");
 
     if (data.status === "cancelled") {
-      if (shouldAutoRefundCanteenCancellation(o)) {
-        const { data: released, error: releaseError } = await db.rpc("hungry_release_order", { p_order: o.id });
-        if (releaseError || released !== true) throw new Error("This order changed before it could be cancelled. Refresh and try again.");
-        let r: Awaited<ReturnType<typeof orders.createRefundRequest>>;
-        try {
-          r = await orders.createRefundRequest({ order: o, amount: o.total, reason: "Cancelled by the canteen", requestedBy: "canteen" });
-        } catch (error) {
-          const reason = error instanceof Error ? error.message : "Could not create a refund record.";
-          const { sendEmail } = await import("@/lib/mailer.server");
-          const templates = await import("@/lib/email-templates");
-          const { data: customerProfile } = await db.from("profiles").select("email").eq("id", o.user_id).maybeSingle();
-          await sendEmail(
-            "admin_refund_update",
-            templates.ADMIN_ALERT_EMAIL,
-            templates.adminRefundEmail({ stage: "failed to create", orderNumber: o.order_number, canteenName: c.name, customerEmail: customerProfile?.email ?? "unknown", amount: o.total, reason }),
-            `order:${o.id}:refund-create-failed`,
-          );
-          const notifications = await orders.sendOrderStatusUpdate(o.id, "cancelled");
-          return { ok: true, refund: false, refundNeedsAttention: true, notificationsSent: notifications.sent };
-        }
-        try {
-          const refund = await orders.startRefund(r.id);
-          if (refund.status === "failed") throw new Error("Razorpay marked the refund as failed.");
-        } catch {
-          const notifications = await orders.sendOrderStatusUpdate(o.id, "cancelled");
-          return { ok: true, refund: false, refundNeedsAttention: true, notificationsSent: notifications.sent };
-        }
-        const notifications = await orders.sendOrderStatusUpdate(o.id, "cancelled");
-        return { ok: true, refund: true, refundNeedsAttention: false, notificationsSent: notifications.sent };
-      }
+      if (isPaymentLocked(o)) throw new Error("This order is paid, so it can't be cancelled. For an exceptional refund, contact official@flamesone.com.");
       const { data: released, error: releaseError } = await db.rpc("hungry_release_order", { p_order: o.id });
       if (releaseError || released !== true) throw new Error("This order changed before it could be cancelled. Refresh and try again.");
       const notifications = await orders.sendOrderStatusUpdate(o.id, "cancelled");
-      return { ok: true, refund: false, refundNeedsAttention: false, notificationsSent: notifications.sent };
+      return { ok: true, notificationsSent: notifications.sent };
+    }
+    if (data.status === "uncollected") {
+      const { error } = await db.rpc("hungry_mark_order_uncollected", { p_order: o.id, p_owner: context.userId });
+      if (error?.message.includes("canteen_still_open")) throw new Error("You can mark this order uncollected after your canteen closes.");
+      if (error) throw new Error("This order was just updated. Refresh and try again.");
+      const notifications = await orders.sendOrderStatusUpdate(o.id, "uncollected");
+      return { ok: true, notificationsSent: notifications.sent };
     }
     const patch: { status: string; completion_workflow?: string | null; payment_status?: string; paid_at?: string } = {
       status: data.status,
@@ -1767,7 +1878,7 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
     const { data: updated } = await db.from("orders").update(patch).eq("id", o.id).eq("status", o.status).select("id").maybeSingle();
     if (!updated) throw new Error("This order was just updated. Refresh and try again.");
     const notifications = await orders.sendOrderStatusUpdate(o.id, data.status);
-    return { ok: true, refund: false, notificationsSent: notifications.sent };
+    return { ok: true, notificationsSent: notifications.sent };
   });
 
 /** Adds minutes to an approved order that is running late and tells the customer once. */

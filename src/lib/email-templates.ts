@@ -14,17 +14,16 @@ export type EmailKind =
   | "support_request"
   | "support_confirmation"
   | "payment_failed"
-  | "admin_payment_failed"
   | "refund_requested"
-  | "admin_refund_requested"
   | "refund_processing"
   | "refund_processed"
   | "refund_failed"
   | "refund_rejected"
-  | "admin_refund_update"
+  | "admin_alert"
   | "canteen_approved"
   | "canteen_rejected"
-  | "account_deleted";
+  | "account_deleted"
+  | "subscription_paid";
 
 export type EmailContent = { subject: string; text: string; html: string };
 
@@ -212,17 +211,6 @@ export function paymentFailedEmail(d: { customerName: string; orderNumber: strin
   };
 }
 
-export function adminPaymentFailedEmail(d: { orderNumber: string; canteenName: string; customerEmail: string; total: number; paymentId: string; reason: string }): EmailContent {
-  return {
-    subject: `[HUNGRY Z alert] Payment failed — ${d.orderNumber}`,
-    text: `Payment failed.\nOrder: ${d.orderNumber}\nCanteen: ${d.canteenName}\nCustomer: ${d.customerEmail}\nAmount: ₹${d.total}\nRazorpay payment: ${d.paymentId}\nReason: ${d.reason}`,
-    html: wrap(
-      "Payment failed",
-      `<p>Order: <b>${esc(d.orderNumber)}</b><br/>Canteen: ${esc(d.canteenName)}<br/>Customer: ${esc(d.customerEmail)}<br/>Amount: ${esc(rupee(d.total))}<br/>Razorpay payment: ${esc(d.paymentId)}<br/>Reason: ${esc(d.reason)}</p>`,
-    ),
-  };
-}
-
 type RefundData = { customerName: string; orderNumber: string; amount: number; reason?: string; note?: string; refundReference?: string | null; cancelledByCanteen?: boolean };
 
 export function refundRequestedEmail(d: RefundData): EmailContent {
@@ -276,14 +264,31 @@ export function refundRejectedEmail(d: RefundData): EmailContent {
   };
 }
 
-export function adminRefundEmail(d: { stage: string; orderNumber: string; canteenName: string; customerEmail: string; amount: number; reason?: string; refundId?: string }): EmailContent {
+/** The only email a subscription sends: the receipt. Reminders are in-app and push notifications. */
+export function subscriptionPaidEmail(d: { customerName: string; plan: string; amount: number; invoiceNumber: string; starts: string; ends: string; paymentId: string; gst: number; gstRate: number; gstin: string }): EmailContent {
+  const tax = d.gst > 0 ? ` Includes ₹${d.gst.toFixed(2)} GST (${d.gstRate}%). GSTIN ${d.gstin}.` : "";
   return {
-    subject: `[HUNGRY Z alert] Refund ${d.stage} — ${d.orderNumber}`,
-    text: `Refund ${d.stage}.\nOrder: ${d.orderNumber}\nCanteen: ${d.canteenName}\nCustomer: ${d.customerEmail}\nAmount: ₹${d.amount}${d.reason ? `\nReason: ${d.reason}` : ""}${d.refundId ? `\nRazorpay refund: ${d.refundId}` : ""}`,
-    html: wrap(
-      `Refund ${esc(d.stage)}`,
-      `<p>Order: <b>${esc(d.orderNumber)}</b><br/>Canteen: ${esc(d.canteenName)}<br/>Customer: ${esc(d.customerEmail)}<br/>Amount: ${esc(rupee(d.amount))}${d.reason ? `<br/>Reason: ${esc(d.reason)}` : ""}${d.refundId ? `<br/>Razorpay refund: ${esc(d.refundId)}` : ""}</p>`,
-    ),
+    subject: `Your HUNGRY Z ${d.plan} subscription — ${d.invoiceNumber}`,
+    text: `Hi ${d.customerName},\n\nYour ${d.plan} subscription is paid and active. You can order food until ${d.ends}.\n\nInvoice: ${d.invoiceNumber}\nPeriod: ${d.starts} to ${d.ends}\nPaid: ₹${d.amount}\nPayment ID: ${d.paymentId}${tax ? `\n${tax.trim()}` : ""}\n\nIt does not renew by itself and we never charge you automatically. Your invoice is in Profile > My Subscription.\n\n— Team HUNGRY Z`,
+    html: userWrap("Subscription active", `<p>Hi ${esc(d.customerName)}, your <b>${esc(d.plan)}</b> subscription is paid. You can order food until <b>${esc(d.ends)}</b>.</p>${detailRows([["Invoice", d.invoiceNumber], ["Starts", d.starts], ["Ends", d.ends], ["Payment ID", d.paymentId], ["Paid", rupee(d.amount), true]])}${tax ? `<p>${esc(tax.trim())}</p>` : ""}<p>It does not renew by itself and we never charge you automatically. Your invoice is in Profile &gt; My Subscription.</p>${userButton(`${HUNGRY_Z_SITE_URL}/app?subscription=1`, "View Subscription")}`, true),
+  };
+}
+
+export function subscriptionRefundedEmail(d: { customerName: string; plan: string; amount: number; invoiceNumber: string }): EmailContent {
+  return {
+    subject: `Subscription refund — ${d.invoiceNumber}`,
+    text: `Hi ${d.customerName},\n\n₹${d.amount} for your ${d.plan} subscription (${d.invoiceNumber}) has been refunded to your original payment method. Banks usually take 5–7 business working days to show it. The subscription has ended; food you have already ordered is not affected.\n\n— Team HUNGRY Z`,
+    html: userWrap("Subscription refunded", `<p>Hi ${esc(d.customerName)}, your subscription has been refunded to your original payment method. Banks usually take 5–7 business working days to show it.</p>${detailRows([["Invoice", d.invoiceNumber], ["Plan", d.plan], ["Refunded", rupee(d.amount), true]])}<p>The subscription has ended. Food you have already ordered is not affected.</p>`),
+  };
+}
+
+/** One short email per serious problem. The dashboard keeps the count and the latest detail. */
+export function systemAlertEmail(d: { title: string; detail: string }): EmailContent {
+  const more = "If it happens again in the next 12 hours, it is counted in the Admin Dashboard instead of sending another email.";
+  return {
+    subject: `[HUNGRY Z alert] ${d.title}`,
+    text: `${d.title}\n\n${d.detail}\n\nOpen the Admin Dashboard: ${HUNGRY_Z_SITE_URL}/admin\n${more}`,
+    html: wrap(esc(d.title), `<p>${esc(d.detail)}</p><p><a href="${HUNGRY_Z_SITE_URL}/admin">Open the Admin Dashboard</a></p><p>${more}</p>`),
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { allowedPaymentMethods, canOwnerMove, canRequestRefund, friendlyOrderError, isPaymentAllowed, mergeLines, rupeesToPaise, shouldAutoRefundCanteenCancellation } from "@/lib/order-rules";
+import { allowedPaymentMethods, canOwnerMove, canOpenRefund, friendlyOrderError, isPaymentAllowed, isPaymentLocked, mergeLines, rupeesToPaise, PAYMENT_NOTICE } from "@/lib/order-rules";
 
 describe("order & payment rules", () => {
   it("parcel orders can pay online with Razorpay or at the counter", () => {
@@ -15,23 +15,27 @@ describe("order & payment rules", () => {
     expect(rupeesToPaise(225)).toBe(22500);
     expect(() => rupeesToPaise(-1)).toThrow();
   });
-  it("refunds are only for online-paid orders not yet collected", () => {
-    expect(canRequestRefund({ payment_method: "razorpay", payment_status: "paid", status: "placed" })).toBe(true);
-    expect(canRequestRefund({ payment_method: "razorpay", payment_status: "paid", status: "collected" })).toBe(false);
-    expect(canRequestRefund({ payment_method: "counter", payment_status: "paid", status: "placed" })).toBe(false);
-    expect(canRequestRefund({ payment_method: "razorpay", payment_status: "pending", status: "pending_payment" })).toBe(false);
+  it("admins can open a refund only for a paid online order", () => {
+    expect(canOpenRefund({ payment_method: "razorpay", payment_status: "paid" })).toBe(true);
+    expect(canOpenRefund({ payment_method: "razorpay", payment_status: "refunded" })).toBe(false);
+    expect(canOpenRefund({ payment_method: "counter", payment_status: "paid" })).toBe(false);
   });
-  it("kitchens can cancel any order until it is collected", () => {
+  it("a successful payment locks the order against cancellation", () => {
+    for (const payment_status of ["paid", "refund_pending", "refunded"]) expect(isPaymentLocked({ payment_status })).toBe(true);
+    for (const payment_status of ["pending", "unpaid", "failed"]) expect(isPaymentLocked({ payment_status })).toBe(false);
+  });
+  it("shows the exact notice agreed for the payment page", () => {
+    expect(PAYMENT_NOTICE).toBe("Once payment is successful, orders cannot be cancelled directly. Uncollected orders are not eligible for automatic refunds. For exceptional refund requests, contact official@flamesone.com.");
+  });
+  it("kitchens can move an order to cancelled only before collection, and to uncollected only when ready", () => {
     expect(canOwnerMove("placed", "cancelled")).toBe(true);
     expect(canOwnerMove("ready", "cancelled")).toBe(true);
     expect(canOwnerMove("collected", "cancelled")).toBe(false);
     expect(canOwnerMove("pending_payment", "preparing")).toBe(false);
     expect(canOwnerMove("ready", "collected")).toBe(true);
-  });
-  it("automatically initiates a refund only for canteen-cancelled paid Razorpay orders", () => {
-    expect(shouldAutoRefundCanteenCancellation({ payment_method: "razorpay", payment_status: "paid" })).toBe(true);
-    expect(shouldAutoRefundCanteenCancellation({ payment_method: "counter", payment_status: "paid" })).toBe(false);
-    expect(shouldAutoRefundCanteenCancellation({ payment_method: "razorpay", payment_status: "pending" })).toBe(false);
+    expect(canOwnerMove("ready", "uncollected")).toBe(true);
+    expect(canOwnerMove("placed", "uncollected")).toBe(false);
+    expect(canOwnerMove("uncollected", "cancelled")).toBe(false);
   });
   it("duplicate cart lines are merged", () => {
     expect(mergeLines([{ id: "a", qty: 1 }, { id: "a", qty: 2 }, { id: "b", qty: 1 }])).toEqual([{ id: "a", qty: 3 }, { id: "b", qty: 1 }]);
@@ -39,5 +43,14 @@ describe("order & payment rules", () => {
   it("database rule errors become friendly messages", () => {
     expect(friendlyOrderError("HUNGRY Z:parcel_counter_only")).toBe("Parcel orders are paid at the counter.");
     expect(friendlyOrderError("something else")).toBeNull();
+  });
+});
+
+describe("subscription rule message", () => {
+  it("reads the database's own error text", async () => {
+    const { friendlyOrderError } = await import("@/lib/order-rules");
+    const { isSubscriptionNeeded } = await import("@/lib/subscription-plans");
+    expect(isSubscriptionNeeded(friendlyOrderError("HUNGRY:subscription_required"))).toBe(true);
+    expect(friendlyOrderError("HUNGRY:out_of_stock")).toContain("sold out");
   });
 });

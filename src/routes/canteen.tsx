@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
 import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginForm";
-import { LanguageSelect, confirmInLanguage, dashboardDate, localizeDashboard, useDashboardLanguage } from "@/lib/dashboard-language";
+import { LanguageMenu, confirmInLanguage, dashboardDate, localizeDashboard, useDashboardLanguage, type DashboardLanguage } from "@/lib/dashboard-language";
 import { isStandaloneApp } from "@/lib/pwa-install";
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
 import { CanteenAnalytics, type AnalyticsOrder } from "@/components/foodexa/CanteenAnalytics";
@@ -30,6 +30,7 @@ import { clearSessionState, useSessionState } from "@/lib/session-state";
 import { LEGAL_DOCUMENTS, type LegalDocument } from "@/content/legal";
 import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel";
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
+import { isPastClosing } from "@/lib/canteen-availability";
 import { FlamesoneLine, OwnerFreeLine } from "@/components/foodexa/FlamesoneLine";
 import { FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
 import burgerPhoto from "@/assets/oz-burger.webp";
@@ -432,7 +433,7 @@ const CANTEEN_TABS = ["overview", "menu", "orders", "pos", "analytics", "events"
 type CanteenTab = (typeof CANTEEN_TABS)[number];
 /** A page saved on this device may no longer exist; the dashboard then opens on Overview. */
 const isCanteenTab = (value: unknown): value is CanteenTab => CANTEEN_TABS.includes(value as CanteenTab);
-export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificationEventId, onSignOut, language, onLanguageChange }: { canteen: Canteen; ownerUserId: string; notificationOrderId?: string; notificationEventId?: string; onSignOut: () => void; language: "en" | "hi" | "kn"; onLanguageChange: (language: "en" | "hi" | "kn") => void }) {
+export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificationEventId, onSignOut, language, onLanguageChange }: { canteen: Canteen; ownerUserId: string; notificationOrderId?: string; notificationEventId?: string; onSignOut: () => void; language: DashboardLanguage; onLanguageChange: (language: DashboardLanguage) => void }) {
   const [tab, setTab] = useSessionState<CanteenTab>(`hungry-canteen-dashboard-tab-v2-${canteen.id}`, "overview", isCanteenTab);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -626,6 +627,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       onReprint: () => { if (confirmInLanguage(`Reprint the bill for ${order.order_number}? This does not create another print record or notification.`)) void startReceiptPrint({ kind: "order", order }); },
       onCollected: () => void setStatus(order, "collected"),
       onCancel: () => void setStatus(order, "cancelled"),
+      onUncollected: () => void setStatus(order, "uncollected"),
+      canMarkUncollected: order.status === "ready" && isPastClosing(availability, order.created_at),
       onDelay: (minutes) => void delayOrder(order, minutes),
     };
   }
@@ -756,6 +759,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         .select("id", { count: "exact", head: true })
         .eq("canteen_id", canteen.id)
         .neq("status", "collected")
+        .neq("status", "uncollected")
         .neq("status", "cancelled")
         .or("completion_workflow.is.null,completion_workflow.neq.printed,food_received_confirmed_at.is.null");
       if (!error) setActiveOrderCount(count ?? 0);
@@ -1008,8 +1012,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     }
   }
 
-  async function setStatus(o: Order, status: "collected" | "cancelled") {
-    if (status === "cancelled" && !confirmInLanguage(o.payment_method === "razorpay" && o.payment_status === "paid" ? `Cancel ${o.order_number}? The customer will be refunded ₹${o.total} automatically.` : `Cancel ${o.order_number}?`)) return;
+  async function setStatus(o: Order, status: "collected" | "cancelled" | "uncollected") {
+    if (status === "cancelled" && !confirmInLanguage(`Cancel ${o.order_number}?`)) return;
+    if (status === "uncollected" && !confirmInLanguage(`Mark ${o.order_number} as uncollected? This cannot be undone. The customer will be told, and no refund is started.`)) return;
     setBusyOrder(o.id);
     setOrderMsg("");
     const previousStatus = o.status;
@@ -1022,10 +1027,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         // this flag records the staff member's explicit payment confirmation.
         counterPaymentConfirmed: status === "collected" && o.payment_method === "counter",
       } });
-      setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status, ...(status === "cancelled" && r.refund ? { payment_status: "refund_pending" } : {}) } : order));
+      setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status } : order));
       void refreshActiveOrderCount();
-      if (r.refund) setOrderMsg(`${o.order_number} cancelled — refund started.`);
-      else if (r.refundNeedsAttention) setOrderMsg(`${o.order_number} cancelled, but the refund needs attention. Please check the refund status and contact support.`);
       if (r.notificationsSent === false) setOrderMsg(`${o.order_number} status updated, but an email notification could not be delivered. Check email configuration and the email log.`);
     } catch (e) {
       setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status: previousStatus } : order));
@@ -1315,6 +1318,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <div className="co-title"><h1 id="canteen-page-title">{pageTitle}</h1><span aria-hidden="true">😋</span></div>
           <CanteenSearch canteenId={canteen.id} language={language} query={search} onQuery={changeSearch} menu={menu} orders={orders} bills={posState.completed} held={posState.held} orderFilter={NOT_ABANDONED_CHECKOUT} onOpen={openSearchResult} {...(tab === "orders" ? { keyboard: { open: orderKeyboardOpen, toggle: () => setOrderKeyboardOpen((value) => !value) } } : {})} />
           <div className="co-header-actions">
+            <LanguageMenu language={language} onChange={onLanguageChange} />
             <button type="button" className="co-round co-mail" aria-label="Feedback & Report" title="Feedback & Report" onClick={() => setOwnerFeedbackOpen(true)}><Mail aria-hidden="true" /></button>
             <div className="co-bell"><NotificationBell userId={ownerUserId} language={language} pageHost={tab === "notifications" ? notificationHost : null} /></div>
             <div className="co-profile" ref={profileRef}>
@@ -1322,7 +1326,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               {profileOpen && <div className="co-profile-card">
                 <div><strong data-no-translate>{canteen.name}</strong><small data-no-translate>{canteen.university_name}</small><small className="capitalize">{availability.visibility}</small></div>
                 <button type="button" className="co-code" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }} aria-label="Copy HUNGRY Z Canteen Code"><span><small>CANTEEN CODE</small><b data-no-translate>{canteen.code}</b></span><em>{canteenCodeCopied ? "COPIED" : "COPY"}</em></button>
-                <div className="co-profile-row"><LanguageSelect language={language} onChange={onLanguageChange} className="co-language" /><ThemeToggle scope="canteen" /></div>
+                <div className="co-profile-row"><ThemeToggle scope="canteen" /></div>
                 <button type="button" className="co-secondary" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
               </div>}
             </div>

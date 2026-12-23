@@ -183,7 +183,6 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["No completed orders yet.", "अभी कोई पूरा हुआ ऑर्डर नहीं है।", "ಇನ್ನೂ ಪೂರ್ಣಗೊಂಡ ಆರ್ಡರ್‌ಗಳಿಲ್ಲ."],
   ["Orders move here automatically.", "ऑर्डर अपने आप यहाँ आ जाते हैं।", "ಆರ್ಡರ್‌ಗಳು ತಾನಾಗಿಯೇ ಇಲ್ಲಿಗೆ ಬರುತ್ತವೆ."],
   ["More actions for {}", "{} के और विकल्प", "{} ಗೆ ಹೆಚ್ಚಿನ ಆಯ್ಕೆಗಳು"],
-  ["Cancel & refund", "रद्द करें और रिफंड दें", "ರದ್ದುಮಾಡಿ ಮರುಪಾವತಿಸಿ"],
   ["Order {}", "ऑर्डर {}", "ಆರ್ಡರ್ {}"],
   ["x{} Item", "x{} आइटम", "x{} ಐಟಂ"],
   ["Pickup location", "पिकअप की जगह", "ಪಿಕಪ್ ಸ್ಥಳ"],
@@ -192,9 +191,31 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["Could not add the delay. Please try again.", "देरी जोड़ी नहीं जा सकी। फिर से कोशिश करें।", "ವಿಳಂಬ ಸೇರಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],
   ["Only approved orders that are being prepared can be delayed.", "केवल तैयार हो रहे मंज़ूर ऑर्डर में देरी जोड़ी जा सकती है।", "ತಯಾರಾಗುತ್ತಿರುವ ಅನುಮೋದಿತ ಆರ್ಡರ್‌ಗಳಿಗೆ ಮಾತ್ರ ವಿಳಂಬ ಸೇರಿಸಬಹುದು."],
   ["This order has already been delayed by the maximum of 60 minutes.", "इस ऑर्डर में अधिकतम 60 मिनट की देरी पहले ही जोड़ी जा चुकी है।", "ಈ ಆರ್ಡರ್‌ಗೆ ಈಗಾಗಲೇ ಗರಿಷ್ಠ 60 ನಿಮಿಷ ವಿಳಂಬ ಸೇರಿಸಲಾಗಿದೆ."],
-  ["Cancel {}? The customer will be refunded ₹{} automatically.", "{} रद्द करें? ग्राहक को ₹{} अपने आप वापस मिल जाएँगे।", "{} ರದ್ದುಮಾಡಬೇಕೇ? ಗ್ರಾಹಕರಿಗೆ ₹{} ತಾನಾಗಿಯೇ ಮರುಪಾವತಿಯಾಗುತ್ತದೆ."],
+  ["Uncollected", "नहीं लिया गया", "ಪಡೆದಿಲ್ಲ"],
+  ["Mark Uncollected", "नहीं लिया गया चुनें", "ಪಡೆದಿಲ್ಲ ಎಂದು ಗುರುತಿಸಿ"],
+  ["The order was not collected", "ऑर्डर नहीं लिया गया", "ಆರ್ಡರ್ ಪಡೆಯಲಿಲ್ಲ"],
+  ["Paid orders can't be cancelled.", "भुगतान किए गए ऑर्डर रद्द नहीं हो सकते।", "ಪಾವತಿಸಿದ ಆರ್ಡರ್‌ಗಳನ್ನು ರದ್ದುಮಾಡಲಾಗದು."],
+  ["Mark {} as uncollected? This cannot be undone. The customer will be told, and no refund is started.", "{} को नहीं लिया गया चुनें? इसे वापस नहीं बदला जा सकता। ग्राहक को बताया जाएगा और कोई रिफंड शुरू नहीं होगा।", "{} ಅನ್ನು ಪಡೆದಿಲ್ಲ ಎಂದು ಗುರುತಿಸಬೇಕೇ? ಇದನ್ನು ಹಿಂತೆಗೆಯಲಾಗದು. ಗ್ರಾಹಕರಿಗೆ ತಿಳಿಸಲಾಗುತ್ತದೆ; ಯಾವುದೇ ಮರುಪಾವತಿ ಆರಂಭವಾಗುವುದಿಲ್ಲ."],
+  ["This order is paid, so it can't be cancelled. For an exceptional refund, contact official@flamesone.com.", "इस ऑर्डर का भुगतान हो चुका है, इसलिए इसे रद्द नहीं किया जा सकता। विशेष रिफंड के लिए official@flamesone.com से संपर्क करें।", "ಈ ಆರ್ಡರ್‌ಗೆ ಪಾವತಿಯಾಗಿದೆ, ಆದ್ದರಿಂದ ರದ್ದುಮಾಡಲಾಗದು. ವಿಶೇಷ ಮರುಪಾವತಿಗೆ official@flamesone.com ಸಂಪರ್ಕಿಸಿ."],
+  ["You can mark this order uncollected after your canteen closes.", "कैंटीन बंद होने के बाद आप इस ऑर्डर को नहीं लिया गया चुन सकते हैं।", "ನಿಮ್ಮ ಕ್ಯಾಂಟೀನ್ ಮುಚ್ಚಿದ ನಂತರ ಈ ಆರ್ಡರ್ ಅನ್ನು ಪಡೆದಿಲ್ಲ ಎಂದು ಗುರುತಿಸಬಹುದು."],
+
+  // Customer app: payment notice, uncollected orders, reminders and refunds
+  ["Once payment is successful, orders cannot be cancelled directly. Uncollected orders are not eligible for automatic refunds. For exceptional refund requests, contact official@flamesone.com.", "भुगतान सफल होने के बाद ऑर्डर सीधे रद्द नहीं किए जा सकते। न लिए गए ऑर्डर पर अपने आप रिफंड नहीं मिलता। विशेष रिफंड अनुरोध के लिए official@flamesone.com से संपर्क करें।", "ಪಾವತಿ ಯಶಸ್ವಿಯಾದ ನಂತರ ಆರ್ಡರ್‌ಗಳನ್ನು ನೇರವಾಗಿ ರದ್ದುಮಾಡಲಾಗದು. ಪಡೆಯದ ಆರ್ಡರ್‌ಗಳಿಗೆ ತಾನಾಗಿಯೇ ಮರುಪಾವತಿ ಇಲ್ಲ. ವಿಶೇಷ ಮರುಪಾವತಿ ವಿನಂತಿಗಳಿಗೆ official@flamesone.com ಸಂಪರ್ಕಿಸಿ."],
+  ["Paid orders can’t be cancelled", "भुगतान किए गए ऑर्डर रद्द नहीं हो सकते", "ಪಾವತಿಸಿದ ಆರ್ಡರ್‌ಗಳನ್ನು ರದ್ದುಮಾಡಲಾಗದು"],
+  ["Uncollected orders are not refunded automatically. For an exceptional refund, email us your Order ID, payment reference and reason. HUNGRY Z reviews every request and tells you the decision.", "न लिए गए ऑर्डर का रिफंड अपने आप नहीं होता। विशेष रिफंड के लिए अपना Order ID, payment reference और कारण ईमेल करें। HUNGRY Z हर अनुरोध की समीक्षा करके आपको निर्णय बताता है।", "ಪಡೆಯದ ಆರ್ಡರ್‌ಗಳಿಗೆ ತಾನಾಗಿಯೇ ಮರುಪಾವತಿ ಆಗುವುದಿಲ್ಲ. ವಿಶೇಷ ಮರುಪಾವತಿಗೆ Order ID, payment reference ಮತ್ತು ಕಾರಣವನ್ನು ಇಮೇಲ್ ಮಾಡಿ. HUNGRY Z ಪ್ರತಿ ವಿನಂತಿಯನ್ನು ಪರಿಶೀಲಿಸಿ ನಿರ್ಧಾರ ತಿಳಿಸುತ್ತದೆ."],
+  ["Email official@flamesone.com", "official@flamesone.com पर ईमेल करें", "official@flamesone.com ಗೆ ಇಮೇಲ್ ಮಾಡಿ"],
+  ["Not Collected", "नहीं लिया गया", "ಪಡೆದಿಲ್ಲ"],
+  ["Order Not Collected", "ऑर्डर नहीं लिया गया", "ಆರ್ಡರ್ ಪಡೆದಿಲ್ಲ"],
+  ["This order was not collected before the canteen closed.", "कैंटीन बंद होने से पहले यह ऑर्डर नहीं लिया गया।", "ಕ್ಯಾಂಟೀನ್ ಮುಚ್ಚುವ ಮೊದಲು ಈ ಆರ್ಡರ್ ಪಡೆಯಲಿಲ್ಲ."],
+  ["Your order is still waiting", "आपका ऑर्डर अभी भी इंतज़ार कर रहा है", "ನಿಮ್ಮ ಆರ್ಡರ್ ಇನ್ನೂ ಕಾಯುತ್ತಿದೆ"],
+  ["Order {} has been ready for 10 minutes. Please collect it from {} at {}.", "ऑर्डर {} 10 मिनट से तैयार है। कृपया इसे {} से लें ({})।", "ಆರ್ಡರ್ {} 10 ನಿಮಿಷಗಳಿಂದ ಸಿದ್ಧವಾಗಿದೆ. ದಯವಿಟ್ಟು {} ನಿಂದ ಪಡೆಯಿರಿ ({})."],
+  ["Order not collected", "ऑर्डर नहीं लिया गया", "ಆರ್ಡರ್ ಪಡೆದಿಲ್ಲ"],
+  ["Refund request received", "रिफंड अनुरोध मिला", "ಮರುಪಾವತಿ ವಿನಂತಿ ಬಂದಿದೆ"],
+  ["Refund approved", "रिफंड मंज़ूर", "ಮರುಪಾವತಿ ಅನುಮೋದಿಸಲಾಗಿದೆ"],
+  ["Refund completed", "रिफंड पूरा हुआ", "ಮರುಪಾವತಿ ಪೂರ್ಣಗೊಂಡಿದೆ"],
+  ["Refund request declined", "रिफंड अनुरोध अस्वीकार", "ಮರುಪಾವತಿ ವಿನಂತಿ ನಿರಾಕರಿಸಲಾಗಿದೆ"],
+  ["Refund delayed", "रिफंड में देरी", "ಮರುಪಾವತಿ ವಿಳಂಬವಾಗಿದೆ"],
   ["Cancel {}?", "{} रद्द करें?", "{} ರದ್ದುಮಾಡಬೇಕೇ?"],
-  ["{} cancelled, but the refund needs attention. Please check the refund status and contact support.", "{} रद्द हुआ, पर रिफंड पर ध्यान देना ज़रूरी है। रिफंड की स्थिति देखें और सपोर्ट से संपर्क करें।", "{} ರದ್ದಾಗಿದೆ, ಆದರೆ ಮರುಪಾವತಿಯನ್ನು ಗಮನಿಸಬೇಕಿದೆ. ಮರುಪಾವತಿ ಸ್ಥಿತಿ ನೋಡಿ ಬೆಂಬಲ ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ."],
   ["{} status updated, but an email notification could not be delivered. Check email configuration and the email log.", "{} की स्थिति बदली, पर ईमेल सूचना नहीं पहुँच सकी।", "{} ಸ್ಥಿತಿ ಬದಲಾಗಿದೆ, ಆದರೆ ಇಮೇಲ್ ಅಧಿಸೂಚನೆ ತಲುಪಿಸಲಾಗಲಿಲ್ಲ."],
   ["Could not update order", "ऑर्डर अपडेट नहीं हो सका", "ಆರ್ಡರ್ ನವೀಕರಿಸಲಾಗಲಿಲ್ಲ"],
   ["Order not found", "ऑर्डर नहीं मिला", "ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ"],
@@ -408,24 +429,44 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
 ];
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const sentencePattern = (english: string) => new RegExp(`^${english.split(/\{t?\}/).map(escape).join("(.+?)")}$`);
 const exact = new Map<string, TranslationRow>();
 const patterns: { match: RegExp; translate: boolean[]; row: TranslationRow }[] = [];
 for (const row of DASHBOARD_TRANSLATIONS) {
   const slots = row[0].match(/\{t?\}/g);
   if (!slots) exact.set(row[0], row);
-  else patterns.push({ row, translate: slots.map((slot) => slot === "{t}"), match: new RegExp(`^${row[0].split(/\{t?\}/).map(escape).join("(.+?)")}$`) });
+  else patterns.push({ row, translate: slots.map((slot) => slot === "{t}"), match: sentencePattern(row[0]) });
 }
 // The most specific sentence wins, so "Order {}" never swallows a longer message that starts the same way.
 const fixed = (text: string) => text.replace(/\{t?\}/g, "").length;
 patterns.sort((a, b) => fixed(b.row[0]) - fixed(a.row[0]));
 
+/** Tamil and Malayalam live in their own file, which only a browser that chose one of them downloads. */
+export type LazyLanguage = "ta" | "ml";
+type LazyRow = readonly [english: string, tamil: string, malayalam: string];
+const lazyExact = new Map<string, LazyRow>();
+let lazyPatterns: { match: RegExp; translate: boolean[]; row: LazyRow }[] = [];
+let lazyLoad: Promise<void> | null = null;
+export const tamilMalayalamReady = () => lazyExact.size > 0;
+export function loadTamilMalayalam(): Promise<void> {
+  lazyLoad ??= import("@/lib/dashboard-translations-ta-ml").then(({ TAMIL_MALAYALAM }) => {
+    const found: typeof lazyPatterns = [];
+    for (const row of TAMIL_MALAYALAM) {
+      const slots = row[0].match(/\{t?\}/g);
+      if (slots) found.push({ row, translate: slots.map((slot) => slot === "{t}"), match: sentencePattern(row[0]) });
+      else lazyExact.set(row[0], row);
+    }
+    lazyPatterns = found.sort((a, b) => fixed(b.row[0]) - fixed(a.row[0]));
+  }).catch((error: unknown) => { lazyLoad = null; throw error; });
+  return lazyLoad;
+}
+
 /** The Hindi or Kannada for a text that is exactly one of the rows. */
 export const lookUpText = (input: string, language: "hi" | "kn"): string | undefined => exact.get(input)?.[language === "hi" ? 1 : 2];
 
-/** The Hindi or Kannada for a sentence with values in it, or null when no row fits. */
-export function lookUpSentence(input: string, language: "hi" | "kn", translate: (text: string) => string): string | null {
-  const column = language === "hi" ? 1 : 2;
-  for (const pattern of patterns) {
+type Pattern = { match: RegExp; translate: boolean[]; row: readonly [string, string, string] };
+function fillSentence(input: string, among: readonly Pattern[], column: 1 | 2, translate: (text: string) => string): string | null {
+  for (const pattern of among) {
     const match = input.match(pattern.match);
     if (!match) continue;
     let index = 0;
@@ -435,4 +476,15 @@ export function lookUpSentence(input: string, language: "hi" | "kn", translate: 
     });
   }
   return null;
+}
+
+/** The Hindi or Kannada for a sentence with values in it, or null when no row fits. */
+export const lookUpSentence = (input: string, language: "hi" | "kn", translate: (text: string) => string): string | null =>
+  fillSentence(input, patterns, language === "hi" ? 1 : 2, translate);
+
+/** The Tamil or Malayalam for a text or sentence, or null when it is not loaded or no row fits. */
+export function lookUpTamilMalayalam(input: string, language: LazyLanguage, translate: (text: string) => string): string | null {
+  const column = language === "ta" ? 1 : 2;
+  const text = input.replace(/&amp;/g, "&");
+  return lazyExact.get(text)?.[column] ?? fillSentence(text, lazyPatterns, column, translate);
 }
