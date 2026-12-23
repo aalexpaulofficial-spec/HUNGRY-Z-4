@@ -7,6 +7,7 @@ import { CategoryArt } from "@/components/foodexa/FoodArt";
 import { AuthFrame, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART } from "@/components/foodexa/UserKit";
 import { CanteenDefaultBanner } from "@/components/foodexa/CanteenDefaultBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
+import { RefundProgress, RefundRequest, type Refund } from "@/components/foodexa/RefundRequest";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { afterScreensClose, useScreenBack } from "@/lib/phone-back";
@@ -44,7 +45,7 @@ import {
 import {
   ORDER_TYPE_LABELS,
   PAYMENT_METHOD_LABELS,
-  REFUND_STATUS_LABELS, refundEmail, refundMessage,
+
   allowedPaymentMethods,
   PAYMENT_NOTICE,
   isPaymentLocked,
@@ -120,7 +121,6 @@ type Order = {
   paid_at?: string | null;
   preparing_started_at?: string | null; prep_delay_minutes?: number | null;
 };
-type Refund = { id: string; order_id: string | null; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; admin_note: string | null; refund_reference: string | null; source?: string; created_at: string };
 type Tab = "home" | "menu" | "saved" | "events" | "orders" | "you" | "scan";
 /** HUNGRY AI is hidden from customers for now. Its scanner, server functions and data are untouched; set to true to bring it back. */
 const HUNGRY_AI_VISIBLE: boolean = false;
@@ -1949,31 +1949,6 @@ function OrderExperienceRating({ order, onFeedback }: { order: Order; onFeedback
   );
 }
 
-/** An email with everything HUNGRY Z needs. The customer adds the reason and attaches their invoice. */
-function RefundEmailLink({ order }: { order: Order }) {
-  const [reference, setReference] = useState("");
-  useEffect(() => {
-    let active = true;
-    void supabase.from("payments").select("razorpay_payment_id").eq("order_id", order.id).in("status", ["captured", "partially_refunded"]).limit(1).maybeSingle()
-      .then(({ data }) => { if (active && data?.razorpay_payment_id) setReference(data.razorpay_payment_id); });
-    return () => { active = false; };
-  }, [order.id]);
-  return <a className="mt-2 inline-block text-xs font-semibold text-primary-bright underline" href={refundEmail(order.order_number, reference)}>Email official@flamesone.com</a>;
-}
-
-/** What is happening with a refund, in the same words everywhere. */
-function RefundProgress({ refund }: { refund: Refund }) {
-  const owed = refund.source === "late_payment";
-  return (
-    <>
-      <p className="font-semibold text-primary-bright">{owed && refund.status === "requested" ? "Refund under review" : REFUND_STATUS_LABELS[refund.status] ?? refund.status} · ₹{refund.amount}</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{refundMessage(refund.status, owed)}</p>
-      {refund.status === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground" data-no-translate>{refund.admin_note}</p>}
-      {refund.refund_reference && <p className="mt-1 break-all text-xs text-muted-foreground"><span>Bank reference (RRN/ARN/UTR)</span>: <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}
-    </>
-  );
-}
-
 function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady, notice, onNotice, onOrderUpdated, onHome, onBack }: { order: Order; canteenName: string; menu?: MenuItem[]; refund: Refund | null; refundStatusReady: boolean; notice: string; onNotice: (m: string) => void; onOrderUpdated?: (order: Order) => void; onHome?: () => void; onBack: () => void }) {
   const resume = useServerFn(resumePayment);
   const reloadOrder = useServerFn(getOwnOrderDetails);
@@ -2102,12 +2077,12 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 
   const refundPanel = (
     <>
-      {refund && !cancelled && <div className="rd-notice text-sm"><RefundProgress refund={refund} /></div>}
+      {refund && !cancelled && <div className="rd-notice text-sm"><RefundProgress refund={refund} number={order.order_number} /></div>}
       {!refund && order.payment_method === "razorpay" && isPaymentLocked(order) && (
         <div className="rd-notice text-sm">
           <p className="font-semibold">Paid orders can’t be cancelled</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. For an exceptional refund, email us your Order ID, downloaded invoice, payment reference and reason. HUNGRY Z reviews every request and tells you the decision.</p>
-          <RefundEmailLink order={order} />
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision.</p>
+          {refundStatusReady && <RefundRequest key={order.id} purchase={{ orderId: order.id }} number={order.order_number} />}
         </div>
       )}
     </>
@@ -2191,7 +2166,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           {order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status) && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Payment wasn&apos;t received. If money was deducted, don&apos;t pay again. We&apos;ll confirm your order, or our team will refund you.</p>}
           {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
             <div className="mt-2">
-              {refund ? <RefundProgress refund={refund} /> : <p className="text-xs leading-relaxed text-muted-foreground">We’re checking the refund for this order. Need help? Email official@flamesone.com with your Order ID.</p>}
+              {refund ? <RefundProgress refund={refund} number={order.order_number} /> : <p className="text-xs leading-relaxed text-muted-foreground">We’re checking the refund for this order. Need help? Email official@flamesone.com with your Order ID.</p>}
             </div>
           )}
         </div>

@@ -174,11 +174,11 @@ it("can be run a second time and keeps the changed price", async () => {
   await db.exec(`UPDATE subscription_plans SET price = 39 WHERE id='weekly'`);
 });
 
-it("0041 can be run again and keeps every refund already saved", async () => {
+it("0041 and 0042 can be run again and keep every refund already saved", async () => {
   const [o] = await q(`SELECT id FROM orders LIMIT 1`);
   await q(`INSERT INTO refunds (order_id,user_id,amount,reason) VALUES ($1,$2,120,'Old request')`, [o.id, asha]);
   const before = await q(`SELECT * FROM refunds ORDER BY id`);
-  await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0041_admin_approved_refunds.sql"), "utf8"));
+  for (const file of ["0041_admin_approved_refunds.sql", "0042_refund_requests_and_stages.sql"]) await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations", file), "utf8"));
   expect(await q(`SELECT * FROM refunds ORDER BY id`)).toEqual(before);
   expect((await report()).canteens).toBeDefined();
 });

@@ -5,7 +5,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { raiseAlert } from "@/lib/alerts.server";
 import * as T from "@/lib/email-templates";
 import { sendEmailOnce } from "@/lib/mailer.server";
-import { rupeesToPaise } from "@/lib/order-rules";
+import { canOpenRefund, rupeesToPaise } from "@/lib/order-rules";
 import {
   RazorpayError, createRazorpayRefund, fetchRazorpayPayment, fetchRazorpayPaymentRefunds, fetchRazorpayRefund, type RzpPayment, type RzpRefund,
 } from "@/lib/razorpay.server";
@@ -13,7 +13,7 @@ import {
 export type RefundSource = "request" | "late_payment" | "duplicate_payment" | "razorpay";
 export type RefundRecord = {
   id: string; order_id: string | null; subscription_id: string | null; user_id: string | null; payment_id: string | null; amount: number; reason: string; status: string;
-  source: RefundSource; razorpay_payment_id: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; due_on: string | null; decided_at: string | null;
+  source: RefundSource; razorpay_payment_id: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; failure_reason?: string | null; retry_of: string | null; due_on: string | null; decided_at: string | null;
 };
 type Result<T> = { data: T; error: { message: string; code?: string } | null };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,7 +26,7 @@ const ERRORS: Record<string, string> = {
   refund_open: "There is already a refund for this payment. Open it in the list below.",
   refund_not_waiting: "This refund isn't waiting for a decision. It may have just been handled.",
   refund_needs_approval: "Only a HUNGRY Z admin can decide about a refund.",
-  refund_owed: "This money is owed to the customer, so it can't be declined.",
+  refund_owed: "This money is owed to the customer, so it can't be rejected.",
   refund_reason_needed: "Enter the reason. The customer will see it.",
   refund_latest_first: "This customer has a later renewal. Refund that one first.",
   refund_locked: "This refund has already been decided.",
@@ -79,7 +79,7 @@ async function needsAttention(r: RefundRecord, detail: string) {
 }
 
 /* ---------------- Opening a request ---------------- */
-export async function openRefund(p: { orderId?: string; subscriptionId?: string; source: Exclude<RefundSource, "razorpay">; reason: string; razorpayPaymentId?: string; paymentReference?: string; invoiceReceived?: boolean }) {
+export async function openRefund(p: { orderId?: string; subscriptionId?: string; source: Exclude<RefundSource, "razorpay">; reason: string; razorpayPaymentId?: string; paymentReference?: string; invoiceReceived?: boolean; fromApp?: boolean }) {
   const { data: id, error } = await db.rpc("hungry_open_refund", {
     p_order: p.orderId ?? null, p_subscription: p.subscriptionId ?? null, p_source: p.source, p_reason: p.reason,
     p_payment_id: p.razorpayPaymentId ?? null, p_reference: p.paymentReference ?? null, p_invoice: p.invoiceReceived ?? false,
@@ -89,6 +89,7 @@ export async function openRefund(p: { orderId?: string; subscriptionId?: string;
     if (p.source !== "request" && ["refund_open", "already_refunded"].includes(code(error.message))) return null;
     throw fail(error, "Could not open this refund request.");
   }
+  if (p.fromApp) await db.from("refunds").update({ from_app: true }).eq("id", id);
   const refund = (await read(id as string))!;
   const emailed = await tell(refund, "refund_requested");
   if (p.source !== "request") {
@@ -101,10 +102,31 @@ export async function openRefund(p: { orderId?: string; subscriptionId?: string;
   return { refund, emailed };
 }
 
+/** A customer's own request from the app. Our records supply the payment and amount; nothing from the browser is trusted. */
+export async function requestOwnRefund(userId: string, p: { orderId?: string | undefined; subscriptionId?: string | undefined; reason: string }) {
+  let paymentReference: string | undefined;
+  if (p.orderId) {
+    const { data: order } = await db.from("orders").select("*").eq("id", p.orderId).eq("user_id", userId).maybeSingle();
+    if (!order) throw new Error("Order not found");
+    if (!canOpenRefund(order)) throw new Error("Only an order paid online, and not already refunded, can be refunded.");
+    const { data: payment } = await db.from("payments").select("razorpay_payment_id").eq("order_id", order.id).in("status", ["captured", "partially_refunded"]).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    paymentReference = payment?.razorpay_payment_id;
+  } else {
+    const { data: sub } = await db.from("subscriptions").select("*").eq("id", p.subscriptionId).eq("user_id", userId).maybeSingle();
+    if (!sub) throw new Error("Subscription not found");
+    paymentReference = sub.razorpay_payment_id;
+  }
+  // One request per purchase. After a rejection, new details go to a person by email.
+  const { data: earlier } = await db.from("refunds").select("id").eq(p.orderId ? "order_id" : "subscription_id", p.orderId ?? p.subscriptionId).eq("status", "rejected").limit(1).maybeSingle();
+  if (earlier) throw new Error("This request was already decided. If you have new details, email official@flamesone.com.");
+  const opened = await openRefund({ ...(p.orderId ? { orderId: p.orderId } : { subscriptionId: p.subscriptionId! }), source: "request", reason: p.reason, fromApp: true, ...(paymentReference ? { paymentReference } : {}) });
+  return opened!.refund.id;
+}
+
 /* ---------------- Decisions ---------------- */
 export async function rejectRefund(id: string, adminId: string, note: string) {
   const { data, error } = await db.from("refunds").update({ status: "rejected", admin_note: note, decided_by: adminId, decided_at: new Date().toISOString() }).eq("id", id).eq("status", "requested").select("*").maybeSingle() as Result<RefundRecord | null>;
-  if (error) throw fail(error, "Could not decline this refund.");
+  if (error) throw fail(error, "Could not reject this refund.");
   if (!data) throw new Error(ERRORS["refund_not_waiting"]);
   return { emailed: await tell(data, "refund_rejected") };
 }
@@ -126,51 +148,89 @@ export async function approveRefund(id: string, adminId: string) {
   try { payment = await fetchRazorpayPayment(paymentId); } catch { throw new Error("Razorpay can't be reached right now. Nothing was sent. Please try again."); }
   if ((payment.amount_refunded ?? 0) + rupeesToPaise(request.amount) > payment.amount || payment.status === "refunded") {
     for (const refund of await fetchRazorpayPaymentRefunds(paymentId).catch(() => [])) if (refund.status !== "pending") await finishRefund(refund, refund.status);
-    throw new Error("Razorpay shows that this payment has already been refunded, so nothing more was sent. The list has been updated.");
+    throw new Error("Razorpay shows that this payment has already been refunded, so nothing more was sent. The list updates when Razorpay confirms it.");
   }
   if (payment.status !== "captured") throw new Error("Razorpay never collected this payment, so there is nothing to refund. The bank releases the money by itself.");
 
   const { data, error } = await db.rpc("hungry_approve_refund", { p_refund: id, p_admin: adminId });
   if (error) throw fail(error, "Could not approve this refund.");
-  return send(data as RefundRecord, paymentId);
+  const approved = data as RefundRecord;
+  // The decision is made, whatever Razorpay answers next. A retry was already announced.
+  if (!approved.retry_of) await tell(approved, "refund_processing");
+  return send(approved, paymentId);
 }
 
-/** Only for a refund an admin has approved. The refund's own ID is the idempotency key, so asking twice pays once. */
+/** Says in plain words why Razorpay said no. The admin sees it; the customer never does. */
+function refusal(e: RazorpayError) {
+  let text = "";
+  try { text = (JSON.parse(e.body) as { error?: { description?: string } }).error?.description ?? ""; } catch { /* Not JSON. */ }
+  if (e.status === 403) return "Razorpay does not allow refunds through the API on this account. Refund this payment in the Razorpay Dashboard and it is recorded here by itself, or ask Razorpay Support to switch on API refunds.";
+  if (e.status === 401) return "Razorpay did not accept the API keys. Check them in Vercel.";
+  if (/balance/i.test(text)) return "There is not enough balance in Razorpay for this refund. Add balance, then retry.";
+  return text ? `Razorpay said: ${text.slice(0, 300)}` : "Razorpay refused this refund.";
+}
+
+const isOurs = (x: RzpRefund, id: string) => x.receipt === id || (!Array.isArray(x.notes) && x.notes?.["hungry_refund_id"] === id);
+
+/** What Razorpay already has for this refund. `free` is false when the payment has too little left for it. */
+async function lookUp(r: RefundRecord, paymentId: string): Promise<{ refund: RzpRefund | undefined; free: boolean }> {
+  const [payment, list] = await Promise.all([
+    fetchRazorpayPayment(paymentId),
+    // Some accounts may not list refunds. The payment itself still says how much was returned.
+    fetchRazorpayPaymentRefunds(paymentId).catch((e) => { if (e instanceof RazorpayError && e.status === 403) return []; throw e; }),
+  ]);
+  return { refund: list.find((x) => isOurs(x, r.id)), free: (payment.amount_refunded ?? 0) + rupeesToPaise(r.amount) <= payment.amount };
+}
+
+/** Only for a refund an admin has approved. The refund's own ID is Razorpay's receipt, so asking twice pays once. */
 async function send(r: RefundRecord, paymentId: string): Promise<{ status: "processing" | "failed" }> {
-  let refund: RzpRefund;
+  let refund: RzpRefund | undefined;
   try {
     refund = await createRazorpayRefund(paymentId, rupeesToPaise(r.amount), { hungry_refund_id: r.id }, r.id);
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    const refused = e instanceof RazorpayError && e.status >= 400 && e.status < 500 && ![408, 409].includes(e.status);
-    await db.from("refunds").update({ admin_note: message.slice(0, 480) }).eq("id", r.id).eq("status", "processing");
-    if (refused) {
+    const refused = e instanceof RazorpayError && e.status >= 400 && e.status < 500 && ![408, 409, 429].includes(e.status);
+    // A refusal can also mean "already sent". Only when Razorpay has nothing is it safe to call it failed.
+    const known = refused ? await lookUp(r, paymentId).catch(() => null) : null;
+    refund = known?.refund;
+    if (!refund && refused && known?.free) {
+      const reason = refusal(e as RazorpayError);
+      await db.from("refunds").update({ failure_reason: reason }).eq("id", r.id).eq("status", "processing");
       const { error } = await db.rpc("hungry_finish_refund", { p_razorpay_refund_id: null, p_outcome: "failed", p_payment_id: paymentId, p_refund: r.id });
-      if (!error) await tell(r, "refund_failed");
-      await needsAttention(r, `Razorpay refused it. ${message.slice(0, 200)}`);
-      throw new Error("Razorpay refused this refund, so no money was sent. Check the balance in Razorpay, then retry it.");
+      if (!error && !r.retry_of) await tell(r, "refund_failed");
+      await needsAttention(r, reason);
+      throw new Error(`No money was sent. ${reason}`);
     }
-    // No clear answer: the money may already be on its way, so nothing is undone and nothing is sent again.
-    await needsAttention(r, "Razorpay didn't answer clearly. Use “Check with Razorpay” in Admin > Refunds.");
-    throw new Error("Razorpay didn't answer clearly. Use “Check with Razorpay” on this refund in a minute.");
+    if (!refund) {
+      // No clear answer: the money may already be on its way, so nothing is undone and nothing is sent again.
+      await needsAttention(r, "Razorpay didn't answer clearly. Use “Check with Razorpay” in Admin > Refunds.");
+      throw new Error("Razorpay didn't answer clearly. Use “Check with Razorpay” on this refund in a minute.");
+    }
   }
   await accepted(r, refund);
   if (refund.status === "failed") {
     await finishRefund({ ...refund, notes: { hungry_refund_id: r.id } }, "failed");
     return { status: "failed" };
   }
-  await tell({ ...r, refund_reference: bankReference(refund) }, "refund_processing");
   return { status: "processing" };
 }
 
-/** Razorpay has the refund. It is complete only when its webhook, or a check with Razorpay, says so. */
+/** Razorpay has the refund: it is initiated. It is complete only when its webhook, or a check with Razorpay, says so. */
 async function accepted(r: RefundRecord, refund: RzpRefund) {
-  const { error } = await db.from("refunds").update({ razorpay_refund_id: refund.id, refund_reference: bankReference(refund), admin_note: null }).eq("id", r.id).eq("status", "processing");
+  const { error } = await db.from("refunds").update({ razorpay_refund_id: refund.id, refund_reference: bankReference(refund), failure_reason: null, initiated_at: new Date().toISOString() }).eq("id", r.id).eq("status", "processing");
   if (error) await needsAttention(r, `Razorpay accepted refund ${refund.id}, but it could not be saved. Its confirmation will still be matched.`);
   if (!r.order_id) return;
   // Stop the kitchen and return stock and coupon, unless the food was already made and handed over.
   await db.rpc("hungry_release_order", { p_order: r.order_id });
   await db.from("orders").update({ payment_status: "refund_pending" }).eq("id", r.order_id).eq("payment_status", "paid");
+}
+
+/** Razorpay confirms that it is working on the refund (webhook refund.created, or a status check). */
+export async function markProcessing(refund: { id: string; notes?: RzpRefund["notes"] }) {
+  const note = Array.isArray(refund.notes) ? undefined : refund.notes?.["hungry_refund_id"];
+  const now = new Date().toISOString();
+  // The webhook can arrive before our own request has finished saving the refund's ID.
+  if (note && /^[0-9a-f-]{36}$/i.test(note)) await db.from("refunds").update({ razorpay_refund_id: refund.id, initiated_at: now }).eq("id", note).eq("status", "processing").is("razorpay_refund_id", null);
+  await db.from("refunds").update({ processing_at: now }).eq("razorpay_refund_id", refund.id).eq("status", "processing").is("processing_at", null);
 }
 
 const bankReference = (refund: Pick<RzpRefund, "acquirer_data">) => {
@@ -190,7 +250,7 @@ export async function finishRefund(refund: FinalRefund, outcome: "processed" | "
   if (error) throw new Error(`Could not update the refund: ${error.message}`);
   const r = data as RefundRecord | null;
   if (!r?.id) return false;
-  await tell(r, outcome === "processed" ? "refund_processed" : "refund_failed");
+  if (outcome === "processed" || !r.retry_of) await tell(r, outcome === "processed" ? "refund_processed" : "refund_failed");
   if (outcome === "failed") await needsAttention(r, `Razorpay reported that refund ${refund.id} failed.`);
   return true;
 }
@@ -200,15 +260,15 @@ export async function checkRefund(id: string): Promise<{ status: "processing" | 
   const r = await read(id);
   if (!r || r.status !== "processing") throw new Error("This refund isn't in progress.");
   const paymentId = await paymentIdOf(r);
-  const refund = r.razorpay_refund_id ? await fetchRazorpayRefund(r.razorpay_refund_id) : (await fetchRazorpayPaymentRefunds(paymentId)).find((x) => !Array.isArray(x.notes) && x.notes?.["hungry_refund_id"] === r.id);
+  const found = r.razorpay_refund_id ? { refund: await fetchRazorpayRefund(r.razorpay_refund_id), free: false } : await lookUp(r, paymentId);
+  const refund = found.refund;
   if (!refund) {
-    // Never received, or made without our note. Send it only while the payment still has this much left to refund.
-    const payment = await fetchRazorpayPayment(paymentId);
-    if ((payment.amount_refunded ?? 0) + rupeesToPaise(r.amount) > payment.amount) throw new Error("Razorpay shows another refund for this payment. Check it in Razorpay before doing anything else.");
+    // Never received, or made by hand without our note. Send it only while the payment still has this much left to refund.
+    if (!found.free) throw new Error("Razorpay shows another refund for this payment. Check it in Razorpay before doing anything else.");
     return send(r, paymentId);
   }
   if (!r.razorpay_refund_id) await accepted(r, refund);
-  if (refund.status === "pending") return { status: "processing" };
+  if (refund.status === "pending") { await markProcessing(refund); return { status: "processing" }; }
   await finishRefund(refund, refund.status);
   return { status: refund.status };
 }

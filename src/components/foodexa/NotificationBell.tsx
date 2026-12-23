@@ -551,7 +551,7 @@ function NotificationIcon({ type }: { type: string }) {
     type === "order_ready" ? PackageCheck
     : type === "order_preparing" ? ChefHat
     : type === "order_reminder" ? Clock
-    : type === "refund_update" ? Banknote
+    : type === "refund_update" || type === "refund_request" ? Banknote
     : type === "order_uncollected" ? PackageX
     : type === "order_cancelled" ? CircleX
     : type === "order_collected" ? CircleCheck

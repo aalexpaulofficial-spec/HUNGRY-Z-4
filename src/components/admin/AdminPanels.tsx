@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Banknote, Check, Copy, CreditCard, ImageIcon, KeyRound, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, createCoupon, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
-import { REFUND_STATUS_LABELS } from "@/lib/order-rules";
+import { refundStage } from "@/lib/order-rules";
 import { cn } from "@/lib/utils";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
@@ -201,7 +201,7 @@ export function LocationRequestsPanel({ onReviewed }: { onReviewed: () => Promis
                 </div>
                 <div className="ad-actions">
                   <button type="button" className="rd-btn" disabled={busy === r.id} onClick={() => void decide(r, true, "")}><Check aria-hidden="true" />Approve location</button>
-                  <button type="button" className="rd-btn-outline" disabled={busy === r.id} onClick={() => setAsk({ title: "Decline this location?", text: "Customers keep seeing the current location.", note: "Reason (shown to the canteen owner)", confirm: "Decline", run: (note) => decide(r, false, note) })}><X aria-hidden="true" />Decline</button>
+                  <button type="button" className="rd-btn-outline" disabled={busy === r.id} onClick={() => setAsk({ title: "Decline this location?", text: "Customers keep seeing the current location.", note: "Reason (shown to the canteen owner)", confirm: "Decline", run: (note) => decide(r, false, note) })}><X aria-hidden="true" />Reject</button>
                 </div>
               </>}
             </article>
@@ -216,16 +216,17 @@ export function LocationRequestsPanel({ onReviewed }: { onReviewed: () => Promis
 /* ---------------- Refunds ---------------- */
 type RefundRow = {
   id: string; order_id: string | null; subscription_id: string | null; user_id: string | null; amount: number; reason: string; status: string; source?: string; payment_reference?: string | null; invoice_received?: boolean;
-  razorpay_payment_id?: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; retry_of?: string | null; due_on?: string | null; decided_at?: string | null; processed_at?: string | null; created_at: string;
-  orders: { order_number: string; customer_name: string; status: string } | null; subscriptions: { plan_name: string; invoice_number: string } | null; customer: string;
+  razorpay_payment_id?: string | null; from_app?: boolean; initiated_at?: string | null; processing_at?: string | null; failure_reason?: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; retry_of?: string | null; due_on?: string | null; decided_at?: string | null; processed_at?: string | null; created_at: string;
+  orders: { order_number: string; customer_name: string; status: string } | null; subscriptions: { plan_name: string; invoice_number: string } | null; customer: string; email?: string;
 };
 const REFUND_FILTERS = [
   { id: "requested", label: "Needs a decision", has: ["requested", "failed"] },
   { id: "processing", label: "In progress", has: ["processing"] },
   { id: "processed", label: "Completed", has: ["processed"] },
-  { id: "rejected", label: "Declined", has: ["rejected"] },
+  { id: "rejected", label: "Rejected", has: ["rejected"] },
   { id: "all", label: "All", has: ["requested", "failed", "processing", "processed", "rejected"] },
 ] as const;
+const REFUND_STAGES = { requested: "Requested", approved: "Approved", initiated: "Initiated", processing: "Processing", processed: "Completed", failed: "Failed", rejected: "Rejected" } as const;
 const REFUND_SOURCES: Record<string, string> = { request: "Customer's email", late_payment: "Paid after the order was cancelled", duplicate_payment: "Same subscription paid twice", razorpay: "Made directly in Razorpay" };
 const dayOf = (date: string) => new Date(`${date}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -243,10 +244,10 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
     const { data, error } = await supabase.from("refunds").select("*, orders(order_number, customer_name, status), subscriptions(plan_name, invoice_number)" as "*").order("created_at", { ascending: false }).limit(300);
     setFailed(!!error);
     const list = (data ?? []) as unknown as Omit<RefundRow, "customer">[];
-    const people = [...new Set(list.filter((r) => !r.orders && r.user_id).map((r) => r.user_id!))];
-    const { data: names } = people.length ? await supabase.from("profiles").select("id, full_name").in("id", people) : { data: [] };
-    const nameOf = new Map((names ?? []).map((p) => [p.id, p.full_name]));
-    setRows(list.map((r) => ({ ...r, customer: r.orders?.customer_name ?? nameOf.get(r.user_id ?? "") ?? "Deleted account" })));
+    const people = [...new Set(list.filter((r) => r.user_id).map((r) => r.user_id!))];
+    const { data: names } = people.length ? await supabase.from("profiles").select("id, full_name, email").in("id", people) : { data: [] };
+    const personOf = new Map((names ?? []).map((p) => [p.id, p]));
+    setRows(list.map((r) => ({ ...r, customer: r.orders?.customer_name ?? personOf.get(r.user_id ?? "")?.full_name ?? "Deleted account", email: personOf.get(r.user_id ?? "")?.email })));
   }, []);
   useEffect(() => {
     void load();
@@ -260,39 +261,44 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
   // A failed attempt that was retried is history. Only its retry needs attention.
   const groupOf = (r: RefundRow) => (r.status === "failed" && retried.has(r.id) ? "all" : r.status);
   const within = (id: string) => (rows ?? []).filter((r) => id === "all" || (REFUND_FILTERS.find((f) => f.id === id)!.has as readonly string[]).includes(groupOf(r)));
-  const { query, setQuery, found } = useSearch(within(filter), (r) => `${r.orders?.order_number ?? ""} ${r.subscriptions?.invoice_number ?? ""} ${r.customer} ${r.payment_reference ?? ""} ${r.razorpay_payment_id ?? ""} ${r.razorpay_refund_id ?? ""}`);
+  const { query, setQuery, found } = useSearch(within(filter), (r) => `${r.orders?.order_number ?? ""} ${r.subscriptions?.invoice_number ?? ""} ${r.customer} ${r.email ?? ""} ${r.payment_reference ?? ""} ${r.razorpay_payment_id ?? ""} ${r.razorpay_refund_id ?? ""}`);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const fd = new FormData(form);
+    const sent = event.currentTarget;
+    const fd = new FormData(sent);
     const text = (key: string) => String(fd.get(key) ?? "").trim();
     void act("new", async () => {
       const result = await open({ data: { orderNumber: text("orderNumber"), paymentReference: text("paymentReference"), reason: text("reason"), invoiceReceived: fd.get("invoice") === "on" } });
-      form.reset();
+      sent.reset();
       setFilter("requested");
-      return `Refund request opened for ${result.orderNumber}. ${result.emailed === false ? "The customer sees it in the app, but the email could not be sent." : "The customer has been told."} Approve or decline it below.`;
+      return `Refund request opened for ${result.orderNumber}. ${result.emailed === false ? "The customer sees it in the app, but the email could not be sent." : "The customer has been told."} Approve or reject it under Needs a decision.`;
     });
   }
 
+  // Waiting requests come first. The form leads only when an admin came here to refund a given invoice.
+  const form = (
+    <form onSubmit={submit} className="ad-card ad-form is-static" aria-label="Open a refund request">
+      <h3>Open a refund request</h3>
+      <p className="is-wide">For a customer who wrote to official@flamesone.com. No money moves until you approve the request.</p>
+      <label>Order ID or subscription invoice<input name="orderNumber" required minLength={4} maxLength={40} autoComplete="off" defaultValue={invoice} className="rd-input ad-upper" /></label>
+      <label>Payment reference<input name="paymentReference" required minLength={4} maxLength={80} autoComplete="off" placeholder="pay_… or UPI reference" className="rd-input" /></label>
+      <label className="is-wide">Reason<input name="reason" required minLength={3} maxLength={480} autoComplete="off" className="rd-input" /></label>
+      <span className="is-wide"><label className="ad-check"><input type="checkbox" name="invoice" required /><span>The customer attached their invoice and it matches this purchase</span></label></span>
+      <button type="submit" className="rd-btn is-wide" disabled={busy === "new"}>{busy === "new" ? "Opening…" : "Open request"}</button>
+    </form>
+  );
+
   return (
     <>
-      <form onSubmit={submit} className="ad-card ad-form is-static" aria-label="Open a refund request">
-        <h3>Open a refund request</h3>
-        <p className="is-wide">Use the customer’s email to official@flamesone.com. No money moves until you approve the request.</p>
-        <label>Order ID or subscription invoice<input name="orderNumber" required minLength={4} maxLength={40} autoComplete="off" defaultValue={invoice} className="rd-input ad-upper" /></label>
-        <label>Payment reference<input name="paymentReference" required minLength={4} maxLength={80} autoComplete="off" placeholder="pay_… or UPI reference" className="rd-input" /></label>
-        <label className="is-wide">Reason<input name="reason" required minLength={3} maxLength={480} autoComplete="off" className="rd-input" /></label>
-        <span className="is-wide"><label className="ad-check"><input type="checkbox" name="invoice" required /><span>The customer attached their invoice and it matches this purchase</span></label></span>
-        <button type="submit" className="rd-btn is-wide" disabled={busy === "new"}>{busy === "new" ? "Opening…" : "Open request"}</button>
-      </form>
+      {invoice && form}
       <Notice>{msg}</Notice>
       {failed && <p role="alert" className="rd-notice ad-notice">Refunds could not be loaded. <button type="button" onClick={() => void load()}>Try again</button></p>}
       <div className="oz-chips ad-chips" role="group" aria-label="Show refunds">
         {REFUND_FILTERS.map((f) => <button key={f.id} type="button" className={cn("oz-chip", filter === f.id && "is-on")} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}{!!rows && within(f.id).length > 0 && ` · ${within(f.id).length}`}</button>)}
       </div>
       {(rows?.length ?? 0) > 5 && <SearchBox label="Search refunds" value={query} onChange={setQuery} />}
-      {!rows ? <Loading /> : !found.length ? <Empty icon={Banknote} title={query ? "No refund matches" : filter === "requested" ? "Nothing needs a decision" : "No refunds here"} text={query || filter !== "requested" ? "" : "Requests you open appear here, with payments that arrived late or twice."} /> : (
+      {!rows ? <Loading /> : !found.length ? <Empty icon={Banknote} title={query ? "No refund matches" : filter === "requested" ? "Nothing needs a decision" : "No refunds here"} text={query || filter !== "requested" ? "" : "Requests from customers appear here, with payments that arrived late or twice."} /> : (
         <div className="ad-list is-two oz-stagger">
           {found.map((r) => {
             const reference = r.orders?.order_number ?? r.subscriptions?.invoice_number ?? "–";
@@ -304,23 +310,25 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
             return (
               <article key={r.id} className="ad-card">
                 <header>
-                  <div><h3>₹{r.amount}</h3><p>{r.orders ? "Order" : r.subscriptions?.plan_name ?? "Subscription"} <b data-no-translate>{reference}</b> · <span data-no-translate>{r.customer}</span></p></div>
-                  <Status status={late || unclear ? "failed" : r.status}>{unclear ? "Check with Razorpay" : late ? "Past target date" : r.status === "requested" ? "Needs a decision" : r.status === "failed" ? "Failed" : REFUND_STATUS_LABELS[r.status] ?? r.status}</Status>
+                  <div><h3>₹{r.amount}</h3><p>{r.orders ? "Order" : r.subscriptions?.plan_name ?? "Subscription"} <b data-no-translate>{reference}</b> · <span data-no-translate>{r.customer}</span>{r.email && <> · <span data-no-translate>{r.email}</span></>}</p></div>
+                  <Status status={late || unclear ? "failed" : r.status}>{unclear ? "Approved, not sent" : late ? `${REFUND_STAGES[refundStage(r)]}, late` : REFUND_STAGES[refundStage(r)]}</Status>
                 </header>
                 {r.source !== "razorpay" && !owed && <p className="ad-quote">“{r.reason}”</p>}
                 <Facts items={[
-                  ["From", REFUND_SOURCES[r.source ?? "request"] ?? "–"],
+                  ["From", r.from_app ? "Customer, in the app" : REFUND_SOURCES[r.source ?? "request"] ?? "–"],
                   ["Opened", when(r.created_at)],
                   ...(r.orders ? [["Order status", <span className="capitalize">{r.orders.status.replaceAll("_", " ")}</span>] as const] : []),
                   ...(r.payment_reference || r.razorpay_payment_id ? [["Payment reference", <span className="ad-id">{r.payment_reference ?? r.razorpay_payment_id}</span>] as const] : []),
-                  ...(r.source === "request" && r.status === "requested" ? [["Invoice", r.invoice_received ? "Received" : "Not recorded"] as const] : []),
-                  ...(r.decided_at ? [[r.status === "rejected" ? "Declined" : "Approved", when(r.decided_at)] as const] : []),
+                  ...(r.source === "request" && !r.from_app && r.status === "requested" ? [["Invoice", r.invoice_received ? "Received" : "Not recorded"] as const] : []),
+                  ...(r.decided_at ? [[r.status === "rejected" ? "Rejected" : "Approved", when(r.decided_at)] as const] : []),
+                  ...(r.initiated_at ? [["Initiated", when(r.initiated_at)] as const] : []),
                   ...(r.status === "processing" && r.due_on ? [["Target date", dayOf(r.due_on)] as const] : []),
                   ...(r.processed_at ? [["Completed", when(r.processed_at)] as const] : []),
                   ...(r.razorpay_refund_id ? [["Razorpay refund", <span className="ad-id">{r.razorpay_refund_id}</span>] as const] : []),
                   ...(r.refund_reference ? [["Bank reference (RRN/ARN/UTR)", <span className="ad-id">{r.refund_reference}</span>] as const] : []),
                   ...(r.admin_note ? [["Note", r.admin_note] as const] : []),
                 ]} />
+                {r.status === "failed" && r.failure_reason && <p className="rd-form-error">{r.failure_reason}</p>}
                 {(r.status === "requested" || retry) && (
                   <div className="ad-actions">
                     <button type="button" className="rd-btn" disabled={busy !== null} onClick={() => setAsk({
@@ -333,7 +341,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                         return result.status === "failed" ? "Razorpay marked this refund as failed. The customer has been told. You can retry it." : "Approved and sent to Razorpay. It shows as completed when Razorpay confirms it.";
                       }),
                     })}><Check aria-hidden="true" />{busy === r.id ? "Working…" : retry ? "Retry refund" : "Approve"}</button>
-                    {!retry && !owed && <button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => setAsk({ title: "Decline this refund?", text: "The customer will be told, with your reason.", note: "Reason (sent to the customer)", noteNeeded: true, confirm: "Decline", run: (note) => act(r.id, async () => { await reject({ data: { id: r.id, note } }); return "Refund declined. The customer has been told."; }) })}><X aria-hidden="true" />Decline</button>}
+                    {!retry && !owed && <button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => setAsk({ title: "Reject this refund?", text: "The customer will be told, with your reason.", note: "Reason (sent to the customer)", noteNeeded: true, confirm: "Reject", run: (note) => act(r.id, async () => { await reject({ data: { id: r.id, note } }); return "Refund rejected. The customer has been told."; }) })}><X aria-hidden="true" />Reject</button>}
                   </div>
                 )}
                 {r.status === "requested" && owed && <p className="fx-note">This money is owed to the customer, so it can only be approved.</p>}
@@ -348,6 +356,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
           })}
         </div>
       )}
+      {!invoice && form}
       {dialog}
     </>
   );

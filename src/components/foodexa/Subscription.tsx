@@ -9,7 +9,7 @@ import { closeRazorpay, openRazorpay, type CheckoutParams } from "@/lib/razorpay
 import { watchPayment } from "@/lib/payment-watch";
 import { planPeriod, pricePerMonth, rupees, subscriptionDate, type PlanId, type SubscriptionPlan, type SubscriptionRow, type SubscriptionSeller } from "@/lib/subscription-plans";
 import { downloadSubscriptionInvoice } from "@/lib/subscription-invoice-pdf";
-import { refundEmail } from "@/lib/order-rules";
+import { SubscriptionRefund } from "@/components/foodexa/RefundRequest";
 import { cn } from "@/lib/utils";
 
 export type MySubscription = { required: boolean; plans: SubscriptionPlan[]; until: string | null; history: SubscriptionRow[]; seller: SubscriptionSeller };
@@ -215,6 +215,7 @@ export function SubscriptionPage({ sub, customer, paid, onPaid, onBack, onContin
   const [message, setMessage] = useState("");
   const current = data?.history.find((row) => row.status === "paid" && row.starts_at && row.ends_at && Date.parse(row.starts_at) <= Date.now() && Date.parse(row.ends_at) > Date.now());
   const next = data?.history.filter((row) => row.status === "paid" && row.starts_at && Date.parse(row.starts_at) > Date.now()).sort((a, b) => a.starts_at!.localeCompare(b.starts_at!))[0];
+  const refundable = data?.history.find((row) => row.status === "refund_pending") ?? current;
   const page = useRef<HTMLDivElement>(null);
   // A payment confirmed late, while this page is open, counts just the same.
   const seen = useRef<MySubscription | null>(null);
@@ -265,7 +266,7 @@ export function SubscriptionPage({ sub, customer, paid, onPaid, onBack, onContin
                 ))}
               </ul>
             )}
-            {current?.invoice_number && <p className="fx-note">For a refund, email your invoice, payment reference and reason to <a className="font-semibold underline" href={refundEmail(current.invoice_number, current.razorpay_payment_id ?? "")}>official@flamesone.com</a>. HUNGRY Z reviews every request.</p>}
+            {refundable && <SubscriptionRefund key={refundable.id} row={refundable} />}
           </>
         )}
       </div>

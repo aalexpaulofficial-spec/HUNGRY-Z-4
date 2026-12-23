@@ -16,7 +16,7 @@ const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideI
   { id: "reviewed", label: "Reviewed", title: "Reviewed applications", text: "Applications you approved or rejected.", icon: ClipboardCheck },
   { id: "canteens", label: "Canteens", title: "Canteens", text: "Visibility and owner access for approved canteens.", icon: Store },
   { id: "locations", label: "Locations", title: "Location changes", text: "Check the pin before customers see it.", icon: MapPin },
-  { id: "refunds", label: "Refunds", title: "Refunds", text: "Approve or decline refund requests.", icon: Banknote },
+  { id: "refunds", label: "Refunds", title: "Refunds", text: "Approve or reject refund requests and follow them to completion.", icon: Banknote },
   { id: "subscriptions", label: "Subscriptions", title: "Subscriptions", text: "Plans, the order rule and every subscription.", icon: BadgeCheck },
   { id: "accounts", label: "Accounts", title: "Accounts", text: "Canteen money, income, costs and profit, kept apart.", icon: Calculator },
   { id: "activity", label: "Activity", title: "Activity", text: "Everything happening on HUNGRY Z, as it happens.", icon: Activity },
@@ -32,6 +32,14 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   const [apps, setApps] = useState<Application[] | null>(null);
   const [canteens, setCanteens] = useState<Canteen[] | null>(null);
   const [waiting, setWaiting] = useState({ locations: 0, refunds: 0 });
+  // A notification can open one section directly.
+  useEffect(() => {
+    const asked = TABS.find((item) => item.id === new URLSearchParams(window.location.search).get("tab"));
+    if (!asked) return;
+    setTab(asked.id);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // The invoice an admin chose in Subscriptions, ready in the refund form.
   const [refundFor, setRefundFor] = useState("");
   const [loadError, setLoadError] = useState(false);

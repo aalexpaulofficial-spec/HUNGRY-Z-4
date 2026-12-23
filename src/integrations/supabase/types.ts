@@ -919,6 +919,10 @@ export type Database = {
       }
       refunds: {
         Row: {
+          failure_reason: string | null
+          from_app: boolean
+          initiated_at: string | null
+          processing_at: string | null
           decided_at: string | null
           decided_by: string | null
           due_on: string | null
@@ -944,6 +948,10 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          failure_reason?: string | null
+          from_app?: boolean
+          initiated_at?: string | null
+          processing_at?: string | null
           decided_at?: string | null
           decided_by?: string | null
           due_on?: string | null
@@ -969,6 +977,10 @@ export type Database = {
           user_id: string
         }
         Update: {
+          failure_reason?: string | null
+          from_app?: boolean
+          initiated_at?: string | null
+          processing_at?: string | null
           decided_at?: string | null
           decided_by?: string | null
           due_on?: string | null

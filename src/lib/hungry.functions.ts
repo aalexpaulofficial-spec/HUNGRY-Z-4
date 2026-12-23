@@ -1090,6 +1090,20 @@ export const setCouponActive = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+/** A customer asks for a refund in the app. Our own records supply the payment and amount, and an admin decides. */
+export const requestRefund = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    orderId: z.string().uuid().optional(),
+    subscriptionId: z.string().uuid().optional(),
+    reason: z.string().trim().min(10, "Please describe the problem in a few more words.").max(480),
+  }).refine((d) => !!d.orderId !== !!d.subscriptionId, "Choose one order or subscription.").parse(input))
+  .handler(async ({ data, context }) => {
+    const refunds = await import("@/lib/refunds.server");
+    await refunds.requestOwnRefund(context.userId, data);
+    return { ok: true };
+  });
+
 /** Records a refund request a customer emailed to HUNGRY Z. An admin still has to approve or decline it. */
 export const openRefundRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

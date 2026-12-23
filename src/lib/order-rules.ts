@@ -55,16 +55,26 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
 
 export const REFUND_STATUS_LABELS: Record<string, string> = {
   requested: "Refund requested",
+  approved: "Refund approved",
+  initiated: "Refund initiated",
   processing: "Refund processing",
-  processed: "Refunded",
-  rejected: "Refund declined",
+  processed: "Refund completed",
+  rejected: "Refund rejected",
   failed: "Refund failed — our team is on it",
 };
+
+export type RefundStage = "requested" | "approved" | "initiated" | "processing" | "processed" | "failed" | "rejected";
+/** Where a refund really is. Between approval and completion, Razorpay's own answers decide the stage. */
+export function refundStage(r: { status: string; razorpay_refund_id?: string | null; processing_at?: string | null }): RefundStage {
+  if (r.status !== "processing") return r.status as RefundStage;
+  return r.processing_at ? "processing" : r.razorpay_refund_id ? "initiated" : "approved";
+}
 
 /** What the customer reads under a refund's status. Owed: the payment came in after the order was cancelled. */
 export function refundMessage(status: string, owed = false): string {
   if (status === "requested") return owed ? "Your payment arrived after this order was cancelled. Our team will approve its refund. You don't need to do anything." : "We are reviewing your request. We'll tell you the decision here and by email.";
-  if (status === "processing") return "Your refund is approved. We aim to complete it within 1–5 business days. Your bank and Razorpay can take longer.";
+  if (status === "approved") return "Your refund is approved. We are sending it to Razorpay.";
+  if (status === "initiated" || status === "processing") return "Your refund is with Razorpay. We aim to complete it within 1–5 business days. Your bank and Razorpay can take longer.";
   if (status === "processed") return "Razorpay has confirmed your refund. Your bank may take a little longer to show it.";
   if (status === "failed") return "Razorpay could not complete this refund yet. Our team is checking it. You don't need to do anything.";
   return "This request was not approved.";

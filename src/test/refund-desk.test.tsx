@@ -34,25 +34,25 @@ describe("the refund desk", () => {
     await waitFor(() => expect(called("approve")).toEqual([{ id: "a" }]));
     expect(await screen.findByText(/Approved and sent to Razorpay/)).toBeInTheDocument();
   });
-  it("needs a reason to decline", async () => {
+  it("needs a reason to reject", async () => {
     await show([row("a", "requested")]);
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
-    const confirm = screen.getAllByRole("button", { name: "Decline" }).at(-1)!;
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    const confirm = screen.getAllByRole("button", { name: "Reject" }).at(-1)!;
     expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Reason \(sent/), { target: { value: "Food was collected" } });
     fireEvent.click(confirm);
     await waitFor(() => expect(called("reject")).toEqual([{ id: "a", note: "Food was collected" }]));
   });
-  it("offers no decline for money that is owed", async () => {
+  it("offers no rejection for money that is owed", async () => {
     await show([row("a", "requested", { source: "late_payment" })]);
-    expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
     expect(screen.getByText(/can only be approved/)).toBeInTheDocument();
   });
   it("keeps a retried failure as history and flags an overdue or unclear refund", async () => {
     await show([row("retry", "processing", { retry_of: "old", razorpay_refund_id: "rfnd_1", due_on: "2020-01-01" }), row("old", "failed"), row("unclear", "processing")]);
     expect(screen.getByText("Nothing needs a decision")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /In progress/ }));
-    expect(screen.getByText("Past target date")).toBeInTheDocument();
+    expect(screen.getByText("Initiated, late")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button", { name: "Check with Razorpay" })[0]!);
     expect(await screen.findByText("Razorpay has completed this refund.")).toBeInTheDocument();
   });
@@ -72,8 +72,8 @@ describe("refund messages for customers", () => {
     const { refundMessage } = await import("@/lib/order-rules");
     const { translateDashboardText } = await import("@/lib/dashboard-language");
     await (await import("@/lib/dashboard-translations")).loadTamilMalayalam();
-    const texts = [...["requested", "processing", "processed", "failed", "rejected"].map((s) => refundMessage(s)), refundMessage("requested", true), "Refund under review",
-      "This payment is with our team for a refund. Please don't pay again.", "For a refund, email your invoice, payment reference and reason to", "Your payment arrived after the time limit. Our team will refund it, so please don't pay again.",
+    const texts = [...["requested", "approved", "initiated", "processed", "failed", "rejected"].map((s) => refundMessage(s)), refundMessage("requested", true), "Refund under review",
+      "This payment is with our team for a refund. Please don't pay again.", "Refund initiated", "Refund rejected", "Refund request rejected", "Request a refund", "What went wrong?", "Send request", "To send photos or other proof, email", "If you have new details, email", "Could not use your plan, or charged by mistake? HUNGRY Z reviews every refund request.", "Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision.", "Your payment arrived after the time limit. Our team will refund it, so please don't pay again.",
       "Payment wasn't received. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you."];
     for (const language of ["hi", "kn", "ta", "ml"] as const) for (const text of texts) expect(translateDashboardText(text, language), `${language}: ${text}`).not.toBe(text);
   });

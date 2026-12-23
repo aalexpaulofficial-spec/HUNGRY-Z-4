@@ -160,7 +160,7 @@ describe("refunds", () => {
     const { id, pay } = await bought();
     const request = await ask(id);
     h.refund = "refuse";
-    await expect(approveRefund(request, admin)).rejects.toThrow("no money was sent");
+    await expect(approveRefund(request, admin)).rejects.toThrow("No money was sent");
     expect((await statusOf(id)).status).toBe("paid");
     h.refund = "timeout";
     await expect(approveRefund(request, admin)).rejects.toThrow("Check with Razorpay");

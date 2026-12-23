@@ -67,7 +67,7 @@ vi.mock("@/lib/mailer.server", () => {
 });
 
 type Pay = { id: string; order_id: string; amount: number; currency: string; status: string; method: string; error_description?: string; amount_refunded?: number };
-const rzp = { payments: new Map<string, Pay>(), refunds: new Map<string, { id: string; payment_id: string; amount: number; status: string; notes: Record<string, string>; key: string }>(), orders: 0, refundStatus: "pending" as string, down: false, calls: [] as string[] };
+const rzp = { payments: new Map<string, Pay>(), refunds: new Map<string, { id: string; payment_id: string; amount: number; status: string; notes: Record<string, string>; receipt: string }>(), orders: 0, refundStatus: "pending" as string, down: false, calls: [] as string[] };
 
 const WEBHOOK_SECRET = "webhook-secret-for-tests";
 const q = async (sql: string, args: unknown[] = []) => (await h.pg.query<Record<string, unknown>>(sql, args)).rows;
@@ -124,7 +124,7 @@ beforeAll(async () => {
     const route = `${init.method} ${url.replace("https://api.razorpay.com/v1", "")}`;
     if (route.startsWith(`${init.method} http`)) throw new Error(`Unexpected network call: ${url}`);
     rzp.calls.push(route);
-    const body = init.body ? (JSON.parse(init.body as string) as { amount: number; notes?: Record<string, string> }) : { amount: 0 };
+    const body = init.body ? (JSON.parse(init.body as string) as { amount: number; notes?: Record<string, string>; receipt?: string }) : { amount: 0 };
     const asked = /^GET \/refunds\/([^/]+)$/.exec(route)?.[1];
     if (asked) return Response.json(rzp.refunds.get(asked));
     const pay = rzp.payments.get(/\/payments\/([^/]+)/.exec(route)?.[1] ?? "");
@@ -137,10 +137,13 @@ beforeAll(async () => {
     if (route.endsWith("/refund")) {
       if (rzp.refundStatus === "refused") return new Response("Your account does not have enough balance", { status: 400 });
       if (rzp.refundStatus === "lost") throw new Error("socket closed");
-      const key = (init.headers as Record<string, string>)["X-Refund-Idempotency"]!;
-      const known = [...rzp.refunds.values()].find((r) => r.key === key);
-      const made = known ?? { id: `rfnd_TEST${rzp.refunds.size + 1}`, payment_id: pay.id, amount: body.amount, status: rzp.refundStatus, notes: body.notes ?? {}, key };
-      if (!known) { rzp.refunds.set(made.id, made); pay.amount_refunded = (pay.amount_refunded ?? 0) + made.amount; }
+      // Like the live account: the idempotency header is refused, and a receipt can be used once per payment.
+      if ("X-Refund-Idempotency" in (init.headers as object) || rzp.refundStatus === "forbidden") return Response.json({ error: { code: "BAD_REQUEST_ERROR", description: "Access is forbidden" } }, { status: 403 });
+      if ([...rzp.refunds.values()].some((r) => r.payment_id === pay.id && r.receipt === body.receipt)) return Response.json({ error: { description: "Receipt already used" } }, { status: 400 });
+      const made = { id: `rfnd_TEST${rzp.refunds.size + 1}`, payment_id: pay.id, amount: body.amount, status: rzp.refundStatus, notes: body.notes ?? {}, receipt: body.receipt ?? "" };
+      if (rzp.refundStatus === "arrived") made.status = "pending";
+      rzp.refunds.set(made.id, made); pay.amount_refunded = (pay.amount_refunded ?? 0) + made.amount;
+      if (rzp.refundStatus === "arrived") throw new Error("socket closed after sending");
       return Response.json(made);
     }
     return Response.json(pay);
@@ -297,7 +300,7 @@ describe("Razorpay payment workflow", () => {
       const { id, refund } = await paidOrder();
       const { approveRefund } = await refunds();
       rzp.refundStatus = "refused";
-      await expect(approveRefund(refund, adminId)).rejects.toThrow("no money was sent");
+      await expect(approveRefund(refund, adminId)).rejects.toThrow("No money was sent");
       expect((await refundRow(refund))["status"]).toBe("failed");
       expect((await orderState(id))?.["payment_status"]).toBe("paid");
       rzp.refundStatus = "pending";
@@ -329,6 +332,76 @@ describe("Razorpay payment workflow", () => {
       expect((await refundRow(refund))["status"]).toBe("processed");
     });
 
+    it("finds a refund Razorpay did receive, although its answer was lost", async () => {
+      const { refund } = await paidOrder();
+      const { approveRefund, checkRefund } = await refunds();
+      rzp.refundStatus = "arrived";
+      const count = rzp.refunds.size;
+      await expect(approveRefund(refund, adminId)).rejects.toThrow("didn't answer clearly");
+      expect(await checkRefund(refund)).toEqual({ status: "processing" });
+      expect(rzp.refunds.size).toBe(count + 1);
+      expect(await refundRow(refund)).toMatchObject({ status: "processing", razorpay_refund_id: lastMade().id });
+    });
+
+    it("explains a refusal of API refunds, and a refund made by hand then settles that request", async () => {
+      const { id, pay, refund } = await paidOrder();
+      const { approveRefund } = await refunds();
+      rzp.refundStatus = "forbidden";
+      await expect(approveRefund(refund, adminId)).rejects.toThrow("Refund this payment in the Razorpay Dashboard");
+      const [failed] = await q(`SELECT status, failure_reason FROM refunds WHERE id=$1`, [refund]);
+      expect(failed!["status"]).toBe("failed");
+      expect(failed!["failure_reason"]).toContain("ask Razorpay Support");
+      expect((await orderState(id))).toEqual({ status: "placed", payment_status: "paid" });
+      expect(await q(`SELECT title FROM notifications WHERE recipient_user_id=$1 AND dedupe_key LIKE $2`, [adminId, `refund:${refund}:failed%`])).toEqual([{ title: "Refund failed" }]);
+      expect((await webhook("refund.processed", { id: "rfnd_BYHAND", payment_id: pay.id, amount: 12000, notes: [] })).status).toBe(200);
+      expect(await q(`SELECT status, razorpay_refund_id FROM refunds WHERE order_id=$1`, [id])).toEqual([{ status: "processed", razorpay_refund_id: "rfnd_BYHAND" }]);
+      expect((await orderState(id))?.["payment_status"]).toBe("refunded");
+      expect(h.emails.at(-1)).toBe("refund_processed");
+    });
+
+    it("lets a customer ask for their own paid order once, and nobody else's", async () => {
+      const { requestOwnRefund, rejectRefund } = await refunds();
+      const { id, checkout } = await newOrder();
+      const ask = (user: string) => requestOwnRefund(user, { orderId: id, reason: "The food was never made" });
+      await expect(ask(userId)).rejects.toThrow("Only an order paid online");
+      const pay = pays(checkout.razorpayOrderId, "captured");
+      await webhook("payment.captured", pay);
+      await expect(ask(adminId)).rejects.toThrow("Order not found");
+      const request = await ask(userId);
+      expect(await q(`SELECT status, amount, from_app, payment_reference FROM refunds WHERE id=$1`, [request])).toEqual([{ status: "requested", amount: 120, from_app: true, payment_reference: pay.id }]);
+      expect(sentRefunds()).toHaveLength(0);
+      await expect(ask(userId)).rejects.toThrow("already a refund");
+      await rejectRefund(request, adminId, "The food was collected");
+      const [told] = await q(`SELECT title, body FROM notifications WHERE recipient_user_id=$1 AND dedupe_key=$2`, [userId, `refund:${request}:rejected`]);
+      expect(told!["title"]).toBe("Refund request rejected");
+      expect(told!["body"]).toContain("The food was collected");
+      await expect(ask(userId)).rejects.toThrow("already decided");
+    });
+
+    it("goes through every stage in order and tells each admin about the request", async () => {
+      const { refundStage } = await import("@/lib/order-rules");
+      const { refund, pay } = await paidOrder();
+      const stage = async () => refundStage((await q(`SELECT status, razorpay_refund_id, processing_at FROM refunds WHERE id=$1`, [refund]))[0] as never);
+      const [told] = await q(`SELECT title, body, href FROM notifications WHERE recipient_user_id=$1 AND dedupe_key LIKE $2`, [adminId, `refund:${refund}:requested%`]);
+      expect(told).toMatchObject({ title: "New refund request", href: "/admin?tab=refunds" });
+      for (const part of ["Asha", "₹120", "HG-T", "Food was unsafe", pay.id]) expect(told!["body"]).toContain(part);
+      expect(await stage()).toBe("requested");
+      rzp.refundStatus = "lost";
+      const { approveRefund, checkRefund } = await refunds();
+      await expect(approveRefund(refund, adminId)).rejects.toThrow();
+      expect(await stage()).toBe("approved");
+      rzp.refundStatus = "pending";
+      await checkRefund(refund);
+      expect(await stage()).toBe("initiated");
+      expect((await webhook("refund.created", lastMade())).status).toBe(200);
+      expect(await stage()).toBe("processing");
+      await webhook("refund.processed", lastMade());
+      expect(await stage()).toBe("processed");
+      // A late "created" must not move a finished refund back.
+      await webhook("refund.created", lastMade());
+      expect(await stage()).toBe("processed");
+    });
+
     it("matches a webhook that arrives before the refund ID was saved", async () => {
       const { refund, pay } = await paidOrder();
       rzp.refundStatus = "lost";
@@ -350,7 +423,7 @@ describe("Razorpay payment workflow", () => {
     it("records a refund made directly in Razorpay and refuses another one", async () => {
       const { id, pay, refund } = await paidOrder();
       pay.amount_refunded = 12000; pay.status = "refunded";
-      rzp.refunds.set("rfnd_DIRECT", { id: "rfnd_DIRECT", payment_id: pay.id, amount: 12000, status: "processed", notes: [] as unknown as Record<string, string>, key: "" });
+      rzp.refunds.set("rfnd_DIRECT", { id: "rfnd_DIRECT", payment_id: pay.id, amount: 12000, status: "processed", notes: [] as unknown as Record<string, string>, receipt: "" });
       await expect((await refunds()).approveRefund(refund, adminId)).rejects.toThrow("already been refunded");
       expect(sentRefunds()).toHaveLength(0);
       expect(await refundRow(refund)).toMatchObject({ status: "processed", razorpay_refund_id: "rfnd_DIRECT" });

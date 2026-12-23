@@ -57,6 +57,7 @@ export type RzpRefund = {
   acquirer_data?: { rrn?: string | null; arn?: string | null; utr?: string | null } | null;
   /** Razorpay sends an empty list when there are none. */
   notes?: Record<string, string> | unknown[] | null;
+  receipt?: string | null;
 };
 
 export function createRazorpayOrder(p: { amountPaise: number; receipt: string; notes: Record<string, string> }) {
@@ -77,8 +78,13 @@ export function captureRazorpayPayment(paymentId: string, amountPaise: number) {
   return call<RzpPayment>("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: amountPaise, currency: "INR" });
 }
 
-export function createRazorpayRefund(paymentId: string, amountPaise: number, notes: Record<string, string>, idempotencyKey: string) {
-  return call<RzpRefund>("POST", `/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", notes }, { "X-Refund-Idempotency": idempotencyKey });
+/**
+ * `receipt` makes this safe to repeat: Razorpay refuses a second refund with the same receipt on a payment.
+ * The X-Refund-Idempotency header is deliberately not sent. Razorpay answers it with 403 "Access is forbidden" on
+ * accounts where that feature is off, even though the same refund works without it.
+ */
+export function createRazorpayRefund(paymentId: string, amountPaise: number, notes: Record<string, string>, receipt: string) {
+  return call<RzpRefund>("POST", `/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", notes, receipt: receipt.slice(0, 40) });
 }
 
 export function fetchRazorpayRefund(refundId: string) {

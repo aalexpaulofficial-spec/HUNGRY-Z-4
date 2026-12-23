@@ -250,7 +250,7 @@ export function refundFailedEmail(d: RefundData): EmailContent {
 }
 
 export function refundRejectedEmail(d: RefundData): EmailContent {
-  return refundEmail(d, `Refund request declined — ${d.reference}`, "Refund request declined", `We reviewed your refund request for ${d.about} and could not approve it.${d.note ? ` Reason: ${d.note}` : ""}`, "If you think this is wrong, reply with any details we should see. This decision does not take away your legal rights.");
+  return refundEmail(d, `Refund request rejected — ${d.reference}`, "Refund request rejected", `We reviewed your refund request for ${d.about} and could not approve it.${d.note ? ` Reason: ${d.note}` : ""}`, "If you think this is wrong, reply with any details we should see. This decision does not take away your legal rights.");
 }
 
 /** The only email a subscription sends: the receipt. Reminders are in-app and push notifications. */

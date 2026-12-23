@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 
 // Razorpay → Dashboard → Settings → Webhooks → URL: https://www.hungryz.in/api/public/razorpay-webhook
-// Events: payment.authorized, payment.captured, payment.failed, order.paid, refund.processed, refund.failed
+// Events: payment.authorized, payment.captured, payment.failed, order.paid, refund.created, refund.processed, refund.failed
 // Every request must carry a valid X-Razorpay-Signature (HMAC of the raw body with RAZORPAY_WEBHOOK_SECRET).
 
 const eventSchema = z.object({
@@ -72,6 +72,9 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
               break;
             case "payment.failed":
               if (pay?.order_id && !(await subscriptions.confirmSubscriptionPayment(pay.order_id, pay.id))) await orders.recordFailedPayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id });
+              break;
+            case "refund.created":
+              if (refund) await refunds.markProcessing(refund);
               break;
             case "refund.processed":
             case "refund.failed":
