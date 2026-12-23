@@ -74,7 +74,7 @@ body.hz-owner { background: var(--background); }
 .co-scrim { display: none; }
 
 .co-main { min-width: 0; padding: 0 24px 32px; }
-.co-header { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(330px, 440px) minmax(0, 1fr); align-items: center; gap: 12px; height: 88px; margin-bottom: 20px; }
+.co-header { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(430px, 560px) minmax(0, 1fr); align-items: center; gap: 12px; height: 88px; margin-bottom: 20px; }
 .co-round.co-burger { display: none; }
 .co-back { display: none; }
 .co-back .back-btn { display: grid; width: 40px; height: 40px; place-items: center; border: 0; border-radius: 50%; background: var(--card); color: #746c6d; box-shadow: none; }
@@ -85,6 +85,7 @@ body.hz-owner { background: var(--background); }
 .co-find { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .co-find > .co-search { flex: 1 1 0; min-width: 0; }
 .co-code-pill { display: inline-flex; flex: none; align-items: center; gap: 9px; height: 40px; padding: 0 13px 0 16px; border: 1px solid color-mix(in srgb, var(--co-accent) 30%, transparent); border-radius: 99px; background: linear-gradient(135deg, var(--card), var(--co-band)); color: var(--co-title); font-size: 14px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.co-code-text { display: inline-flex; align-items: baseline; gap: 6px; } .co-code-pill small { color: var(--co-grey); font-size: 13px; font-weight: 600; }
 .co-code-pill b { font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .09em; }
 .co-code-pill svg { flex: none; width: 16px; height: 16px; color: var(--co-accent-text); stroke-width: 2; }
 .co-code-pill:hover { border-color: var(--co-accent); box-shadow: 0 4px 14px rgb(60 20 24 / 12%); }
@@ -537,7 +538,7 @@ button.co-chip:hover { color: var(--co-accent-text); }
   .co-back:empty { display: none; }
   .co-header { display: flex; gap: 12px; }
   .co-title { flex: 1; }
-  .co-find { flex: 0 1 390px; }
+  .co-find { flex: 0 1 500px; }
   .co-pos-layout.co-pos-layout { grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; }
 }
 @media (max-width: 940px) {
@@ -712,11 +713,12 @@ body.hz-owner-auth .back-btn-float { position: absolute; top: 26px; right: 28px;
 
 /* The language name keeps its place; the search box gives way instead. */
 .co-header-actions { flex: none; }
-@media (min-width: 940.1px) and (max-width: 1220px) { .co-profile-name { display: none; } }
-/* Long page names leave less room beside the code and the search box. */
-@media (min-width: 1220.1px) and (max-width: 1340px) { :is(html:lang(ta), html:lang(ml)) .co-profile-name { display: none; } }
+@media (min-width: 940.1px) and (max-width: 1360px) { .co-profile-name { display: none; } }
+/* Where the row is tight, the label sits above the code, so both stay whole and the search box stays usable. */
+@media (max-width: 560px), (min-width: 960.1px) and (max-width: 1240px) { .co-code-text { flex-direction: column; align-items: flex-start; gap: 4px; } .co-code-pill small { font-size: 10.5px; } .co-code-pill b { font-size: 13.5px; } }
+@media (min-width: 960.1px) and (max-width: 1560px) { :is(html:lang(kn), html:lang(ta), html:lang(ml)) .co-code-text { flex-direction: column; align-items: flex-start; gap: 4px; } :is(html:lang(kn), html:lang(ta), html:lang(ml)) .co-code-pill small { font-size: 10.5px; } }
 @media (min-width: 940.1px) and (max-width: 1260px) { .co-title > span { display: none; } }
-@media (min-width: 940.1px) and (max-width: 1700px) { .co-header { display: flex; } .hz-owner .co-header > .co-title { flex: 1 0 auto; } .co-find { flex: 0 1 430px; } }
+@media (min-width: 940.1px) and (max-width: 1700px) { .co-header { display: flex; } .hz-owner .co-header > .co-title { flex: 1 0 auto; } .co-find { flex: 0 1 540px; } }
 @media (min-width: 640.1px) and (max-width: 960px) {
   .co-header { flex-wrap: wrap; height: auto; padding-block: 20px; } .hz-owner .co-header > .co-title { flex: 1; } .hz-owner .co-header > .co-find { flex: 1 0 100%; order: 5; } .co-find > * { height: 44px; }
 }

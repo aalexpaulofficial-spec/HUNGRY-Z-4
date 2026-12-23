@@ -451,6 +451,7 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["ONLINE Top 5 Best-Selling Food Items", "ऑनलाइन सबसे ज़्यादा बिकने वाले 5 आइटम", "ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಹೆಚ್ಚು ಮಾರಾಟವಾದ 5 ಐಟಂಗಳು"],
   ["ONLINE Top 5 Least-Selling Food Items", "ऑनलाइन सबसे कम बिकने वाले 5 आइटम", "ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಕಡಿಮೆ ಮಾರಾಟವಾದ 5 ಐಟಂಗಳು"],
   ["Every current menu item has recorded sales.", "मेन्यू के हर आइटम की बिक्री हुई है।", "ಮೆನುವಿನ ಪ್ರತಿ ಐಟಂ ಮಾರಾಟವಾಗಿದೆ."],
+  ["Canteen Code", "कैंटीन कोड", "ಕ್ಯಾಂಟೀನ್ ಕೋಡ್"],
 ];
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

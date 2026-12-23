@@ -1157,4 +1157,5 @@ export const TAMIL_MALAYALAM: readonly TamilMalayalamRow[] = [
   ["SPACE", "இடைவெளி", "സ്പേസ്"],
   ["CLEAR", "அழி", "മായ്ക്കുക"],
   ["Review each canteen response, quotation, budget and publication stage.", "கேன்டீனின் பதில், விலைப்புள்ளி, செலவு, வெளியீட்டு நிலையைப் பார்க்கவும்.", "കാന്റീന്റെ മറുപടി, ക്വട്ടേഷൻ, ബജറ്റ്, പ്രസിദ്ധീകരണ ഘട്ടം എന്നിവ പരിശോധിക്കുക."],
+  ["Canteen Code", "கேன்டீன் குறியீடு", "കാന്റീൻ കോഡ്"],
 ];

@@ -1321,7 +1321,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <span className="co-back"><BackButton inline /></span>
           <div className="co-title"><h1 id="canteen-page-title">{pageTitle}</h1><span aria-hidden="true">😋</span></div>
           <div className="co-find">
-            <button type="button" className={cn("co-code-pill", canteenCodeCopied && "is-copied")} title="Canteen code" aria-label="Copy HUNGRY Z Canteen Code" onClick={copyCanteenCode}><b data-no-translate>{canteen.code}</b>{canteenCodeCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
+            <button type="button" className={cn("co-code-pill", canteenCodeCopied && "is-copied")} title="Canteen code" aria-label="Copy HUNGRY Z Canteen Code" onClick={copyCanteenCode}><span className="co-code-text"><small>Canteen Code{":"}</small><b data-no-translate>{canteen.code}</b></span>{canteenCodeCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
             <span className="sr-only" role="status">{canteenCodeCopied ? "Copied" : ""}</span>
             <CanteenSearch canteenId={canteen.id} language={language} query={search} onQuery={changeSearch} menu={menu} orders={orders} bills={posState.completed} held={posState.held} orderFilter={NOT_ABANDONED_CHECKOUT} onOpen={openSearchResult} {...(tab === "orders" ? { keyboard: { open: orderKeyboardOpen, toggle: () => setOrderKeyboardOpen((value) => !value) } } : {})} />
           </div>
