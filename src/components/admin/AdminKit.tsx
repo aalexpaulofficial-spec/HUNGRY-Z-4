@@ -30,8 +30,15 @@ export function Loading() {
   return <div className="ad-list" role="status" aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="ad-skeleton" />)}</div>;
 }
 
-export function Facts({ items }: { items: readonly (readonly [string, ReactNode])[] }) {
-  return <dl className="ad-facts">{items.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+/** If an address is too long even for a whole row, it breaks before the @ and not inside a word. */
+export function EmailLink({ email }: { email: string }) {
+  const at = email.lastIndexOf("@");
+  return <a href={`mailto:${email}`}>{email.slice(0, Math.max(at, 0))}<wbr />{email.slice(Math.max(at, 0))}</a>;
+}
+
+/** "wide" gives a long value, such as an email address, a row of its own so it stays on one line. */
+export function Facts({ items }: { items: readonly (readonly [string, ReactNode, "wide"?])[] }) {
+  return <dl className="ad-facts">{items.map(([label, value, wide]) => <div key={label} className={wide && "is-wide"}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 }
 
 /** Small client-side search over the rows already on screen. */

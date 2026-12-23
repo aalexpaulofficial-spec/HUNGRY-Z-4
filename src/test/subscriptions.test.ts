@@ -182,3 +182,44 @@ it("0041, 0042 and 0043 can be run again and keep every refund already saved", a
   expect(await q(`SELECT * FROM refunds ORDER BY id`)).toEqual(before);
   expect((await report()).canteens).toBeDefined();
 });
+
+describe("the repair for the Subscriptions page (0044)", () => {
+  const file = (name: string) => readFileSync(path.resolve(__dirname, "../../drizzle/migrations", name), "utf8");
+  const run = async () => (await db.exec(file("0044_subscriptions_page_repair.sql"))).at(-1)!.rows as { part: string; result: string }[];
+  it("brings back what is missing and keeps every price, switch and payment", async () => {
+    const live = await buy(), over = await buy(ravi, "weekly", 39);
+    await q(`UPDATE subscriptions SET starts_at = now() - interval '9 days', ends_at = now() - interval '2 days' WHERE id=$1`, [over.id]);
+    await db.exec(`UPDATE subscription_plans SET price = 45, active = false WHERE id='weekly'; DELETE FROM subscription_plans WHERE id='yearly';
+      REVOKE ALL ON business_settings, subscriptions FROM service_role; REVOKE ALL ON FUNCTION hungry_business_report(timestamptz,timestamptz) FROM service_role;`);
+    const result = await run();
+    expect(result.map((r) => r.part)).toEqual(["Settings", "Plans", "Server access", "Order rule", "Subscriptions", "Revenue report"]);
+    for (const r of result) expect(r.result, r.part).toMatch(/^READY/);
+    expect(result[0]!.result).toContain("is needed to order");
+    expect(result[1]!.result).toContain("Weekly 45 (off)");
+    expect(result[4]!.result).toContain("1 active or upcoming, 1 ended");
+    expect((await q(`SELECT count(*)::int n FROM subscriptions`))[0].n).toBe(2);
+    expect(await row(live.id)).toMatchObject({ status: "paid", amount: 149 });
+    expect(await run()).toEqual(result);
+    await db.exec(`UPDATE subscription_plans SET price = 39, active = true WHERE id='weekly'`);
+  });
+  it("creates the settings row with ordering open to everyone", async () => {
+    await db.exec(`DELETE FROM business_settings`);
+    expect((await run())[0]!.result).toBe("READY: a subscription is not needed to order");
+    expect(await order(ravi)).toBe("");
+  });
+  it("undoes a second run of 0040, which brings back older rules", async () => {
+    await db.exec(file("0040_subscriptions_and_languages.sql"));
+    await buy();
+    await order(asha);
+    await q(`INSERT INTO payments (order_id,user_id,razorpay_order_id,razorpay_payment_id,amount_paise,status) SELECT id,$1,'o9','p9',12000,'captured' FROM orders WHERE order_number=$2`, [asha, `HG-S${seq}`]);
+    expect((await report()).canteens[0]).not.toHaveProperty("held");
+    await run();
+    expect(typeof (await report()).canteens[0].held).toBe("number");
+  });
+  it("deletes and drops nothing, and keeps customers out", async () => {
+    expect(file("0044_subscriptions_page_repair.sql")).not.toMatch(/^\s*(DELETE|DROP|TRUNCATE|ALTER TABLE .* DROP)/im);
+    await run();
+    await db.exec(`SET ROLE authenticated`);
+    for (const sql of [`SELECT hungry_business_report(now(),now())`, `SELECT * FROM business_settings`, `UPDATE subscription_plans SET price = 1`]) expect(await fails(sql), sql).toContain("permission denied");
+  });
+});

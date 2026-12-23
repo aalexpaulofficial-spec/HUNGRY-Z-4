@@ -25,7 +25,7 @@ export function rangeFor(id: RangeId, day = today()) {
 const money = (paise: number) => `${paise < 0 ? "−" : ""}₹${(Math.abs(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 
 /** What is left for the HUNGRY Team. Canteen money is never part of it. */
-export function teamProfit(r: Overview["report"]) {
+export function teamProfit(r: NonNullable<Overview["report"]>) {
   return r.subscriptions.collected - r.subscriptions.refunded - r.subscriptions.gst - r.fees.food - r.fees.subscriptions - r.expenses;
 }
 
@@ -53,6 +53,8 @@ function useOverview(range: RangeId, version: number) {
 }
 
 const Failed = ({ text }: { text: string }) => <Empty icon={TriangleAlert} title="This page could not be loaded" text={text} />;
+/** Names the parts that did not load. The rest of the page keeps working. */
+const Problems = ({ list }: { list: string[] }) => !list.length ? null : <p role="alert" className="ad-problem"><TriangleAlert aria-hidden="true" /><span><b>Some details could not be loaded.</b> {list.join(" · ")}</span></p>;
 
 /** Admin > Subscriptions: the order rule, plans and every subscription payment. */
 export function SubscriptionsPanel({ version, onRefund }: { version: number; onRefund: (invoice: string) => void }) {
@@ -62,28 +64,29 @@ export function SubscriptionsPanel({ version, onRefund }: { version: number; onR
   const { query, setQuery, found } = useSearch(data?.subscriptions ?? [], (s) => `${s.customer} ${s.invoice_number} ${s.plan_name} ${s.status}`);
   if (error && !data) return <Failed text={error} />;
   if (!data) return <Loading />;
-  const on = data.settings.subscription_required;
+  const on = data.settings?.subscription_required === true, sold = data.report?.subscriptions;
   return (
     <>
+      <Problems list={data.problems} />
       <Notice>{message}</Notice>
       <div className="ad-list">
         <section className="ad-card">
           <header>
-            <div><h3>Subscription needed to order</h3><p>{on ? "On. Only customers with an active plan can place new orders, online or at the counter." : "Off. Everyone can order. Switch this on when you are ready to start selling plans."}</p></div>
-            <button type="button" role="switch" aria-checked={on} aria-label="Subscription needed to order" disabled={busy} className="ad-switch" onClick={() => setAsk({
+            <div><h3>Subscription needed to order</h3><p>{!data.settings ? "This setting could not be loaded, so it cannot be changed right now." : on ? "On. Only customers with an active plan can place new orders, online or at the counter." : "Off. Everyone can order. Switch this on when you are ready to start selling plans."}</p></div>
+            <button type="button" role="switch" aria-checked={on} aria-label="Subscription needed to order" disabled={busy || !data.settings} className="ad-switch" onClick={() => setAsk({
               title: on ? "Let everyone order?" : "Require a subscription to order?",
               text: on ? "Customers will be able to order without a plan. Plans already bought keep running and are not refunded." : "From now on, customers without an active plan cannot place new orders. Orders already placed are not affected.",
               confirm: on ? "Switch off" : "Switch on",
               run: async () => { await act(() => require({ data: { required: !on } }), on ? "Everyone can order now." : "A subscription is now needed to order."); },
             })}><i /></button>
           </header>
-          <Facts items={[["Active subscribers", data.report.subscriptions.active], ["Sold this month", data.report.subscriptions.payments], ["Collected this month", money(data.report.subscriptions.collected)]]} />
+          <Facts items={[["Active subscribers", sold?.active ?? "—"], ["Sold this month", sold?.payments ?? "—"], ["Collected this month", sold ? money(sold.collected) : "—"], ["Refunded this month", sold ? money(sold.refunded) : "—"]]} />
         </section>
-        <PlansForm key={data.plans.map((p) => `${p.price}${p.active}`).join()} plans={data.plans} busy={busy} onSave={(plans) => void act(() => savePlans({ data: { plans } }), "Plans saved. New purchases use these prices.")} />
+        {data.plans.length > 0 && <PlansForm key={data.plans.map((p) => `${p.price}${p.active}`).join()} plans={data.plans} busy={busy} onSave={(plans) => void act(() => savePlans({ data: { plans } }), "Plans saved. New purchases use these prices.")} />}
       </div>
       <h2 className="ad-h">Subscription payments</h2>
       <SearchBox label="Search subscriptions" value={query} onChange={setQuery} />
-      {!found.length ? <Empty icon={BadgeCheck} title={query ? "No subscription matches" : "No subscriptions yet"} text={query ? "" : "Paid subscriptions appear here."} /> : (
+      {!data.subscriptions ? <Empty icon={TriangleAlert} title="Payments could not be loaded" text="Please try again in a moment." /> : !found.length ? <Empty icon={BadgeCheck} title={query ? "No subscription matches" : "No subscriptions yet"} text={query ? "" : "Paid subscriptions appear here."} /> : (
         <ul className="ad-rows">
           {found.map((s) => {
             const running = s.status === "paid" && !!s.ends_at && Date.parse(s.ends_at) > Date.now();
@@ -141,7 +144,9 @@ export function AccountsPanel({ version }: { version: number }) {
   const [ask, setAsk] = useState<Ask | null>(null);
   if (error && !data) return <Failed text={error} />;
   if (!data) return <Loading />;
-  const r = data.report, profit = teamProfit(r);
+  const r = data.report;
+  if (!r) return <><Problems list={data.problems} /><Failed text="The revenue report is missing, so the accounts cannot be worked out." /></>;
+  const profit = teamProfit(r);
   const nameOf = new Map(r.canteens.map((c) => [c.id, c.name]));
   const read = (event: React.FormEvent<HTMLFormElement>) => { event.preventDefault(); const form = event.currentTarget, fd = new FormData(form); return { form, text: (key: string) => String(fd.get(key) ?? "").trim(), on: (key: string) => fd.get(key) === "on" }; };
   const erase = (kind: "expense" | "settlement", id: string, what: string) => setAsk({ title: "Delete this entry?", text: `${what} is removed from the accounts. This cannot be undone.`, confirm: "Delete", run: async () => { await act(() => remove({ data: { kind, id } }), "Entry deleted."); } });
@@ -158,6 +163,7 @@ export function AccountsPanel({ version }: { version: number }) {
       <div className="oz-chips ad-chips" role="group" aria-label="Period">
         {RANGES.map((x) => <button key={x.id} type="button" className={cn("oz-chip", range === x.id && "is-on")} aria-pressed={range === x.id} onClick={() => setRange(x.id)}>{x.label}</button>)}
       </div>
+      <Problems list={data.problems} />
       <Notice>{message}</Notice>
       <div className="ad-list">
         <section className="ad-card" aria-label="HUNGRY Team profit">
@@ -214,7 +220,7 @@ export function AccountsPanel({ version }: { version: number }) {
         ))}</ul>
       )}
 
-      <form key={JSON.stringify(data.settings)} className="ad-card ad-form is-static ad-gap" aria-label="Invoice details" onSubmit={(event) => { const { text, on } = read(event); void act(() => saveInvoice({ data: { gstRegistered: on("gst"), gstRate: Number(text("rate")), gstin: text("gstin").toUpperCase(), sellerName: text("name"), sellerAddress: text("address") } }), "Invoice details saved. They apply to new invoices."); }}>
+      {data.settings && <form key={JSON.stringify(data.settings)} className="ad-card ad-form is-static ad-gap" aria-label="Invoice details" onSubmit={(event) => { const { text, on } = read(event); void act(() => saveInvoice({ data: { gstRegistered: on("gst"), gstRate: Number(text("rate")), gstin: text("gstin").toUpperCase(), sellerName: text("name"), sellerAddress: text("address") } }), "Invoice details saved. They apply to new invoices."); }}>
         <h3>Invoice details</h3>
         <p className="is-wide">Add GST only once your business is registered for it. The plan price stays the same and GST is shown inside it.</p>
         <label>Business name<input name="name" required maxLength={120} defaultValue={data.settings.seller_name} className="rd-input" /></label>
@@ -223,7 +229,7 @@ export function AccountsPanel({ version }: { version: number }) {
         <label>GST rate %<input name="rate" type="number" min={0} max={40} step="0.01" required defaultValue={data.settings.gst_rate} className="rd-input" /></label>
         <span className="is-wide"><label className="ad-check"><input type="checkbox" name="gst" defaultChecked={data.settings.gst_registered} /><span>We are registered for GST: show it on invoices</span></label></span>
         <button className="rd-btn is-wide" disabled={busy}>{busy ? "Saving…" : "Save invoice details"}</button>
-      </form>
+      </form>}
       {ask && <AskDialog ask={ask} onClose={() => setAsk(null)} />}
     </>
   );

@@ -19,46 +19,81 @@ export type Expense = { id: string; category: string; amount: number; note: stri
 export type Settlement = { id: string; canteen_id: string; amount: number; bank_reference: string; paid_on: string };
 export type AdminSubscription = Pick<Subscription, "id" | "plan_name" | "amount" | "status" | "invoice_number" | "customer_role" | "paid_at" | "starts_at" | "ends_at"> & { customer: string };
 
+type Reply = { data: any; error: { message: string; code?: string } | null }; // eslint-disable-line @typescript-eslint/no-explicit-any
+/** Reads one part of the page. A dropped connection is tried once more; the real reason is logged and shown to the admin. */
+async function part<T>(name: string, problems: string[], read: () => PromiseLike<Reply>): Promise<T | null> {
+  let reason = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { data, error } = await read();
+      if (!error) return data as T;
+      reason = `${error.code ? `${error.code}: ` : ""}${error.message}`;
+      if (error.code) break; // The database answered, so the same question gets the same answer.
+    } catch (e) { reason = e instanceof Error ? e.message : String(e); }
+  }
+  console.error(`[accounts] ${name} could not be loaded:`, reason);
+  problems.push(`${name} (${reason.slice(0, 160) || "no answer"})`);
+  return null;
+}
+
+const SETTINGS = "subscription_required,gst_registered,gst_rate,gstin,seller_name,seller_address";
+/** The settings are one row. If it was never created, it is added with everything switched off. */
+async function readSettings(problems: string[]) {
+  const read = () => part<BusinessSettings>("Settings", problems, () => db.from("business_settings").select(SETTINGS).maybeSingle());
+  const before = problems.length, found = await read();
+  if (found || problems.length > before) return found;
+  await part("Settings", problems, () => db.from("business_settings").upsert({ id: true }, { onConflict: "id", ignoreDuplicates: true }));
+  return problems.length > before ? null : read();
+}
+
+/** Each part loads on its own, so one failure never hides the others. `problems` says what is missing and why. */
 export async function businessOverview(from: string, to: string) {
+  const problems: string[] = [];
   const [report, plans, settings, expenses, settlements, recent] = await Promise.all([
-    db.rpc("hungry_business_report", { p_from: from, p_to: to }),
-    db.from("subscription_plans").select("id,name,price,days,months,active").order("sort"),
-    db.from("business_settings").select("subscription_required,gst_registered,gst_rate,gstin,seller_name,seller_address").maybeSingle(),
-    db.from("operating_expenses").select("id,category,amount,note,spent_on").order("spent_on", { ascending: false }).limit(50),
-    db.from("canteen_settlements").select("id,canteen_id,amount,bank_reference,paid_on").order("paid_on", { ascending: false }).limit(50),
-    db.from("subscriptions").select("id,user_id,plan_name,amount,status,invoice_number,customer_role,paid_at,starts_at,ends_at").neq("status", "created").order("paid_at", { ascending: false }).limit(100),
+    part<BusinessReport>("Revenue report", problems, () => db.rpc("hungry_business_report", { p_from: from, p_to: to })),
+    part<SubscriptionPlan[]>("Plans", problems, () => db.from("subscription_plans").select("id,name,price,days,months,active").order("sort")),
+    readSettings(problems),
+    part<Expense[]>("Expenses", problems, () => db.from("operating_expenses").select("id,category,amount,note,spent_on").order("spent_on", { ascending: false }).limit(50)),
+    part<Settlement[]>("Payouts", problems, () => db.from("canteen_settlements").select("id,canteen_id,amount,bank_reference,paid_on").order("paid_on", { ascending: false }).limit(50)),
+    part<(Omit<AdminSubscription, "customer"> & { user_id: string | null })[]>("Subscription payments", problems, () => db.from("subscriptions").select("id,user_id,plan_name,amount,status,invoice_number,customer_role,paid_at,starts_at,ends_at").neq("status", "created").order("paid_at", { ascending: false }).limit(500)),
   ]);
-  if (report.error || plans.error || !settings.data) throw new Error("The accounts could not be loaded. Run 0040_subscriptions_and_languages.sql in Supabase first.");
-  const people = [...new Set((recent.data ?? []).map((s: { user_id: string | null }) => s.user_id).filter(Boolean))];
-  const { data: names } = people.length ? await db.from("profiles").select("id,full_name").in("id", people) : { data: [] };
-  const nameOf = new Map((names ?? []).map((p: { id: string; full_name: string }) => [p.id, p.full_name]));
+  const people = [...new Set((recent ?? []).map((s) => s.user_id).filter((id): id is string => !!id))];
+  const nameOf = new Map<string, string>();
+  // In groups, because the ids travel in the address of the request.
+  const groups = Array.from({ length: Math.ceil(people.length / 100) }, (_, i) => people.slice(i * 100, i * 100 + 100));
+  for (const names of await Promise.all(groups.map((ids) => part<{ id: string; full_name: string }[]>("Customer names", problems, () => db.from("profiles").select("id,full_name").in("id", ids)))))
+    for (const p of names ?? []) nameOf.set(p.id, p.full_name);
+  const unnamed = problems.some((p) => p.startsWith("Customer names")) ? "Customer" : "Deleted account";
   return {
-    report: report.data as BusinessReport,
-    plans: plans.data as SubscriptionPlan[],
-    settings: { ...settings.data, gst_rate: Number(settings.data.gst_rate) } as BusinessSettings,
-    expenses: (expenses.data ?? []) as Expense[],
-    settlements: (settlements.data ?? []) as Settlement[],
-    subscriptions: (recent.data ?? []).map(({ user_id, ...s }: { user_id: string | null }) => ({ ...s, customer: nameOf.get(user_id) ?? "Deleted account" })) as AdminSubscription[],
+    problems,
+    report,
+    plans: plans ?? [],
+    settings: settings && { ...settings, gst_rate: Number(settings.gst_rate) },
+    expenses: expenses ?? [],
+    settlements: settlements ?? [],
+    subscriptions: recent?.map(({ user_id, ...s }): AdminSubscription => ({ ...s, customer: nameOf.get(user_id ?? "") ?? unnamed })) ?? null,
   };
 }
 
-const saved = (error: { message: string } | null) => { if (error) throw new Error("Could not save. Please try again."); return { ok: true }; };
+const saved = (error: { message: string } | null) => { if (error) { console.error("[accounts] could not save:", error.message); throw new Error("Could not save. Please try again."); } return { ok: true }; };
+/** A save that changed no row did not save anything. */
+const changed = ({ data, error }: Reply) => saved(error ?? (data?.length ? null : { message: "no row was changed" }));
 const now = () => new Date().toISOString();
 
 export async function savePlans(plans: { id: PlanId; price: number; active: boolean }[]) {
-  for (const { id, ...rest } of plans) saved((await db.from("subscription_plans").update({ ...rest, updated_at: now() }).eq("id", id)).error);
+  for (const { id, ...rest } of plans) changed(await db.from("subscription_plans").update({ ...rest, updated_at: now() }).eq("id", id).select("id"));
   await db.rpc("hz_log_activity", { p_category: "system", p_severity: "info", p_title: "Subscription plans changed", p_detail: plans.map((p) => `${p.id} ₹${p.price}${p.active ? "" : " (off)"}`).join(", ") });
   return { ok: true };
 }
 
 export async function setRequired(required: boolean) {
-  saved((await db.from("business_settings").update({ subscription_required: required, updated_at: now() }).eq("id", true)).error);
+  changed(await db.from("business_settings").update({ subscription_required: required, updated_at: now() }).eq("id", true).select("id"));
   await db.rpc("hz_log_activity", { p_category: "system", p_severity: "attention", p_title: required ? "Subscriptions are now required to order" : "Subscriptions are no longer required to order", p_detail: "Changed in Admin > Subscriptions." });
   return { ok: true };
 }
 
 export async function saveInvoice(d: { gstRegistered: boolean; gstRate: number; gstin: string; sellerName: string; sellerAddress: string }) {
-  return saved((await db.from("business_settings").update({ gst_registered: d.gstRegistered, gst_rate: d.gstRate, gstin: d.gstin, seller_name: d.sellerName, seller_address: d.sellerAddress, updated_at: now() }).eq("id", true)).error);
+  return changed(await db.from("business_settings").update({ gst_registered: d.gstRegistered, gst_rate: d.gstRate, gstin: d.gstin, seller_name: d.sellerName, seller_address: d.sellerAddress, updated_at: now() }).eq("id", true).select("id"));
 }
 
 export type BusinessEntry =

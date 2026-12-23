@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeTodayHours, isCanteenAcceptingOrders, joinOperatingTime, nextScheduledOpening, splitOperatingTime, type WeeklyHours } from "@/lib/canteen-availability";
+import { canteenHours, describeOpening, invalidDay, describeTodayHours, isCanteenAcceptingOrders, joinOperatingTime, nextScheduledOpening, splitOperatingTime, type WeeklyHours } from "@/lib/canteen-availability";
 import { canAcceptOrders } from "@/lib/access";
 
 const hours: WeeklyHours = {
@@ -47,5 +47,29 @@ describe("canteen availability", () => {
     expect(isCanteenAcceptingOrders({ ...base, availability_mode: "open" }, outsideHours)).toBe(true);
     expect(isCanteenAcceptingOrders({ ...base, availability_mode: "closed" }, new Date("2026-01-13T05:00:00.000Z"))).toBe(false);
     expect(canAcceptOrders({ ...base, visibility: "maintenance" }, new Date("2026-01-13T05:00:00.000Z"))).toBe(false);
+  });
+});
+
+describe("what customers see", () => {
+  const at = (iso: string) => new Date(iso);
+  const all = (day: WeeklyHours["mon"]) => ({ mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day }) as WeeklyHours;
+  it("says Open Now, Closed or Open 24 Hours", () => {
+    expect(canteenHours(base, at("2026-01-13T05:00:00Z"))).toEqual({ open: true, today: "tue", status: "Open Now", next: null });
+    expect(canteenHours(base, at("2026-01-13T04:00:00Z"))).toMatchObject({ status: "Closed", next: "today at 10:00 AM" });
+    expect(canteenHours({ ...base, operating_hours: all({ open: "00:00", close: "24:00" }) }, at("2026-01-13T20:00:00Z"))).toMatchObject({ status: "Open 24 Hours", next: null });
+  });
+  it("names the day of the next opening in India, not in UTC", () => {
+    expect(canteenHours(base, at("2026-01-12T17:00:00Z")).next).toBe("tomorrow at 10:00 AM");
+    expect(canteenHours(base, at("2026-01-12T19:00:00Z")).next).toBe("today at 10:00 AM");
+    expect(canteenHours(base, at("2026-01-15T05:00:00Z")).next).toBe("Tuesday at 10:00 AM");
+    expect(describeOpening(at("2026-01-20T04:30:00Z"), at("2026-01-13T12:00:00Z"))).toBe("next Tuesday at 10:00 AM");
+  });
+  it("promises no time when the owner closed the canteen by hand or has no hours", () => {
+    expect(canteenHours({ ...base, availability_mode: "closed" }, at("2026-01-13T05:00:00Z"))).toMatchObject({ status: "Closed", next: null });
+    expect(canteenHours({ ...base, operating_hours: all(null) }, at("2026-01-13T05:00:00Z"))).toMatchObject({ status: "Closed", next: null });
+  });
+  it("finds a day that closes before it opens, and accepts midnight as the end of a day", () => {
+    expect(invalidDay({ ...hours, fri: { open: "17:00", close: "09:00" } })?.label).toBe("Friday");
+    expect(invalidDay({ ...hours, fri: { open: "17:00", close: "24:00" } })).toBeNull();
   });
 });

@@ -50,4 +50,29 @@ describe("canteen availability controls", () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalledWith({ ...settings, operating_hours: { ...DEFAULT_WEEKLY_HOURS, mon: { open: "08:30", close: "17:00" } } }));
   });
+
+  it("keeps hours being edited when the dashboard refreshes, and takes a real change from the server", () => {
+    const panel = (next: AvailabilitySettings) => <CanteenAvailabilityPanel isActive visibility="public" settings={next} saving={false} onSave={vi.fn()} />;
+    const { rerender } = render(panel(settings));
+    fireEvent.click(screen.getByRole("button", { name: /SCHEDULE/ }));
+    fireEvent.click(screen.getByLabelText("Monday all day"));
+    rerender(panel({ ...settings, operating_hours: structuredClone(DEFAULT_WEEKLY_HOURS) }));
+    expect(screen.getByLabelText("Monday all day")).not.toBeChecked();
+    rerender(panel({ ...settings, operating_hours: { ...DEFAULT_WEEKLY_HOURS, mon: null } }));
+    expect(screen.getByLabelText("Monday open")).not.toBeChecked();
+  });
+
+  it("stores 12:00 AM as the end of the day and will not save a closing time before the opening time", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<CanteenAvailabilityPanel isActive visibility="public" settings={settings} saving={false} onSave={onSave} />);
+    fireEvent.click(screen.getByRole("button", { name: /SCHEDULE/ }));
+    fireEvent.click(screen.getByLabelText("Monday all day"));
+    fireEvent.change(screen.getByLabelText("Monday to AM/PM"), { target: { value: "AM" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("Closing time must be after opening time.");
+    expect(screen.getByRole("button", { name: "Save hours" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Monday to hour"), { target: { value: "12" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save hours" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ ...settings, operating_hours: { ...DEFAULT_WEEKLY_HOURS, mon: { open: "09:00", close: "24:00" } } }));
+  });
 });

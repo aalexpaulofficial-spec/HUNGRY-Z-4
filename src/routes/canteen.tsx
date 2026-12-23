@@ -1161,6 +1161,10 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     };
   }, [canteen.id, tab]);
 
+  function copyCanteenCode() {
+    void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false));
+  }
+
   async function updateAvailability(settings: AvailabilitySettings) {
     const previous = availability;
     setAvailability((current) => ({ ...current, availability_mode: settings.availability_mode, operating_hours: settings.operating_hours }));
@@ -1316,7 +1320,11 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <button type="button" className="co-round co-burger" aria-label="Open navigation" aria-controls="co-sidebar" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><MenuIcon aria-hidden="true" /></button>
           <span className="co-back"><BackButton inline /></span>
           <div className="co-title"><h1 id="canteen-page-title">{pageTitle}</h1><span aria-hidden="true">😋</span></div>
-          <CanteenSearch canteenId={canteen.id} language={language} query={search} onQuery={changeSearch} menu={menu} orders={orders} bills={posState.completed} held={posState.held} orderFilter={NOT_ABANDONED_CHECKOUT} onOpen={openSearchResult} {...(tab === "orders" ? { keyboard: { open: orderKeyboardOpen, toggle: () => setOrderKeyboardOpen((value) => !value) } } : {})} />
+          <div className="co-find">
+            <button type="button" className={cn("co-code-pill", canteenCodeCopied && "is-copied")} title="Canteen code" aria-label="Copy HUNGRY Z Canteen Code" onClick={copyCanteenCode}><b data-no-translate>{canteen.code}</b>{canteenCodeCopied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
+            <span className="sr-only" role="status">{canteenCodeCopied ? "Copied" : ""}</span>
+            <CanteenSearch canteenId={canteen.id} language={language} query={search} onQuery={changeSearch} menu={menu} orders={orders} bills={posState.completed} held={posState.held} orderFilter={NOT_ABANDONED_CHECKOUT} onOpen={openSearchResult} {...(tab === "orders" ? { keyboard: { open: orderKeyboardOpen, toggle: () => setOrderKeyboardOpen((value) => !value) } } : {})} />
+          </div>
           <div className="co-header-actions">
             <LanguageMenu language={language} onChange={onLanguageChange} />
             <ThemeToggle scope="canteen" className="co-round" />
@@ -1326,7 +1334,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               <button type="button" className="co-profile-button" aria-label="Canteen account" aria-haspopup="true" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}><span className={cn("co-avatar", availability.is_active && availability.visibility !== "maintenance" && "is-live")} aria-hidden="true">{(canteen.name.trim()[0] ?? "H").toUpperCase()}</span><span className="co-profile-name"><strong data-no-translate>{canteen.name}</strong><small>Canteen owner</small></span></button>
               {profileOpen && <div className="co-profile-card">
                 <div><strong data-no-translate>{canteen.name}</strong><small data-no-translate>{canteen.university_name}</small><small className="capitalize">{availability.visibility}</small></div>
-                <button type="button" className="co-code" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }} aria-label="Copy HUNGRY Z Canteen Code"><span><small>CANTEEN CODE</small><b data-no-translate>{canteen.code}</b></span><em>{canteenCodeCopied ? "COPIED" : "COPY"}</em></button>
+                <button type="button" className="co-code" onClick={copyCanteenCode} aria-label="Copy HUNGRY Z Canteen Code"><span><small>CANTEEN CODE</small><b data-no-translate>{canteen.code}</b></span><em>{canteenCodeCopied ? "COPIED" : "COPY"}</em></button>
                 <button type="button" className="co-secondary" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
               </div>}
             </div>
@@ -1439,7 +1447,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
                   <div><dt>Listing visibility</dt><dd className="capitalize">{availability.visibility}</dd></div>
                   <div><dt>Account status</dt><dd>{canteen.is_active ? "Active" : "Inactive"}</dd></div>
                 </dl>
-                <button type="button" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }}><Copy aria-hidden="true" /> {canteenCodeCopied ? "Copied" : "Copy canteen code"}</button>
+                <button type="button" onClick={copyCanteenCode}><Copy aria-hidden="true" /> {canteenCodeCopied ? "Copied" : "Copy canteen code"}</button>
                 <button type="button" className="is-logout" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
               </section>
             </div>

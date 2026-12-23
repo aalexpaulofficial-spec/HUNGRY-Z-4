@@ -67,7 +67,8 @@ import { isInstalledMobileStudentApp } from "@/lib/pwa-install";
 import { resetStudentIntro } from "@/components/foodexa/MobileAppIntro";
 import { LEGAL_DOCUMENTS, privacyPolicy, termsConditions, type LegalDocument, type LegalPath } from "@/content/legal";
 import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
-import { describeTodayHours, formatCanteenTime, nextScheduledOpening, type WeeklyHours } from "@/lib/canteen-availability";
+import { CanteenHours } from "@/components/foodexa/CanteenHours";
+import { canteenHours, describeTodayHours, type WeeklyHours } from "@/lib/canteen-availability";
 import { FacultyEventSections } from "@/components/foodexa/FacultyEventSections";
 import { StudentEventsTab } from "@/components/foodexa/StudentEventsTab";
 import { SubscribeDialog, SubscriptionPage, useMySubscription, type SubscriptionState } from "@/components/foodexa/Subscription";
@@ -325,6 +326,8 @@ function OrderingApp() {
     const refreshOnResume = () => {
       if (document.visibilityState === "visible") {
         void loadMenu();
+        void loadCanteen();
+        setAvailabilityNow(new Date());
       }
     };
     document.addEventListener("visibilitychange", refreshOnResume);
@@ -643,13 +646,10 @@ function OrderingApp() {
   }
 
   const ordering = canAcceptOrders(canteen, availabilityNow);
-  const nextOpen = canteen.availability_mode === "open" ? null : nextScheduledOpening(canteen, availabilityNow);
   const maintenance = canteen.visibility === "maintenance";
-  const closedNote = maintenance ? MAINTENANCE_MESSAGE : canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
-  const scheduledToday = describeTodayHours(canteen, availabilityNow);
-  // A manually opened canteen may have no hours for today; don't show "Closed today" beside "Open now".
-  const todayHours = ordering && scheduledToday === "Closed today" ? "Taking orders now" : scheduledToday;
-  const closedBanner = <p role="status" className="rd-closed-note">{closedNote}{!maintenance && <> <span className="rd-closed-hours">Today: {todayHours}</span></>}</p>;
+  const hoursNow = canteenHours(canteen, availabilityNow);
+  const todayHours = ordering && canteen.availability_mode === "open" ? "Taking orders now" : describeTodayHours(canteen, availabilityNow);
+  const hoursCard = maintenance ? <p role="status" className="rd-closed-note">{MAINTENANCE_MESSAGE}</p> : <CanteenHours canteen={canteen} now={availabilityNow} />;
   const aiVisible = HUNGRY_AI_VISIBLE && canUseHungryAi(profile.role);
   const home = tab === "home" || (tab === "scan" && !aiVisible);
   const browsing = home || tab === "menu" || tab === "saved";
@@ -658,7 +658,7 @@ function OrderingApp() {
   const goMenu = (category?: string, intent: MenuIntent = null) => { setMenuCategory(category ?? "All"); setMenuIntent(intent); setTab("menu"); window.scrollTo({ top: 0 }); };
   const openCart = () => { if (count > 0) setCheckout(true); else goMenu("All"); };
   const cartLabel = count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}, ₹${subtotal}` : "Cart is empty — browse the menu";
-  const closedMessage = maintenance ? MAINTENANCE_MESSAGE : canteen.availability_mode === "closed" ? "The owner has temporarily closed this canteen." : `The canteen is outside its operating hours (${describeTodayHours(canteen, availabilityNow)} IST).`;
+  const closedMessage = maintenance ? MAINTENANCE_MESSAGE : canteen.availability_mode === "closed" ? "The owner has temporarily closed this canteen." : `The canteen is closed now. ${hoursNow.next ? `It opens ${hoursNow.next} (IST).` : "Please check its opening hours."}`;
   const navItems: { id: string; label: string; aria?: string; Icon: typeof User; active: boolean; badge?: number; onClick: () => void }[] = [
     { id: "home", label: "Home", Icon: Home, active: home, onClick: () => goTab("home") },
     { id: "cart", label: "Cart", aria: cartLabel, Icon: ShoppingCart, active: false, badge: count, onClick: openCart },
@@ -676,7 +676,7 @@ function OrderingApp() {
             ? <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu" aria-haspopup="dialog" className="oz-round"><AlignLeft aria-hidden="true" /></button>
             : <button type="button" onClick={() => goTab("home")} aria-label="Back to Home" className="oz-round"><ChevronLeft aria-hidden="true" /></button>}
           {home ? (
-            <button type="button" onClick={() => setSwitching(true)} className="oz-loc" title={`Today's hours: ${todayHours}`} aria-label={`Switch canteen, current: ${canteen.name}. ${ordering ? "Open now" : "Closed now"}. Today's hours: ${todayHours}`}>
+            <button type="button" onClick={() => setSwitching(true)} className="oz-loc" title={`Today's hours: ${todayHours}`} aria-label={`Switch canteen, current: ${canteen.name}. ${hoursNow.status}. Today's hours: ${todayHours}`}>
               <span className="oz-loc-label">Pickup location</span>
               <span className="oz-loc-name"><MapPin aria-hidden="true" /><span data-no-translate>{canteen.name}, {canteen.university_name}</span></span>
             </button>
@@ -688,8 +688,8 @@ function OrderingApp() {
         </header>
 
         <main key={home ? "home" : tab} className={cn("hz-customer-content min-w-0", home && "is-home")}>
-          {browsing && !home && !ordering && closedBanner}
-          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={!ordering ? closedBanner : null} />}
+          {browsing && !home && !ordering && hoursCard}
+          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={hoursCard} />}
           {tab === "events" && (profile.role === "faculty"
             ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}

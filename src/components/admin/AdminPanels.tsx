@@ -8,7 +8,7 @@ import { AUTOMATIC_REFUNDS } from "@/lib/refund-mode";
 import { cn } from "@/lib/utils";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
-import { AskDialog, Empty, Facts, Loading, Notice, SearchBox, Status, useSearch, when, type Ask } from "@/components/admin/AdminKit";
+import { AskDialog, EmailLink, Empty, Facts, Loading, Notice, SearchBox, Status, useSearch, when, type Ask } from "@/components/admin/AdminKit";
 
 export type Application = { id: string; owner_name: string; owner_phone: string; canteen_name: string; university_name: string; campus_location: string; address?: string | null; latitude?: number | null; longitude?: number | null; contact_email: string; photo_path: string | null; notes: string | null; status: string; created_at: string };
 export type Canteen = { id: string; code: string; name: string; university_name: string; contact_email: string; visibility: string; owner_user_id: string | null };
@@ -71,7 +71,7 @@ export function ApplicationsPanel({ rows, pending, reload }: { rows: Application
             return (
               <article key={a.id} className="ad-card">
                 <header><div><h3>{a.canteen_name}</h3><p>{a.university_name} · {a.campus_location}</p></div><Status status={a.status} /></header>
-                <Facts items={[["Owner", a.owner_name], ["Phone", <a href={`tel:${a.owner_phone}`}>{a.owner_phone}</a>], ["Email", <a href={`mailto:${a.contact_email}`}>{a.contact_email}</a>], ["Submitted", when(a.created_at)]]} />
+                <Facts items={[["Owner", a.owner_name], ["Phone", <a href={`tel:${a.owner_phone}`}>{a.owner_phone}</a>], ["Submitted", when(a.created_at)], ["Email", <EmailLink email={a.contact_email} />, "wide"]]} />
                 {a.notes && <p className="ad-quote">“{a.notes}”</p>}
                 {a.photo_path && (photos[a.id]
                   ? <a href={photos[a.id]} target="_blank" rel="noopener noreferrer" className="ad-photo"><img src={photos[a.id]} alt={`${a.canteen_name} application photo`} /></a>
@@ -148,7 +148,7 @@ export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload
                 ["Canteen Owner ID", ownerId(c.id) ? <CopyCode label={`Canteen Owner ID for ${c.name}`} value={ownerId(c.id)} /> : ownerIds === null ? "Loading…" : ownerIds === "failed" ? "Couldn't load" : "Not issued yet"],
                 ["Canteen code", <CopyCode label={`canteen code for ${c.name}`} value={c.code} />],
                 ["Owner Password Code", <span className="ad-secret">Hidden for security</span>],
-                ["Email", <a href={`mailto:${c.contact_email}`}>{c.contact_email}</a>]]} />
+                ["Email", <EmailLink email={c.contact_email} />, "wide"]]} />
               <div className="rd-segment" role="group" aria-label={`Who can see ${c.name}`}>
                 {visibilities.map((v) => <button key={v} type="button" disabled={busy === c.id} aria-pressed={c.visibility === v} onClick={() => void act(c.id, async () => { await setVisibility({ data: { id: c.id, visibility: v } }); return `${c.name} set to ${v}.`; })}>{v}</button>)}
               </div>

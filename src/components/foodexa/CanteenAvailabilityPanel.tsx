@@ -3,8 +3,11 @@ import { Clock3, Power, Save } from "lucide-react";
 import {
   DEFAULT_WEEKLY_HOURS,
   WEEKDAYS,
+  describeOpening,
   describeTodayHours,
+  openingDay,
   formatCanteenTime,
+  invalidDay,
   isCanteenAcceptingOrders,
   joinOperatingTime,
   nextScheduledOpening,
@@ -38,24 +41,28 @@ const minuteOptions = Array.from({ length: 60 }, (_, minute) => String(minute).p
 function TimeSelector({ day, label, value, onChange }: { day: string; label: "From" | "To"; value: string; onChange: (value: string) => void }) {
   const parts = splitOperatingTime(value);
   const groupName = `${day} ${label.toLowerCase()}`;
-  const selectClass = "rounded-lg border border-input bg-ink-soft px-2 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-primary";
+  // 12:00 AM as a closing time is the end of the day, not its start.
+  const change = (hour: string, minute: string, period: "AM" | "PM") => {
+    const next = joinOperatingTime(hour, minute, period);
+    onChange(label === "To" && next === "00:00" ? "24:00" : next);
+  };
   return (
-    <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-      {label}
-      <span className="inline-flex items-center gap-1 rounded-lg border border-border bg-card/60 p-1" aria-label={`${day} ${label} time`}>
-        <select aria-label={`${groupName} hour`} value={parts.hour} onChange={(event) => onChange(joinOperatingTime(event.currentTarget.value, parts.minute, parts.period))} className={selectClass}>
+    <div className="co-time" role="group" aria-label={`${day} ${label} time`}>
+      <span className="co-time-label">{label}</span>
+      <span className="co-time-fields">
+        <select aria-label={`${groupName} hour`} value={parts.hour} onChange={(event) => change(event.currentTarget.value, parts.minute, parts.period)}>
           {hourOptions.map((hour) => <option key={hour} value={hour}>{hour}</option>)}
         </select>
-        <span aria-hidden="true" className="font-semibold text-foreground">:</span>
-        <select aria-label={`${groupName} minute`} value={parts.minute} onChange={(event) => onChange(joinOperatingTime(parts.hour, event.currentTarget.value, parts.period))} className={selectClass}>
+        <span aria-hidden="true">:</span>
+        <select aria-label={`${groupName} minute`} value={parts.minute} onChange={(event) => change(parts.hour, event.currentTarget.value, parts.period)}>
           {minuteOptions.map((minute) => <option key={minute} value={minute}>{minute}</option>)}
         </select>
-        <select aria-label={`${groupName} AM/PM`} value={parts.period} onChange={(event) => onChange(joinOperatingTime(parts.hour, parts.minute, event.currentTarget.value as "AM" | "PM"))} className={selectClass}>
+        <select className="is-period" aria-label={`${groupName} AM/PM`} value={parts.period} onChange={(event) => change(parts.hour, parts.minute, event.currentTarget.value as "AM" | "PM")}>
           <option value="AM">AM</option>
           <option value="PM">PM</option>
         </select>
       </span>
-    </label>
+    </div>
   );
 }
 
@@ -65,7 +72,10 @@ export function CanteenAvailabilityPanel({ isActive, visibility, settings, savin
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(() => new Date());
 
-  useEffect(() => setDraft(settings), [settings]);
+  // The dashboard re-renders with every order. Only a real change from the server may replace hours being edited.
+  const savedSettings = JSON.stringify([settings.availability_mode, WEEKDAYS.map(({ key }) => [settings.operating_hours[key]?.open, settings.operating_hours[key]?.close])]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setDraft(settings), [savedSettings]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(timer);
@@ -74,6 +84,7 @@ export function CanteenAvailabilityPanel({ isActive, visibility, settings, savin
   const currentSettings = { ...settings, is_active: isActive, visibility };
   const open = isCanteenAcceptingOrders(currentSettings, now);
   const nextOpen = nextScheduledOpening(currentSettings, now);
+  const wrongDay = invalidDay(draft.operating_hours);
 
   async function persist(next: AvailabilitySettings, successMessage: string) {
     setMessage("");
@@ -142,7 +153,7 @@ export function CanteenAvailabilityPanel({ isActive, visibility, settings, savin
         <div className="min-w-0 text-xs text-muted-foreground sm:text-right">
           <p className="flex items-center gap-1.5 sm:justify-end"><Clock3 className="h-3.5 w-3.5 shrink-0" />Today: {describeTodayHours(currentSettings, now)}</p>
           {settings.availability_mode === "closed" && <p className="mt-1 text-red-500">The owner has temporarily closed the canteen.</p>}
-          {settings.availability_mode === "schedule" && !open && nextOpen && <p className="mt-1">Opens next at {formatCanteenTime(nextOpen)}</p>}
+          {settings.availability_mode === "schedule" && !open && nextOpen && <p className="mt-1">Opens next at {formatCanteenTime(nextOpen)}{!describeOpening(nextOpen, now).startsWith("today") && <> · <span>{openingDay(nextOpen)}</span></>}</p>}
         </div>
       </div>
 
@@ -155,9 +166,9 @@ export function CanteenAvailabilityPanel({ isActive, visibility, settings, savin
               const hours = draft.operating_hours[key];
               const allDay = hours?.open === "00:00" && hours.close === "24:00";
               return (
-                <div key={key} className="grid gap-2 rounded-2xl border border-border/70 p-3 sm:grid-cols-[6rem_1fr] sm:items-center">
+                <div key={key} className="co-hours-day">
                   <span className="text-xs font-semibold">{label}</span>
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="co-hours-fields">
                     <label className="inline-flex items-center gap-2 text-xs text-muted-foreground"><input aria-label={`${label} open`} type="checkbox" checked={hours !== null} onChange={(event) => updateDay(key, event.currentTarget.checked ? { open: "09:00", close: "17:00" } : null)} />Open</label>
                     {hours && <label className="inline-flex items-center gap-2 text-xs text-muted-foreground"><input aria-label={`${label} all day`} type="checkbox" checked={allDay} onChange={(event) => updateDay(key, event.currentTarget.checked ? { open: "00:00", close: "24:00" } : { open: "09:00", close: "17:00" })} />All day</label>}
                     {hours && !allDay && <>
@@ -166,12 +177,13 @@ export function CanteenAvailabilityPanel({ isActive, visibility, settings, savin
                     </>}
                     {hours === null && <span className="text-[11px] text-muted-foreground">Closed</span>}
                   </div>
+                  {wrongDay?.key === key && <p role="alert" className="co-hours-error">Closing time must be after opening time.</p>}
                 </div>
               );
             })}
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" disabled={saving} onClick={() => void persist(draft, "Weekly operating hours saved.")} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"><Save className="h-3.5 w-3.5" />{saving ? "Saving…" : "Save hours"}</button>
+            <button type="button" disabled={saving || !!wrongDay} onClick={() => void persist({ ...draft, availability_mode: settings.availability_mode }, "Weekly operating hours saved.")} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60"><Save className="h-3.5 w-3.5" />{saving ? "Saving…" : "Save hours"}</button>
             {message && <p role="status" className="text-xs text-muted-foreground">{message}</p>}
           </div>
         </div>
