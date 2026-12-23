@@ -1,16 +1,24 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
-import type { LegalSection } from "@/content/legal";
+import { LEGAL_DOCUMENTS, type LegalDocument } from "@/content/legal";
 import { useModalDismiss } from "@/lib/use-modal-dismiss";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
-type LegalDocument = { title: string; intro: string; sections: LegalSection[] };
+/** Every other policy, opened in the same pop-up so nobody leaves the app to read one. */
+function MorePolicies({ current, onOpen }: { current: LegalDocument; onOpen: (document: LegalDocument) => void }) {
+  return <nav aria-label="Legal pages" className="hz-more-policies">
+    {LEGAL_DOCUMENTS.filter((document) => document.title !== current.title).map((document) => <button key={document.path} type="button" onClick={() => onOpen(document)}>{document.title}</button>)}
+  </nav>;
+}
 
 /** `design="user"` renders the Student/Faculty/Guest dashboard look (white pages, black pill buttons). */
 export function LegalDialog({ legalDocument, onClose, themeScope = "site", design = "default" }: { legalDocument: LegalDocument; onClose: () => void; themeScope?: "site" | "canteen"; design?: "default" | "user" }) {
   const closeButton = useRef<HTMLButtonElement>(null);
   const close = useModalDismiss(onClose);
+  const [shown, setShown] = useState(legalDocument);
+  const body = useRef<HTMLDivElement>(null);
+  const open = (document: LegalDocument) => { setShown(document); if (body.current) body.current.scrollTop = 0; };
 
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
@@ -32,15 +40,14 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
         <header className="rd-legal-head">
           <button ref={closeButton} type="button" onClick={close} aria-label="Close legal information" className="oz-round"><X aria-hidden="true" /></button>
           <div className="min-w-0 flex-1 text-center">
-            <h2 id="hungry-legal-dialog-title">{legalDocument.title}</h2>
-            <p>Last updated: November 19, 2026</p>
+            <h2 id="hungry-legal-dialog-title">{shown.title}</h2>
           </div>
           <span className="oz-head-right" aria-hidden="true" />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-4">
-          <p className="rd-legal-intro">{legalDocument.intro}</p>
+        <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)] pt-4">
+          <p className="rd-legal-intro">{shown.intro}</p>
           <div>
-            {legalDocument.sections.map((section) => (
+            {shown.sections.map((section) => (
               <section key={section.title} className="rd-legal-card">
                 <h3>{section.title}</h3>
                 {section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
@@ -48,6 +55,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
             ))}
           </div>
           <p className="mt-5 text-center text-xs text-muted-foreground">Questions or requests: <a className="font-semibold text-[var(--primary-bright)] underline" href="mailto:official@flamesone.com">official@flamesone.com</a></p>
+          <MorePolicies current={shown} onOpen={open} />
           <button type="button" onClick={close} className="rd-btn mt-5 w-full">Close</button>
         </div>
       </section>
@@ -70,8 +78,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
       >
         <header className="relative shrink-0 border-b border-border px-5 pb-4 pr-24 pt-5 sm:px-8 sm:pb-5 sm:pr-28 sm:pt-7">
           <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-primary-bright">HUNGRY Z · Legal</p>
-          <h2 id="hungry-legal-dialog-title" className="display mt-2 text-xl sm:text-3xl">{legalDocument.title}</h2>
-          <p className="mt-2 text-xs text-muted-foreground">Last updated: November 19, 2026</p>
+          <h2 id="hungry-legal-dialog-title" className="display mt-2 text-xl sm:text-3xl">{shown.title}</h2>
           <div className="absolute right-3 top-3 z-10 flex items-center gap-2 sm:right-6 sm:top-6">
             {themeScope === "canteen" && <ThemeToggle scope="canteen" className="h-9 w-9 sm:h-10 sm:w-10" />}
             <button
@@ -85,10 +92,10 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
             </button>
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-8 sm:py-7">
-          <p className="max-w-3xl text-sm leading-relaxed text-foreground/80">{legalDocument.intro}</p>
+        <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-8 sm:py-7">
+          <p className="max-w-3xl text-sm leading-relaxed text-foreground/80">{shown.intro}</p>
           <div className="mt-5 divide-y divide-border border-y border-border">
-            {legalDocument.sections.map((section) => (
+            {shown.sections.map((section) => (
               <section key={section.title} className="py-5 first:pt-5 last:pb-5">
                 <h3 className="display text-lg text-primary-bright sm:text-xl">{section.title}</h3>
                 {section.paragraphs.map((paragraph, index) => (
@@ -100,6 +107,7 @@ export function LegalDialog({ legalDocument, onClose, themeScope = "site", desig
           <p className="mt-6 text-sm text-muted-foreground">
             Questions or requests: <a className="font-semibold text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a>
           </p>
+          <MorePolicies current={shown} onOpen={open} />
           <div className="mt-6 flex justify-end border-t border-border pt-4">
             <button type="button" onClick={close} className="min-h-10 rounded-full border border-border px-5 text-sm font-semibold text-foreground transition hover:border-primary/50">Cancel</button>
           </div>

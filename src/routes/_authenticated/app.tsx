@@ -2,17 +2,17 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent } from "lucide-react";
+import { Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent, Cookie } from "lucide-react";
 import { CategoryArt } from "@/components/foodexa/FoodArt";
 import { AuthFrame, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART } from "@/components/foodexa/UserKit";
-import { CanteenTemplateBanner } from "@/components/foodexa/CanteenTemplateBanner";
+import { CanteenDefaultBanner } from "@/components/foodexa/CanteenDefaultBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { useBackStep } from "@/lib/back-nav";
 import { supabase } from "@/integrations/supabase/client";
 import { foodImage } from "@/lib/foodexa-images";
-import { ORDER_LABELS, ORDER_STATUSES, canAcceptOrders, type MenuItem } from "@/lib/access";
+import { ORDER_LABELS, ORDER_STATUSES, MAINTENANCE_MESSAGE, canAcceptOrders, type MenuItem } from "@/lib/access";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { ScannerTab } from "@/components/foodexa/ScannerTab";
 import { canUseHungryAi } from "@/lib/scanner";
@@ -64,7 +64,7 @@ import { useFavourites } from "@/lib/use-favourites";
 import { WalkMap } from "@/components/maps/WalkMap";
 import { isInstalledMobileStudentApp } from "@/lib/pwa-install";
 import { resetStudentIntro } from "@/components/foodexa/MobileAppIntro";
-import { privacyPolicy, termsConditions } from "@/content/legal";
+import { LEGAL_DOCUMENTS, privacyPolicy, termsConditions, type LegalDocument, type LegalPath } from "@/content/legal";
 import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
 import { describeTodayHours, formatCanteenTime, nextScheduledOpening, type WeeklyHours } from "@/lib/canteen-availability";
 import { FacultyEventSections } from "@/components/foodexa/FacultyEventSections";
@@ -93,7 +93,6 @@ export const Route = createFileRoute("/_authenticated/app")({
 
 type Profile = { id: string; full_name: string; role: string; registration_number: string | null; email: string; current_canteen_id: string | null; welcome_email_sent_at: string | null; created_at?: string | null };
 type Canteen = { id: string; name: string; university_name: string; campus_location: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: WeeklyHours; timezone: string };
-type CanteenTemplate = { canteen_id: string; banner_image_url: string | null; heading: string; description: string; banner_crop_x: number; banner_crop_y: number; banner_crop_zoom: number; updated_at?: string };
 type CartLine = { item: MenuItem; qty: number };
 function isSavedCart(value: unknown): value is CartLine[] {
   return Array.isArray(value) && value.every((line) => {
@@ -156,7 +155,6 @@ function OrderingApp() {
   const [profileLoadError, setProfileLoadError] = useState("");
   const [canteen, setCanteen] = useState<Canteen | null>(null);
   const [menuLoadedFor, setMenuLoadedFor] = useState<string | null>(null);
-  const [canteenTemplate, setCanteenTemplate] = useState<CanteenTemplate | null>(null);
   const [menu, setMenu] = useState<MenuItem[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [tab, setTab] = useSessionState<Tab>("hungry-student-dashboard-tab", "home");
@@ -278,12 +276,12 @@ function OrderingApp() {
         setMenuLoadedFor(canteenId);
       }
     };
-    const loadTemplate = async () => {
-      const { data } = await supabase.from("canteen_templates").select("canteen_id,banner_image_url,heading,description,banner_crop_x,banner_crop_y,banner_crop_zoom,updated_at").eq("canteen_id", canteenId).maybeSingle();
-      if (alive) setCanteenTemplate(data);
+    // Public, private and maintenance must be right even if a live update was missed while the connection was down.
+    const loadCanteen = async () => {
+      const { data } = await supabase.from("canteens").select("id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone").eq("id", canteenId).maybeSingle();
+      if (alive && data) setCanteen((c) => (c?.id === data.id ? { ...c, ...(data as unknown as Canteen) } : c));
     };
     loadMenu();
-    loadTemplate();
     const ch = supabase
       .channel(`menu-${canteenId}-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "menu_items", filter: `canteen_id=eq.${canteenId}` }, (payload) => {
@@ -295,19 +293,17 @@ function OrderingApp() {
           setMenu((current) => [...current.filter((item) => item.id !== changed.id), changed].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name)));
         }
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "canteen_templates", filter: `canteen_id=eq.${canteenId}` }, loadTemplate)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteens", filter: `id=eq.${canteenId}` }, (p) => setCanteen((c) => (c ? { ...c, ...(p.new as Canteen) } : c)))
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
         // Reconcile after the first connection and every reconnect so no change
         // is lost between the initial query, app suspension, or socket recovery.
         void loadMenu();
-        void loadTemplate();
+        void loadCanteen();
       });
     const refreshOnResume = () => {
       if (document.visibilityState === "visible") {
         void loadMenu();
-        void loadTemplate();
       }
     };
     document.addEventListener("visibilitychange", refreshOnResume);
@@ -624,10 +620,12 @@ function OrderingApp() {
 
   const ordering = canAcceptOrders(canteen, availabilityNow);
   const nextOpen = canteen.availability_mode === "open" ? null : nextScheduledOpening(canteen, availabilityNow);
-  const closedNote = canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
+  const maintenance = canteen.visibility === "maintenance";
+  const closedNote = maintenance ? MAINTENANCE_MESSAGE : canteen.availability_mode === "closed" ? "The owner has temporarily closed the canteen." : nextOpen ? `Next opening: ${formatCanteenTime(nextOpen)}` : "The canteen is outside its operating hours.";
   const scheduledToday = describeTodayHours(canteen, availabilityNow);
   // A manually opened canteen may have no hours for today; don't show "Closed today" beside "Open now".
   const todayHours = ordering && scheduledToday === "Closed today" ? "Taking orders now" : scheduledToday;
+  const closedBanner = <p role="status" className="rd-closed-note">{closedNote}{!maintenance && <> <span className="rd-closed-hours">Today: {todayHours}</span></>}</p>;
   const aiVisible = HUNGRY_AI_VISIBLE && canUseHungryAi(profile.role);
   const home = tab === "home" || (tab === "scan" && !aiVisible);
   const browsing = home || tab === "menu" || tab === "saved";
@@ -636,7 +634,7 @@ function OrderingApp() {
   const goMenu = (category?: string, intent: MenuIntent = null) => { setMenuCategory(category ?? "All"); setMenuIntent(intent); setTab("menu"); window.scrollTo({ top: 0 }); };
   const openCart = () => { if (count > 0) setCheckout(true); else goMenu("All"); };
   const cartLabel = count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}, ₹${subtotal}` : "Cart is empty — browse the menu";
-  const closedMessage = canteen.availability_mode === "closed" ? "The owner has temporarily closed this canteen." : canteen.visibility === "maintenance" ? "The canteen is under maintenance." : `The canteen is outside its operating hours (${describeTodayHours(canteen, availabilityNow)} IST).`;
+  const closedMessage = maintenance ? MAINTENANCE_MESSAGE : canteen.availability_mode === "closed" ? "The owner has temporarily closed this canteen." : `The canteen is outside its operating hours (${describeTodayHours(canteen, availabilityNow)} IST).`;
   const navItems: { id: string; label: string; aria?: string; Icon: typeof User; active: boolean; badge?: number; onClick: () => void }[] = [
     { id: "home", label: "Home", Icon: Home, active: home, onClick: () => goTab("home") },
     { id: "cart", label: "Cart", aria: cartLabel, Icon: ShoppingCart, active: false, badge: count, onClick: openCart },
@@ -666,8 +664,8 @@ function OrderingApp() {
         </header>
 
         <main key={home ? "home" : tab} className={cn("hz-customer-content min-w-0", home && "is-home")}>
-          {browsing && !home && !ordering && <p role="status" className="rd-closed-note">{closedNote} <span className="rd-closed-hours">Today: {todayHours}</span></p>}
-          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} template={canteenTemplate} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={!ordering ? <p role="status" className="rd-closed-note">{closedNote} <span className="rd-closed-hours">Today: {todayHours}</span></p> : null} />}
+          {browsing && !home && !ordering && closedBanner}
+          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={!ordering ? closedBanner : null} />}
           {tab === "events" && (profile.role === "faculty"
             ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
             : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
@@ -885,8 +883,13 @@ function SwitchCampus({ current, onJoined, onBack }: { current: Canteen; onJoine
   const joinPublic = useServerFn(joinPublicCanteen);
   const [pub, setPub] = useState<{ id: string; name: string; university_name: string; campus_location: string }[]>([]);
   const [err, setErr] = useState("");
+  // Private and maintenance canteens leave this list, and newly public ones appear, while the page is open.
   useEffect(() => {
-    list().then(setPub).catch(() => {});
+    const load = () => { if (document.visibilityState === "visible") list().then(setPub).catch(() => {}); };
+    load();
+    const timer = window.setInterval(load, 20_000);
+    document.addEventListener("visibilitychange", load);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", load); };
   }, [list]);
   return (
     <div className="fx-order">
@@ -1014,7 +1017,7 @@ function FilterChip({ label, value, onChange, options }: { label: string; value:
 }
 
 /** Home (hero, categories, popular dishes); view="menu" is the dish list and view="saved" the favourites. */
-export function HomeTab({ menu, canteen, template, onOpen, onAdd, goMenu, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite, orders = [], onSeeOrders, onOpenOrder, notice, cart = [], intent = null, view = "home" }: { menu: MenuItem[]; canteen: Canteen; template: CanteenTemplate | null; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string, intent?: MenuIntent) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void; orders?: Order[]; onSeeOrders?: () => void; onOpenOrder?: (o: Order) => void; notice?: React.ReactNode; cart?: CartLine[]; intent?: MenuIntent; name?: string; view?: "home" | "menu" | "saved" }) {
+export function HomeTab({ menu, canteen, onOpen, onAdd, goMenu, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite, orders = [], onSeeOrders, onOpenOrder, notice, cart = [], intent = null, view = "home" }: { menu: MenuItem[]; canteen: Canteen; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string, intent?: MenuIntent) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void; orders?: Order[]; onSeeOrders?: () => void; onOpenOrder?: (o: Order) => void; notice?: React.ReactNode; cart?: CartLine[]; intent?: MenuIntent; name?: string; view?: "home" | "menu" | "saved" }) {
   const [q, setQ] = useState("");
   const [foodType, setFoodType] = useState<FoodType>("all");
   const [sort, setSort] = useState<SortBy>("default");
@@ -1108,7 +1111,7 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, goMenu, select
 
       {!menu.length ? (
         <>
-          {template && <section aria-label={canteen.name}><div className="hz-customer-template-banner"><CanteenTemplateBanner layout="dashboard" imageUrl={template.banner_image_url} heading={template.heading} description={template.description} canteenName={canteen.name} universityName={canteen.university_name} cropX={template.banner_crop_x} cropY={template.banner_crop_y} cropZoom={template.banner_crop_zoom} onOrder={() => goMenu("All")} /></div></section>}
+          <section aria-label={canteen.name}><div className="hz-customer-template-banner"><CanteenDefaultBanner canteenName={canteen.name} universityName={canteen.university_name} onOrder={() => goMenu("All")} /></div></section>
           <Empty title="Your canteen is getting ready" text={`${canteen.name} hasn't published its menu yet. It will appear here live as soon as it does.`} />
         </>
       ) : (
@@ -2158,11 +2161,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 const HUNGRY_SUPPORT_EMAIL = "official@flamesone.com";
 const HUNGRY_SITE_URL = "https://hungryz.in";
 const HUNGRY_APP_VERSION = "1.0.0";
-const cancellationRefundPolicy = {
-  title: "Cancellation & Refund Policy",
-  intro: "How order cancellations and refunds work on HUNGRY Z. This is the cancellations and refunds section of the HUNGRY Z Terms & Conditions.",
-  sections: termsConditions.sections.filter((section) => /cancellation|refund/i.test(section.title)),
-};
+const LEGAL_ICONS: Record<LegalPath, typeof User> = { "/privacy": ShieldCheck, "/terms": FileText, "/refund-policy": RotateCcw, "/payment-policy": CreditCard, "/cookie-policy": Cookie, "/canteen-owner-terms": Store, "/data-retention": Trash2, "/disclaimer": Info, "/grievance": MessageSquare };
 const aboutHungryZ = {
   title: "About HUNGRY Z",
   intro: "HUNGRY Z is a smart campus food ordering platform. No queues. Save time. Save food.",
@@ -2278,14 +2277,13 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
 function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwitch, onSignOut, onOrders, onSaved, onEvents, eventCount = 0 }: { profile: Profile; canteen: Canteen; ordering: boolean; orderCount: number; favouriteCount: number; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onSaved: () => void; onEvents: () => void; eventCount?: number }) {
   const send = useServerFn(submitSupportRequest);
   const [feedback, setFeedback] = useState<null | { mode: "rate" | "student-report"; category?: "Feedback" | "Report an issue" }>(null);
-  const [legalPage, setLegalPage] = useState<null | "privacy" | "terms" | "refunds" | "about">(null);
+  const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [deleteStep, setDeleteStep] = useState<"idle" | "confirm" | "sending" | "sent">("idle");
   const removeAccount = useServerFn(deleteOwnAccount);
   const [message, setMessage] = useState("");
   const memberSince = profile.created_at ? new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" }).format(new Date(profile.created_at)) : null;
   const roleLabel = profile.role ? profile.role.charAt(0).toUpperCase() + profile.role.slice(1) : "";
-  const legalDocument = legalPage === "privacy" ? privacyPolicy : legalPage === "terms" ? termsConditions : legalPage === "refunds" ? cancellationRefundPolicy : legalPage === "about" ? aboutHungryZ : null;
   const correctionMail = `mailto:${HUNGRY_SUPPORT_EMAIL}?subject=${encodeURIComponent("HUNGRY Z profile correction request")}`;
 
   async function share() {
@@ -2363,13 +2361,11 @@ function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwit
         <YouRow Icon={Share2} label="Share with Friends" hint="hungryz.in" onClick={() => void share()} />
         <YouRow Icon={Star} label="Rate HUNGRY Z" hint="Share a rating and comments" onClick={() => setFeedback({ mode: "rate" })} />
         <YouRow Icon={MessageSquare} label="Feedback" hint="Tell us what to improve" onClick={() => setFeedback({ mode: "student-report", category: "Feedback" })} />
-        <YouRow Icon={Info} label="About HUNGRY Z" hint="Smart campus food ordering" onClick={() => setLegalPage("about")} />
+        <YouRow Icon={Info} label="About HUNGRY Z" hint="Smart campus food ordering" onClick={() => setLegalDocument(aboutHungryZ)} />
       </YouSection>
 
       <YouSection title="Legal">
-        <YouRow Icon={ShieldCheck} label="Privacy Policy" onClick={() => setLegalPage("privacy")} />
-        <YouRow Icon={FileText} label="Terms & Conditions" onClick={() => setLegalPage("terms")} />
-        <YouRow Icon={RotateCcw} label="Cancellation & Refund Policy" onClick={() => setLegalPage("refunds")} />
+        {LEGAL_DOCUMENTS.map((document) => <YouRow key={document.path} Icon={LEGAL_ICONS[document.path]} label={document.title} onClick={() => setLegalDocument(document)} />)}
       </YouSection>
 
       <div className="space-y-3">
@@ -2399,7 +2395,7 @@ function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwit
       </footer>
 
       {feedback && <FeedbackDialog design="user" mode={feedback.mode} initialCategory={feedback.category} onClose={() => setFeedback(null)} />}
-      {legalDocument && <LegalDialog design="user" legalDocument={legalDocument} onClose={() => setLegalPage(null)} />}
+      {legalDocument && <LegalDialog design="user" legalDocument={legalDocument} onClose={() => setLegalDocument(null)} />}
     </div>
   );
 }

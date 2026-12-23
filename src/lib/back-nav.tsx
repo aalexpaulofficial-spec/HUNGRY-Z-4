@@ -1,6 +1,7 @@
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { isLegalPath } from "@/content/legal";
 import { supabase } from "@/integrations/supabase/client";
 import { isInstalledMobileStudentApp, isStandaloneApp } from "@/lib/pwa-install";
 
@@ -18,7 +19,7 @@ let nextId = 1;
 export const STUDENT_INTRO_LEGAL_RETURN_KEY = "hungry:student-intro:legal-return";
 
 export function isStudentIntroLegalReturn(pathname: string) {
-  if ((pathname !== "/privacy" && pathname !== "/terms") || !isInstalledMobileStudentApp()) return false;
+  if (!isLegalPath(pathname) || !isInstalledMobileStudentApp()) return false;
   try {
     return window.sessionStorage.getItem(STUDENT_INTRO_LEGAL_RETURN_KEY) === "true";
   } catch {
@@ -113,7 +114,7 @@ export async function getAuthenticatedDashboardPath(): Promise<string | null> {
 }
 
 export async function getSafeBackFallbackPath(pathname: string) {
-  if (pathname === "/privacy" || pathname === "/terms") {
+  if (isLegalPath(pathname)) {
     return (await getAuthenticatedDashboardPath()) ?? "/";
   }
   return getBackFallbackPath(pathname);

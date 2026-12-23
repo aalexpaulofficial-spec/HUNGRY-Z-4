@@ -23,7 +23,7 @@ describe("branded Supabase Auth email templates", () => {
     expect(html).toContain("https://www.hungryz.in/social-youtube-email.png");
     expect(html).not.toMatch(/instagram|whatsapp|linkedin/i);
     expect(html).toContain('href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a>');
-    expect(html).toContain('href="https://www.hungryz.in/#faq" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a>');
+    expect(html).toContain('href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a>');
     expect(html).toContain('href="https://www.youtube.com/@FLAMESONEOFFICIAL" aria-label="FLAMESONE on YouTube"');
     expect(html).not.toMatch(/hungryofficial\.vercel\.app|hungryzq\.vercel\.app/i);
   });

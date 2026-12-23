@@ -85,7 +85,7 @@ describe("HUNGRY Z order email content", () => {
       expect(email.html).not.toMatch(/instagram|whatsapp|linkedin/i);
       expect(email.html).not.toContain("Subscribe, Comment");
       expect(email.html).toContain('href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a>');
-      expect(email.html).toContain('href="https://www.hungryz.in/#faq" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a>');
+      expect(email.html).toContain('href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a>');
       expect(email.html).toContain('style="color:#444;text-decoration:underline">YouTube</a>');
       expect(email.html).not.toContain("background-image");
       expect(email.html).toContain('width="64" height="64"');

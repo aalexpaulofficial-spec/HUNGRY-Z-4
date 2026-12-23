@@ -3,14 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 
 const mocks = vi.hoisted(() => ({
-  storedTemplate: null as Record<string, unknown> | null,
-  savedPayload: null as Record<string, unknown> | null,
-  uploadedPath: "" as string,
+  saveVisibility: vi.fn(async ({ data }: { data: { visibility: string } }) => ({ id: "canteen-1", visibility: data.visibility })),
 }));
 
 vi.mock("@/integrations/supabase/client", () => {
-  const builders = (table: string) => {
-    let payload: Record<string, unknown> = {};
+  const builders = () => {
     const builder: Record<string, unknown> = {};
     builder.select = () => builder;
     builder.eq = () => builder;
@@ -18,29 +15,16 @@ vi.mock("@/integrations/supabase/client", () => {
     builder.is = () => builder;
     builder.order = () => builder;
     builder.limit = () => builder;
-    builder.maybeSingle = async () => ({ data: table === "canteen_templates" ? mocks.storedTemplate : null, error: null });
-    builder.upsert = (next: Record<string, unknown>) => { payload = next; mocks.savedPayload = next; return builder; };
-    builder.single = async () => {
-      mocks.storedTemplate = { ...payload, updated_at: "2026-10-31T00:00:00.000Z" };
-      return { data: mocks.storedTemplate, error: null };
-    };
+    builder.maybeSingle = async () => ({ data: null, error: null });
     return builder;
   };
   const subscription = { on: () => subscription, subscribe: () => subscription };
   return {
     supabase: {
       auth: { getUser: async () => ({ data: { user: { id: "owner-1" } }, error: null }) },
-      from: (table: string) => builders(table),
+      from: () => builders(),
       channel: () => subscription,
       removeChannel: () => undefined,
-      storage: {
-        from: () => ({
-          upload: async (path: string) => { mocks.uploadedPath = path; return { error: null }; },
-          uploadToSignedUrl: async (path: string) => { mocks.uploadedPath = path; return { error: null }; },
-          getPublicUrl: (path: string) => ({ data: { publicUrl: `https://storage.example/${path}` } }),
-          remove: async () => ({ error: null }),
-        }),
-      },
     },
   };
 });
@@ -55,7 +39,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 });
 vi.mock("@/lib/hungry.functions", () => ({
   createCanteenMenuImageUpload: vi.fn(),
-  createCanteenBannerUpload: vi.fn(async () => ({ path: "canteen-1/banner.png", token: "upload-token", publicUrl: "https://storage.example/canteen-1/banner.png" })),
+  saveOwnCanteenVisibility: mocks.saveVisibility,
   getCanteenOwnerAccess: vi.fn(),
   ownerRecordConfirmedBillPrint: vi.fn(),
   saveCanteenAvailability: vi.fn(),
@@ -71,62 +55,27 @@ vi.mock("@/lib/back-nav", () => ({ BackButton: () => null, useBackStep: () => un
 import { Dashboard } from "@/routes/canteen";
 
 afterEach(cleanup);
-beforeEach(() => {
-  localStorage.clear();
-  mocks.storedTemplate = null;
-  mocks.savedPayload = null;
-  mocks.uploadedPath = "";
-  vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:banner-preview", revokeObjectURL: vi.fn() });
-});
+beforeEach(() => localStorage.clear());
 
 // These tests mount the entire canteen dashboard (a very large DOM). They pass in
 // ~1–5 s alone but slow down several times when the whole suite runs in parallel.
-describe("canteen template save flow", { timeout: 30_000 }, () => {
-  it("uploads the selected image, saves crop settings, returns to Menu, and restores the saved crop", async () => {
-    const { container } = render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: /CHANGE TEMPLATE/i })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /CHANGE TEMPLATE/i }));
-
-    const file = new File([new Uint8Array([1, 2, 3])], "banner.png", { type: "image/png" });
-    fireEvent.change(screen.getByLabelText("Choose canteen banner image"), { target: { files: [file] } });
-    await waitFor(() => expect(container.querySelector('img[src="blob:banner-preview"]')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("button", { name: /mobile/i }));
-    expect(screen.getByTestId("banner-preview-frame")).toHaveStyle({ maxWidth: "360px" });
-    fireEvent.click(screen.getByRole("button", { name: /tablet/i }));
-    expect(screen.getByTestId("banner-preview-frame")).toHaveStyle({ maxWidth: "640px" });
-    fireEvent.click(screen.getByRole("button", { name: /laptop/i }));
-
-    const dragSurface = container.querySelector(".cursor-grab") as HTMLElement;
-    Object.defineProperty(dragSurface, "getBoundingClientRect", { value: () => ({ width: 100, height: 100, left: 0, top: 0, right: 100, bottom: 100 }) });
-    const pointer = (name: string, x: number, y: number) => {
-      const event = new Event(name, { bubbles: true });
-      Object.defineProperties(event, { pointerId: { value: 8 }, clientX: { value: x }, clientY: { value: y } });
-      fireEvent(dragSurface, event);
-    };
-    pointer("pointerdown", 50, 50);
-    pointer("pointermove", 60, 40);
-    pointer("pointerup", 60, 40);
-    fireEvent.change(screen.getByRole("slider", { name: "Banner image zoom" }), { target: { value: "1.8" } });
-    fireEvent.change(screen.getByPlaceholderText("Browse campus food."), { target: { value: "Welcome" } });
-    fireEvent.change(screen.getByPlaceholderText("Add a short message for students"), { target: { value: "Fresh food" } });
-
-    fireEvent.click(screen.getByRole("button", { name: "Save template" }));
-    await waitFor(() => expect(mocks.savedPayload).toMatchObject({
-      canteen_id: "canteen-1",
-      banner_image_url: expect.stringMatching(/^https:\/\/storage\.example\/canteen-1\//),
-      heading: "Welcome",
-      description: "Fresh food",
-      banner_crop_x: 50,
-      banner_crop_y: 50,
-      banner_crop_zoom: 1.8,
-    }));
-    expect(mocks.uploadedPath).toMatch(/^canteen-1\//);
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Menu/i })).toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("button", { name: /CHANGE TEMPLATE/i }));
-    await waitFor(() => expect(screen.getByRole("slider", { name: "Banner image zoom" })).toHaveValue("1.8"));
-    expect(container.querySelector(".cursor-grab img")).toHaveStyle({ transform: "translate(0%, 0%) scale(1.8)" });
+describe("canteen dashboard", { timeout: 30_000 }, () => {
+  it("has no Change Template page, and saves public, private and maintenance from Settings", async () => {
+    render(<Dashboard canteen={{ id: "canteen-1", code: "ABC1234", name: "Main Canteen", university_name: "Campus", visibility: "public", is_active: true, availability_mode: "schedule", timezone: "Asia/Kolkata", operating_hours: { mon: { open: "00:00", close: "24:00" }, tue: { open: "00:00", close: "24:00" }, wed: { open: "00:00", close: "24:00" }, thu: { open: "00:00", close: "24:00" }, fri: { open: "00:00", close: "24:00" }, sat: { open: "00:00", close: "24:00" }, sun: { open: "00:00", close: "24:00" } } }} ownerUserId="owner-1" language="en" onLanguageChange={() => undefined} onSignOut={() => undefined} />);
+    expect(screen.queryByText(/change template/i)).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: /^Settings/i })[0]!);
+    const panel = within(await screen.findByRole("group", { name: "Canteen visibility" }));
+    expect(panel.getByRole("button", { name: /^PUBLIC/ })).toHaveAttribute("aria-pressed", "true");
+    for (const [name, value, saved] of [[/^MAINTENANCE/, "maintenance", "Maintenance mode is on. New orders are paused."], [/^PRIVATE/, "private", "Your canteen is now private."], [/^PUBLIC/, "public", "Your canteen is now public."]] as const) {
+      fireEvent.click(panel.getByRole("button", { name }));
+      expect(await screen.findByText(saved)).toBeInTheDocument();
+      expect(mocks.saveVisibility).toHaveBeenLastCalledWith({ data: { visibility: value } });
+      expect(panel.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
+    }
+    mocks.saveVisibility.mockRejectedValueOnce(new Error("Could not save canteen visibility. Please try again."));
+    fireEvent.click(panel.getByRole("button", { name: /^MAINTENANCE/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save canteen visibility");
+    expect(panel.getByRole("button", { name: /^PUBLIC/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("uses one editable search field for physical and on-screen input and closes the keypad on cancel", async () => {
@@ -205,7 +154,7 @@ describe("canteen template save flow", { timeout: 30_000 }, () => {
     expect(heldSection).toHaveTextContent("H-12345678");
     expect(heldSection).toHaveTextContent("Lime Soda");
     expect(heldSection).toHaveTextContent("2 ×");
-    expect(heldSection).toHaveTextContent(new Date("2026-11-09T10:00:00.000Z").toLocaleString());
+    expect(heldSection).toHaveTextContent("9 Nov 2026");
     expect(heldSection).toHaveTextContent("₹60");
     expect(heldSection).toHaveTextContent("UPI");
     expect(heldSection).toHaveTextContent("PAID");

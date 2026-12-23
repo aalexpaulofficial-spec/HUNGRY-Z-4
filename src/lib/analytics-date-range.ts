@@ -24,12 +24,14 @@ export function analyticsDateRange(preset: AnalyticsPreset, from: string, to: st
   return { start, end };
 }
 
-export function formatAnalyticsDateRange(start: Date, exclusiveEnd: Date) {
-  const format = (date: Date) => new Intl.DateTimeFormat("en-IN", {
+/** Reports keep English dates; the screen passes `dashboardDate` for the owner's language. */
+export function formatAnalyticsDateRange(start: Date, exclusiveEnd: Date, localise?: (date: Date, options: Intl.DateTimeFormatOptions) => string) {
+  const options = {
     day: "2-digit", month: "short", year: "numeric",
-  }).format(date);
+  } as const;
+  const format = (date: Date) => localise ? localise(date, options) : new Intl.DateTimeFormat("en-IN", options).format(date);
   const lastDay = new Date(exclusiveEnd.getFullYear(), exclusiveEnd.getMonth(), exclusiveEnd.getDate() - 1);
-  return start.getTime() === lastDay.getTime() ? format(start) : `${format(start)} to ${format(lastDay)}`;
+  return start.getTime() === lastDay.getTime() ? format(start) : `${format(start)} ${localise ? "–" : "to"} ${format(lastDay)}`;
 }
 
 export function dateInputLocal(date: Date) {

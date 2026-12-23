@@ -48,5 +48,5 @@ export function LeafletMap({ className, label, center, zoom, onReady }: { classN
     }).catch(() => undefined);
     return () => { live = false; resize?.disconnect(); map?.remove(); };
   }, []);
-  return <div className={cn("hz-map", className)} data-no-translate role="region" aria-label={label}><div ref={host} className="h-full w-full" /></div>;
+  return <div className={cn("hz-map", className)} role="region" aria-label={label}><div ref={host} data-no-translate className="h-full w-full" /></div>;
 }

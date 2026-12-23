@@ -11,6 +11,7 @@ import {
   generateCanteenCode,
   isCustomerRole,
   visibilities,
+  MAINTENANCE_MESSAGE,
 } from "@/lib/access";
 import { couponCodeSchema } from "@/lib/coupons";
 import { canteenLocationSchema } from "@/lib/geo";
@@ -731,6 +732,28 @@ export const saveCanteenAvailability = createServerFn({ method: "POST" })
     return canteen;
   });
 
+/** The owner chooses who can find the canteen, or pauses new orders. Orders already placed are not touched. */
+export const saveOwnCanteenVisibility = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ visibility: z.enum(visibilities) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: own, error: readError } = await db.from("canteens").select("id,application_id,is_active").eq("owner_user_id", context.userId).maybeSingle();
+    if (readError) throw new Error("Could not verify your approved canteen. Please try again.");
+    const { data: application, error: applicationError } = own?.application_id
+      ? await db.from("canteen_applications").select("status").eq("id", own.application_id).maybeSingle()
+      : { data: null, error: null };
+    if (applicationError) throw new Error("Could not verify your approved canteen. Please try again.");
+    if (!own || !canAccessOwnerCanteen(own.is_active, (application?.status ?? "missing") as CanteenApplicationStatus)) {
+      throw new Error("Your approved canteen could not be found for this owner account.");
+    }
+    const { data: canteen, error } = await db.from("canteens").update({ visibility: data.visibility })
+      .eq("id", own.id).eq("owner_user_id", context.userId)
+      .select("id,visibility").maybeSingle();
+    if (error || !canteen) throw new Error("Could not save canteen visibility. Please try again.");
+    return canteen;
+  });
+
 const MENU_IMAGE_BUCKET = "canteen-menu-images";
 const MENU_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"] as const;
 const MENU_IMAGE_BUCKET_OPTIONS = {
@@ -738,73 +761,6 @@ const MENU_IMAGE_BUCKET_OPTIONS = {
   fileSizeLimit: 8 * 1024 * 1024,
   allowedMimeTypes: [...MENU_IMAGE_TYPES],
 };
-
-const CANTEEN_BANNER_BUCKET = "canteen-home-banners";
-const CANTEEN_BANNER_BUCKET_OPTIONS = {
-  public: true,
-  fileSizeLimit: 8 * 1024 * 1024,
-  allowedMimeTypes: [...MENU_IMAGE_TYPES],
-};
-
-/** Creates a one-use banner upload URL after verifying the approved canteen owner. */
-export const createCanteenBannerUpload = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({
-    canteenId: z.string().uuid(),
-    contentType: z.enum(MENU_IMAGE_TYPES),
-  }).parse(input))
-  .handler(async ({ data, context }) => {
-    const db = await admin();
-    const { data: canteen, error: canteenError } = await db
-      .from("canteens")
-      .select("id,application_id,is_active")
-      .eq("id", data.canteenId)
-      .eq("owner_user_id", context.userId)
-      .maybeSingle();
-    if (canteenError) throw new Error("Could not verify canteen banner upload access.");
-    if (!canteen?.is_active || !canteen.application_id) throw new Error("Only the approved canteen owner can upload a home banner.");
-
-    const { data: application, error: applicationError } = await db
-      .from("canteen_applications")
-      .select("status")
-      .eq("id", canteen.application_id)
-      .maybeSingle();
-    if (applicationError) throw new Error("Could not verify canteen approval for the banner upload.");
-    if (!canAccessOwnerCanteen(canteen.is_active, (application?.status ?? "missing") as CanteenApplicationStatus)) {
-      throw new Error("Only the approved canteen owner can upload a home banner.");
-    }
-
-    const extensionByType: Record<(typeof MENU_IMAGE_TYPES)[number], string> = {
-      "image/jpeg": "jpg",
-      "image/png": "png",
-      "image/webp": "webp",
-      "image/avif": "avif",
-    };
-    const path = `${canteen.id}/${crypto.randomUUID()}.${extensionByType[data.contentType]}`;
-    const storage = db.storage.from(CANTEEN_BANNER_BUCKET);
-    const { data: bucket, error: bucketError } = await db.storage.getBucket(CANTEEN_BANNER_BUCKET);
-    const bucketMissing = bucketError && (bucketError.statusCode === "404" || /bucket not found/i.test(bucketError.message));
-    if (bucketError && !bucketMissing) throw new Error("Could not check the banner image storage bucket.");
-
-    if (!bucket) {
-      const { error: createError } = await db.storage.createBucket(CANTEEN_BANNER_BUCKET, CANTEEN_BANNER_BUCKET_OPTIONS);
-      if (createError && !/already exists|duplicate/i.test(createError.message)) {
-        throw new Error("Banner image storage is not ready. Please contact support.");
-      }
-    } else if (
-      !bucket.public ||
-      bucket.file_size_limit !== CANTEEN_BANNER_BUCKET_OPTIONS.fileSizeLimit ||
-      MENU_IMAGE_TYPES.some((type) => !bucket.allowed_mime_types?.includes(type)) ||
-      bucket.allowed_mime_types?.length !== MENU_IMAGE_TYPES.length
-    ) {
-      const { error: updateError } = await db.storage.updateBucket(CANTEEN_BANNER_BUCKET, CANTEEN_BANNER_BUCKET_OPTIONS);
-      if (updateError) throw new Error("Could not configure secure banner image storage.");
-    }
-
-    const { data: signed, error: signedError } = await storage.createSignedUploadUrl(path);
-    if (signedError || !signed) throw new Error("Could not prepare the banner image upload. Please try again.");
-    return { path, token: signed.token, publicUrl: storage.getPublicUrl(path).data.publicUrl };
-  });
 
 /** Creates a short-lived, one-path upload token only after verifying the approved canteen owner. */
 export const createCanteenMenuImageUpload = createServerFn({ method: "POST" })
@@ -960,6 +916,18 @@ export const approveApplication = createServerFn({ method: "POST" })
     return { code, ownerLoginId, ownerLoginCode, emailSent: email.sent };
   });
 
+/** Owner IDs for the admin's canteen list. The Owner Password Code is only stored as a hash and is never sent. */
+export const listCanteenOwnerIds = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdmin(context);
+    const db = await admin();
+    const { data, error } = await db.from("canteen_owner_credentials").select("canteen_id,login_id");
+    if (error) throw new Error("Could not load the Canteen Owner IDs.");
+    return data;
+  });
+
+/** Emails a new Owner Password Code. The Owner ID stays the same; a canteen without one gets its first ID. */
 export const issueCanteenOwnerCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ canteenId: z.string().uuid() }).parse(input))
@@ -975,7 +943,13 @@ export const issueCanteenOwnerCredentials = createServerFn({ method: "POST" })
     if (applicationError || !canAccessOwnerCanteen(canteen.is_active, application?.status)) throw new Error("Only approved canteens can receive owner credentials.");
     let loginId = "";
     let loginCode = "";
-    for (let attempt = 0; attempt < 10; attempt++) {
+    const { data: current, error: currentError } = await db.from("canteen_owner_credentials").select("login_id").eq("canteen_id", canteen.id).maybeSingle();
+    if (currentError) throw new Error("Could not check the current Owner ID. Please try again.");
+    if (current) {
+      loginId = current.login_id;
+      do loginCode = generateOwnerCredentialPair(canteen.code).loginCode; while (loginCode === loginId);
+    }
+    for (let attempt = 0; attempt < 10 && !loginId; attempt++) {
       const pair = generateOwnerCredentialPair(canteen.code);
       const [{ count: ownerIdCount, error: ownerIdError }, { count: customerCodeCount, error: customerCodeError }] = await Promise.all([
         db.from("canteen_owner_credentials").select("canteen_id", { count: "exact", head: true }).eq("login_id", pair.loginId),
@@ -1424,7 +1398,7 @@ export const joinCanteenByCode = createServerFn({ method: "POST" })
       .eq("code", data.code)
       .maybeSingle();
     if (!c || !c.is_active) throw new Error("This code isn't an approved HUNGRY Z canteen code.");
-    if (c.visibility === "maintenance") throw new Error("This canteen is in maintenance mode right now. Try again later.");
+    if (c.visibility === "maintenance") throw new Error(MAINTENANCE_MESSAGE);
     await setCurrentCanteen(userId, c.id);
     return { name: c.name, university: c.university_name, visibility: c.visibility };
   });
@@ -1447,6 +1421,7 @@ export const joinPublicCanteen = createServerFn({ method: "POST" })
     const userId = await getCustomerUserId(data.accessToken);
     const db = await admin();
     const { data: c } = await db.from("canteens").select("id, visibility, is_active").eq("id", data.id).maybeSingle();
+    if (c?.is_active && c.visibility === "maintenance") throw new Error(MAINTENANCE_MESSAGE);
     if (!c || !c.is_active || c.visibility !== "public") throw new Error("This canteen needs its code to join.");
     await setCurrentCanteen(userId, c.id);
     return { ok: true };
@@ -1468,6 +1443,7 @@ async function priceCart(userId: string, rawLines: { id: string; qty: number }[]
   const { data: p } = await db.from("profiles").select("full_name, role, current_canteen_id").eq("id", userId).maybeSingle();
   if (!p?.current_canteen_id) throw new Error("Join a canteen first.");
   const { data: c } = await db.from("canteens").select("*").eq("id", p.current_canteen_id).maybeSingle();
+  if (c?.is_active && c.visibility === "maintenance") throw new Error(MAINTENANCE_MESSAGE);
   if (!canAcceptOrders(c)) throw new Error("This canteen isn't accepting orders right now.");
   const lines = mergeLines(rawLines);
   if (lines.some((l) => l.qty > 20)) throw new Error("Each item can be ordered 1–20 times.");

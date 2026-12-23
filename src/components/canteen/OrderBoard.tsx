@@ -1,3 +1,4 @@
+import { dashboardDate } from "@/lib/dashboard-language";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, Clock3, MapPin, Plus, Printer, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
 import { LeafletMap } from "@/components/maps/LeafletMap";
@@ -16,7 +17,7 @@ export type CanteenSpot = { address: string; latitude: number; longitude: number
 
 const rupees = (value: number) => `\u20b9${Number(value || 0).toLocaleString("en-IN")}`;
 const typeLabel = (type: string) => type === "parcel" ? "Parcel" : "Dine In";
-export const orderTime = (value: string) => new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+export const orderTime = (value: string) => dashboardDate(value, { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
 function useSecondTicker(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -100,7 +101,7 @@ export function OrderCard({ order, photoOf, selected, highlighted, onSelect, act
   const items = order.lines.reduce((sum, line) => sum + line.qty, 0);
   const shown = order.lines.length > 4 ? order.lines.slice(0, 3) : order.lines;
   return (
-    <article className="co-card co-order" data-stage={stage} data-selected={selected || undefined} data-highlighted={highlighted || undefined} aria-label={`Order ${order.order_number}`} onClick={(event) => { if (!(event.target as HTMLElement).closest(".co-order-foot button")) onSelect(); }}>
+    <article id={`order-${order.id}`} className="co-card co-order" data-stage={stage} data-selected={selected || undefined} data-highlighted={highlighted || undefined} aria-label={`Order ${order.order_number}`} onClick={(event) => { if (!(event.target as HTMLElement).closest(".co-order-foot button")) onSelect(); }}>
       <header className="co-order-head">
         <button type="button" className="co-order-id" aria-pressed={selected} data-no-translate>{order.order_number}</button>
         <span className="co-badge" title="Pickup code"><Ticket aria-hidden="true" /><span className="sr-only">Pickup code</span><b data-no-translate>{order.pickup_code}</b></span>

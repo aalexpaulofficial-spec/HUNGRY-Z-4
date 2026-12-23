@@ -1,27 +1,100 @@
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { translateDashboardText } from "@/lib/dashboard-language";
+import { DASHBOARD_TRANSLATIONS } from "@/lib/dashboard-translations";
+import { LEGAL_DOCUMENTS } from "@/content/legal";
+import { localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
 
-describe("Canteen Dashboard static copy coverage", () => {
-  it("translates static text and accessible labels across all canteen sections", () => {
-    const files = ["src/routes/canteen.tsx", "src/components/canteen/OrderBoard.tsx", "src/components/canteen/CanteenAuthShell.tsx", "src/components/foodexa/CanteenAvailabilityPanel.tsx", "src/components/foodexa/CanteenAnalytics.tsx", "src/components/foodexa/OfflinePOSAnalytics.tsx", "src/components/foodexa/EventCapacityPanel.tsx", "src/components/foodexa/CanteenTemplatePreview.tsx", "src/components/foodexa/FeedbackDialog.tsx", "src/components/foodexa/LegalDialog.tsx", "src/components/foodexa/OrderStatusBadge.tsx", "src/components/ThemeToggle.tsx", "src/lib/back-nav.tsx"];
-    const keepAsIs = new Set(["", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "official@flamesone.com", "www.flamesone.com", "Min", "10", "Counter 1", "min", "Item"]);
-    for (const file of files) {
-      const source = readFileSync(file, "utf8");
-      const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-      const strings = new Set<string>();
-      const visit = (node: ts.Node) => {
-        if (ts.isJsxText(node)) {
-          const value = node.getText(sf).replace(/\s+/g, " ").trim();
-          if (value && /[A-Za-z]/.test(value)) strings.add(value);
-        }
-        if (ts.isJsxAttribute(node) && ["placeholder", "aria-label", "title", "alt"].includes(node.name.getText(sf)) && node.initializer && ts.isStringLiteral(node.initializer)) strings.add(node.initializer.text);
-        ts.forEachChild(node, visit);
-      };
-      visit(sf);
-      const missing = [...strings].filter((value) => !keepAsIs.has(value) && ["hi", "kn"].some((language) => translateDashboardText(value, language as "hi" | "kn") === value));
-      expect(missing, `${file}: ${missing.join(" | ")}`).toEqual([]);
+const SCREENS = [
+  "src/routes/canteen.tsx",
+  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard"].map((name) => `src/components/canteen/${name}.tsx`),
+  ...["CanteenAnalytics", "CanteenAvailabilityPanel", "CanteenLocationPanel", "CanteenOwnerLoginForm", "CanteenVisibilityPanel", "EventCapacityPanel", "FeedbackDialog", "NotificationBell", "OfflinePOSAnalytics", "OrderStatusBadge"].map((name) => `src/components/foodexa/${name}.tsx`),
+  "src/components/maps/LocationPicker.tsx",
+  "src/components/ThemeToggle.tsx",
+  "src/lib/back-nav.tsx",
+  "src/lib/canteen-search.ts",
+];
+/** Names, codes and technical words that read the same in every language. */
+const SAME_EVERYWHERE = new Set(["", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "official@flamesone.com", "www.flamesone.com", "Min", "10", "min", "Item", "Escape", "ArrowDown", "ArrowUp", "AbortError", "Notification", "PushManager", "THANK YOU FOR USING HUNGRY Z", "A FLAMESONE Product"]);
+/** Browser tab texts, and the headings inside downloaded Excel and PDF reports, stay in English. */
+const NOT_ON_SCREEN = /^(Manage (your HUNGRY Z canteen menu and live orders|your canteen menu and orders on HUNGRY Z)\.|HUNGRY Z ONLINE Canteen Analytics|Metric|Value|Period|Report Period|Month|Quantity Sold|Net Revenue \(₹\)|Sales Status|Sold|Zero sales|Ranking|(Best|Least) 7|Order Date|Order Total \(₹\)|Recognized Revenue \(₹\)|Month Growth %|(ONLINE|OFFLINE) (?!Top 5).+|#7 .+)$/;
+const SKIPPED_ATTRIBUTES = /^(className|d|viewBox|id|href|src|type|name|key|value|htmlFor|role|target|rel|style|accept|list|mode|data-.*|inputMode|autoComplete|enterKeyHint|scope|points|fill|stroke|aria-(controls|labelledby|live|haspopup|describedby|current|autocomplete|hidden))$/;
+
+/** Every readable text in a file: page text, labels, and sentences built in code. Values become 7. */
+function textsIn(file: string): string[] {
+  const sf = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const texts = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isTypeNode(node)) return;
+    if (ts.isJsxAttribute(node) && SKIPPED_ATTRIBUTES.test(node.name.getText(sf))) return;
+    if (ts.isJsxText(node)) {
+      const value = node.getText(sf).replace(/\s+/g, " ").trim();
+      if (/[A-Za-z]/.test(value)) texts.add(value);
+    } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      if (/^[A-Z₹+(·. ]/.test(node.text) && /[a-z]{2}|[A-Z]{3}/.test(node.text) && !/^[A-Z][A-Z_0-9]+$|^M\d|[{}<>]|^\.|^ ?\w+-/.test(node.text)) texts.add(node.text.trim());
+    } else if (ts.isTemplateExpression(node)) {
+      const fixed = node.head.text + node.templateSpans.map((span) => span.literal.text).join(" ");
+      if (/[A-Za-z]{3,} |[A-Z][a-z]{2,}/.test(fixed) && !/[<>;]|hungry|\.eq\.|^ · /.test(fixed)) texts.add((node.head.text + node.templateSpans.map((span) => `${/ : "s"$/.test(span.expression.getText(sf)) ? "s" : "7"}${span.literal.text}`).join("")).trim());
     }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return [...texts];
+}
+
+describe("Canteen Dashboard languages", () => {
+  it.each(SCREENS)("has Hindi and Kannada for every text in %s", (file) => {
+    const missing = textsIn(file).filter((text) => !/[\u0900-\u0cff]/.test(text) && !SAME_EVERYWHERE.has(text) && !NOT_ON_SCREEN.test(text)
+      && (["hi", "kn"] as const).some((language) => {
+        const translated = translateDashboardText(text, language);
+        // A text that is only half translated is as wrong as one that is not translated at all.
+        return translated === text || /[a-z]{3}/.test(translated.replace(/HUNGRY Z|Supabase|Razorpay|Excel|official@flamesone\.com|[\w.]*flamesone\.com|\.(csv|xlsx|pdf)/g, ""));
+      }));
+    expect(missing, missing.join("\n")).toEqual([]);
+  });
+
+  it("has Hindi and Kannada for every policy name and description", () => {
+    for (const text of LEGAL_DOCUMENTS.flatMap(({ title, description }) => [title, description])) {
+      expect(translateDashboardText(text, "hi")).not.toBe(text);
+      expect(translateDashboardText(text, "kn")).not.toBe(text);
+    }
+  });
+
+  it("has all three languages, with the same values, in every row and no text twice", () => {
+    const slots = (text: string) => text.match(/\{t?\}/g) ?? [];
+    for (const [english, hindi, kannada] of DASHBOARD_TRANSLATIONS) {
+      expect(hindi, english).toMatch(/[\u0900-\u097f]/);
+      expect(kannada, english).toMatch(/[\u0c80-\u0cff]/);
+      expect(kannada, english).not.toMatch(/[\u0900-\u0963]/);
+      expect([slots(hindi), slots(kannada)], english).toEqual([slots(english), slots(english)]);
+    }
+    const english = DASHBOARD_TRANSLATIONS.map(([text]) => text);
+    expect(english.filter((text, index) => english.indexOf(text) !== index)).toEqual([]);
+  });
+
+  it("keeps names and amounts, and picks the most specific sentence", () => {
+    expect(translateDashboardText("Cancel HZ-100001? The customer will be refunded ₹120 automatically.", "hi")).toBe("HZ-100001 रद्द करें? ग्राहक को ₹120 अपने आप वापस मिल जाएँगे।");
+    expect(translateDashboardText("Order HZ-1 has been paid. Its 10-minute countdown has started.", "kn")).toContain("HZ-1 ಪಾವತಿಯಾಗಿದೆ. 10 ನಿಮಿಷ");
+    expect(translateDashboardText("Could not update Masala Dosa: Please try again.", "hi")).toBe("Masala Dosa अपडेट नहीं हो सका: फिर से कोशिश करें।");
+  });
+
+  it("changes text and labels at once, both ways, and never touches the owner's own words", async () => {
+    document.body.innerHTML = `<button aria-label="Clear search">Reprint</button><p data-no-translate><b>Reprint</b></p>`;
+    const button = document.querySelector("button")!;
+    let stop = localizeDashboard(document.body, "hi");
+    expect([button.textContent, button.getAttribute("aria-label")]).toEqual(["फिर प्रिंट करें", "खोज साफ़ करें"]);
+    const added = document.createElement("i");
+    added.textContent = "Reprint";
+    added.title = "Reprint";
+    document.querySelector("p")!.append(added);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([document.querySelector("b")!.textContent, added.textContent, added.title]).toEqual(["Reprint", "Reprint", "Reprint"]);
+    stop();
+    stop = localizeDashboard(document.body, "kn");
+    expect(button.textContent).toBe("ಮರುಮುದ್ರಿಸಿ");
+    stop();
+    stop = localizeDashboard(document.body, "en");
+    expect([button.textContent, button.getAttribute("aria-label")]).toEqual(["Reprint", "Clear search"]);
+    stop();
   });
 });

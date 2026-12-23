@@ -178,6 +178,7 @@ function RegisterForm() {
         <textarea name="notes" rows={3} maxLength={500} placeholder="Anything else we should know? (optional)" className={field} />
       </div>
       {formErr && <p className="text-sm text-primary-bright sm:col-span-2">{formErr}</p>}
+      <p className="text-xs leading-relaxed text-muted-foreground sm:col-span-2">Before you apply, read the <a className="font-semibold text-primary-bright underline" href="/canteen-owner-terms">Canteen Owner Terms</a> and <a className="font-semibold text-primary-bright underline" href="/privacy">Privacy Policy</a>.</p>
       <button disabled={busy} className="rounded-full bg-primary py-4 text-sm font-semibold text-primary-foreground transition hover:shadow-[0_0_40px_-6px_var(--primary-bright)] disabled:opacity-60 sm:col-span-2">
         {busy ? "Submitting…" : "Submit application"}
       </button>

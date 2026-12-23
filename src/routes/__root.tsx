@@ -1,3 +1,4 @@
+import { isLegalPath } from "@/content/legal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -219,7 +220,7 @@ function FullSiteRootComponent() {
 
   // Customer pages and the landing page have one look only. Show them in it without changing the theme saved for the
   // website or the canteen dashboard, and put that theme back when leaving.
-  const singleThemePage = studentAppContext || pathname === "/privacy" || pathname === "/terms";
+  const singleThemePage = studentAppContext || isLegalPath(pathname);
   const fixedTheme = singleThemePage ? "light" : pathname === "/" ? "dark" : null;
   useEffect(() => {
     if (!fixedTheme) return;
@@ -250,7 +251,7 @@ function FullSiteRootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <BackProvider disabled={standaloneApp && pathname !== "/privacy" && pathname !== "/terms"}>
+      <BackProvider disabled={standaloneApp && !isLegalPath(pathname)}>
         {pathname !== "/canteen" && <BackButton />}
         <Outlet />
         <GlobalLoadingScreen overlay tone={loadingTone} visible={showRouteLoader} />

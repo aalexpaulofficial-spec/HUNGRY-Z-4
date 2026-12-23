@@ -1,15 +1,13 @@
-import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { LogoMark } from "@/components/foodexa/LogoMark";
-import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
-import { privacyPolicy } from "@/content/legal";
+import { LEGAL_DOCUMENTS } from "@/content/legal";
 
 const groups = [
   ["Platform", ["For Students", "For Faculty", "Institutions", "Analytics"]],
   ["Company", ["Start Ordering", "Canteen Portal", "Pricing", "FAQ", "Contact"]],
-  ["Legal", ["Privacy Policy", "Terms & Conditions"]],
 ] as const;
 
 const hrefMap: Record<string, string> = {
@@ -19,7 +17,6 @@ const hrefMap: Record<string, string> = {
   Analytics: "#analytics",
   Pricing: "#pricing",
   FAQ: "https://www.hungryz.in/#faq",
-  "Terms & Conditions": "https://www.hungryz.in/#faq",
   "Start Ordering": "/auth",
   "Canteen Portal": "/register-canteen",
   Contact: "#start",
@@ -27,7 +24,6 @@ const hrefMap: Record<string, string> = {
 
 export function Footer() {
   const navigate = useNavigate();
-  const [legalPage, setLegalPage] = useState<"privacy" | null>(null);
   const logoClicks = useRef(0);
   const clickReset = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -87,38 +83,30 @@ export function Footer() {
             <ul className="mt-5 flex flex-col gap-3">
               {items.map((item) => (
                 <li key={item}>
-                  {item === "Privacy Policy" ? (
-                    <button
-                      type="button"
-                      onClick={() => setLegalPage("privacy")}
-                      className="text-left text-[13px] text-foreground/70 transition-colors duration-300 hover:text-primary-bright"
-                    >
-                      {item}
-                    </button>
-                  ) : (
-                    <a
-                      href={hrefMap[item] ?? "#top"}
-                      className="text-[13px] text-foreground/70 transition-colors duration-300 hover:text-primary-bright"
-                    >
-                      {item}
-                    </a>
-                  )}
+                  <a
+                  href={hrefMap[item] ?? "#top"}
+                  className="text-[13px] text-foreground/70 transition-colors duration-300 hover:text-primary-bright"
+                >
+                  {item}
+                </a>
                 </li>
               ))}
             </ul>
           </nav>
         ))}
+        <nav aria-label="Legal">
+          <p className="text-[10px] tracking-[0.24em] text-muted-foreground/70 uppercase">Legal</p>
+          <ul className="mt-5 flex flex-col gap-3">
+            {LEGAL_DOCUMENTS.map(({ path, title }) => (
+              <li key={path}><Link to={path} className="text-[13px] text-foreground/70 transition-colors duration-300 hover:text-primary-bright">{title}</Link></li>
+            ))}
+          </ul>
+        </nav>
       </div>
       <div className="mx-auto mt-14 flex max-w-7xl flex-col gap-2 px-5 text-[11px] text-muted-foreground/60 sm:flex-row sm:gap-8">
         <span>© {new Date().getFullYear()} HUNGRY Z. All rights reserved.</span>
         <FlamesoneLine className="text-foreground/70" />
       </div>
-      {legalPage && (
-        <LegalDialog
-          legalDocument={privacyPolicy}
-          onClose={() => setLegalPage(null)}
-        />
-      )}
     </footer>
   );
 }

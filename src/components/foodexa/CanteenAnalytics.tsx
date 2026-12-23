@@ -1,3 +1,4 @@
+import { dashboardDate } from "@/lib/dashboard-language";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, FileSpreadsheet, FileText, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -320,10 +321,10 @@ function keyForDate(date: Date, grain: Grain) {
 function displayBucket(key: string, grain: Grain) {
   const date = new Date(`${key}T00:00:00`);
   return grain === "monthly"
-    ? date.toLocaleDateString(undefined, { month: "short", year: "2-digit" })
+    ? dashboardDate(date, { month: "short", year: "2-digit" })
     : grain === "weekly"
-      ? `Week ${date.toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
-      : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      ? `Week ${dashboardDate(date, { day: "numeric", month: "short" })}`
+      : dashboardDate(date, { day: "numeric", month: "short" });
 }
 
 export function CanteenAnalytics({
@@ -954,7 +955,7 @@ export function CanteenAnalytics({
             </button>
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">Showing {formatAnalyticsDateRange(start, end)} (local time)</p>
+        <p className="text-xs text-muted-foreground">Showing {formatAnalyticsDateRange(start, end, dashboardDate)} (local time)</p>
         {preset === "custom" && (
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <label className="grid gap-1">

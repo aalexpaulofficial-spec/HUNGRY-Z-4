@@ -1,3 +1,4 @@
+import { confirmInLanguage, dashboardDate } from "@/lib/dashboard-language";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, CircleX, Clock3, Coins, Layers3, List, MapPin, Store, Ticket, Trash2, Utensils, UsersRound, Wallet, X } from "lucide-react";
@@ -283,7 +284,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
   }
 
   async function deleteEvent(event: EventRow) {
-    if (!window.confirm("Delete this event? It will be removed from both dashboards and student listings. Existing tokens, orders and audit history will be preserved.")) return;
+    if (!confirmInLanguage("Delete this event? It will be removed from both dashboards and student listings. Existing tokens, orders and audit history will be preserved.")) return;
     setError(""); setMessage(""); setBusy(true);
     try {
       await archiveEvent({ data: { eventId: event.id } });
@@ -409,7 +410,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
         const requestedFoodImageKey = menuItems.find((item) => (event.food_requirements[item.name] ?? 0) > 0)?.image ?? menuItems[0]?.image;
         const requestedFoodImage = requestedFoodImageKey ? foodImage(requestedFoodImageKey) : undefined;
         const eventImage = eventLogoUrls[event.id] ?? requestedFoodImage ?? decorativeFoodImage;
-        return <article key={event.id} className={mode === "canteen" ? "hz-canteen-event-card rounded-3xl border border-border bg-card p-4" : "rounded-3xl border border-border bg-card p-5"}>
+        return <article key={event.id} id={`event-${event.id}`} className={mode === "canteen" ? "hz-canteen-event-card rounded-3xl border border-border bg-card p-4" : "rounded-3xl border border-border bg-card p-5"}>
           {mode === "canteen" ? <div className="hz-faculty-event-overview">
             <div className="hz-faculty-event-photo"><img src={eventImage} alt={eventLogoUrls[event.id] ? `${event.name} event logo` : `${event.name} event food`} loading="lazy" /></div>
             <div className="hz-faculty-event-details">
@@ -418,7 +419,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
               <p data-no-translate className="hz-faculty-event-canteen">{canteenName}</p>
               <p className="hz-faculty-event-code">Event Code: <span data-no-translate>{event.event_code}</span></p>
               {event.description && <p data-no-translate className="hz-faculty-event-description">{event.description}</p>}
-              <div className="hz-faculty-event-meta"><span><CalendarDays aria-hidden="true" />{event.event_date ? new Date(`${event.event_date}T00:00:00`).toLocaleDateString() : "Date not set"}</span><span><UsersRound aria-hidden="true" />{event.initial_capacity} Participants</span><span><MapPin aria-hidden="true" />Venue: <b data-no-translate>{event.venue || "Not set"}</b></span></div>
+              <div className="hz-faculty-event-meta"><span><CalendarDays aria-hidden="true" />{event.event_date ? dashboardDate(`${event.event_date}T00:00:00`, { dateStyle: "medium" }) : "Date not set"}</span><span><UsersRound aria-hidden="true" />{event.initial_capacity} Participants</span><span><MapPin aria-hidden="true" />Venue: <b data-no-translate>{event.venue || "Not set"}</b></span></div>
             </div>
           </div> : <>
             {eventLogoUrls[event.id] && <EventLogoImage src={eventLogoUrls[event.id]} alt={`${event.name} event logo`} className="mb-4" />}
@@ -428,7 +429,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
               <span className="rounded-full border border-border px-3 py-1 text-xs font-semibold">{issued}/{event.approved_capacity} tokens issued</span>
             </div>
             {event.description && <p data-no-translate className="mt-3 text-sm text-muted-foreground">{event.description}</p>}
-            <div className="mt-3 grid gap-2 rounded-2xl bg-ink-soft p-3 text-xs sm:grid-cols-3"><p><CalendarDays className="mr-1 inline h-3.5 w-3.5 text-primary" />{event.event_date ? new Date(`${event.event_date}T00:00:00`).toLocaleDateString() : "Date not set"}</p><p><strong>Venue:</strong> <span data-no-translate>{event.venue || "Not set"}</span></p><p><strong>Expected participants:</strong> {event.initial_capacity}</p></div>
+            <div className="mt-3 grid gap-2 rounded-2xl bg-ink-soft p-3 text-xs sm:grid-cols-3"><p><CalendarDays className="mr-1 inline h-3.5 w-3.5 text-primary" />{event.event_date ? dashboardDate(`${event.event_date}T00:00:00`, { dateStyle: "medium" }) : "Date not set"}</p><p><strong>Venue:</strong> <span data-no-translate={event.venue ? true : undefined}>{event.venue || "Not set"}</span></p><p><strong>Expected participants:</strong> {event.initial_capacity}</p></div>
           </>}
           {mode === "canteen" && event.food_request_message && <div className="mt-3 rounded-2xl border border-primary/50 bg-primary/10 p-4 shadow-[0_0_24px_hsl(var(--primary)/0.06)]"><p className="text-[10px] font-bold uppercase tracking-widest text-primary">Faculty instructions</p><p data-no-translate className="mt-1 whitespace-pre-wrap text-base font-medium text-foreground">{event.food_request_message}</p></div>}
           {mode === "canteen" && event.faculty_note && <div className="mt-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3"><p className="text-[10px] font-bold uppercase tracking-widest text-amber-700">Faculty response</p><p data-no-translate className="mt-1 whitespace-pre-wrap text-sm text-foreground">{event.faculty_note}</p></div>}
@@ -483,7 +484,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
             <h4 className="text-sm font-bold">Student additional token requests</h4>
             {studentTokenRequests.filter((request) => request.event_id === event.id).map((request) => <div key={request.id} className="rounded-xl bg-ink-soft p-3">
               <p className="text-sm font-semibold">{request.requested_count} additional token{request.requested_count === 1 ? "" : "s"} · <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${eventStatusClass(request.status)}`}>{eventStatusLabel(request.status)}</span></p>
-              <p className="mt-1 text-[11px] text-muted-foreground">Requested {new Date(request.created_at).toLocaleString()} · account …{request.requester_user_id.slice(-6)}{request.canteen_note ? ` · Canteen: ${request.canteen_note}` : ""}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{`Requested ${dashboardDate(request.created_at)} · account …${request.requester_user_id.slice(-6)}${request.canteen_note ? ` · Canteen: ${request.canteen_note}` : ""}`}</p>
               {mode === "canteen" && request.status === "pending" && <div className="mt-3 space-y-2">
                 <input maxLength={500} placeholder="Optional note for student and faculty" aria-label={`Token request note for ${event.name}`} value={notes[request.id] ?? ""} onChange={(formEvent) => setNotes({ ...notes, [request.id]: formEvent.currentTarget.value })} className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm" />
                 <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => respondToStudentTokenRequest(request, true)} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Approve and issue tokens</button><button type="button" disabled={busy} onClick={() => respondToStudentTokenRequest(request, false)} className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted-foreground disabled:opacity-50">Reject request</button></div>
@@ -713,7 +714,7 @@ function ActualFoodQuantitiesSummary({ requested, facultyMessage, planned, serve
         </div>;
       })}
     </div>
-    <p className="mt-2 text-[10px] text-muted-foreground">Last updated: {updatedAt ? new Date(updatedAt).toLocaleString() : "Not updated yet"}</p>
+    <p className="mt-2 text-[10px] text-muted-foreground">Last updated: {updatedAt ? dashboardDate(updatedAt) : "Not updated yet"}</p>
   </section>;
 }
 

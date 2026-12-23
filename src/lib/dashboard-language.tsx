@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { lookUpSentence, lookUpText } from "@/lib/dashboard-translations";
 
 export type DashboardLanguage = "en" | "hi" | "kn";
+/** Dates and times in the chosen language, always with the digits printed on bills. */
+export const dashboardLocale = (language: DashboardLanguage) => `${language}-IN-u-nu-latn`;
 export const DASHBOARD_LANGUAGES: { value: DashboardLanguage; label: string }[] = [
   { value: "en", label: "English" },
   { value: "hi", label: "हिंदी" },
@@ -9,6 +12,14 @@ export const DASHBOARD_LANGUAGES: { value: DashboardLanguage; label: string }[] 
 ];
 
 const LANGUAGE_STORAGE_KEY = "hungry:language";
+
+/** The language on screen now, for text the page translator cannot reach: dates and the browser's own dialogs. */
+let shownLanguage: DashboardLanguage = "en";
+export function dashboardDate(value: string | number | Date, options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" }): string {
+  return new Date(value).toLocaleString(dashboardLocale(shownLanguage), options);
+}
+/** Asks a yes/no question in the dashboard's language. */
+export const confirmInLanguage = (question: string) => window.confirm(translateDashboardText(question, shownLanguage));
 
 export function readStoredDashboardLanguage(): DashboardLanguage {
   if (typeof window === "undefined") return "en";
@@ -737,9 +748,13 @@ export function translateDashboardText(input: string, language: DashboardLanguag
   const matchWhitespace = input.match(/^(\s*)([\s\S]*?)(\s*)$/)!;
   const [, leading, core, trailing] = matchWhitespace;
   if (leading || trailing) return `${leading}${translateDashboardText(core!, language)}${trailing}`;
+  const listed = lookUpText(input, language);
+  if (listed) return listed;
   if (eventDashboardTranslations[language][input]) return eventDashboardTranslations[language][input]!;
   const dict = dictionaries[language];
   if (dict[input]) return dict[input]!;
+  const sentence = lookUpSentence(input, language, (text) => translateDashboardText(text, language));
+  if (sentence !== null) return sentence;
   const menuCount = input.match(/^MENU \((\d+)\)$/);
   if (menuCount) return `${language === "hi" ? "मेन्यू" : "ಮೆನು"} (${menuCount[1]})`;
   const facultyCount = input.match(/^(• )?FACULTY EVENTS \((\d+) REQUESTS\)$/);
@@ -841,7 +856,7 @@ export function localizeDashboard(root: HTMLElement, language: DashboardLanguage
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return;
     const element = node as HTMLElement;
-    if (element.matches("[data-no-translate],script,style")) return;
+    if (element.closest("[data-no-translate],script,style")) return;
     let originals = originalAttributes.get(element);
     if (!originals) { originals = new Map(); originalAttributes.set(element, originals); }
     let translatedAttributes = lastAttributes.get(element);
@@ -874,6 +889,7 @@ export function LanguageSelect({ language, onChange, className = "" }: { languag
 
 export function useDashboardLanguage(userId: string | null | undefined) {
   const [language, setLanguage] = useState<DashboardLanguage>(readStoredDashboardLanguage);
+  shownLanguage = language;
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const languageChangeVersion = useRef(0);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());

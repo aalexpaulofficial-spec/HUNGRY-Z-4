@@ -5,19 +5,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
 import { z } from "zod";
-import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, Image as ImageIcon, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, Keyboard as KeyboardIcon, MessageSquareText, ShieldCheck, FileText } from "lucide-react";
+import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { CanteenTemplatePreview } from "@/components/foodexa/CanteenTemplatePreview";
-import { DEFAULT_BANNER_CROP, normalizeBannerCrop } from "@/lib/banner-crop";
-import { createCanteenBannerUpload, createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, syncDueOrders } from "@/lib/hungry.functions";
+import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
+import { createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_DELAY_STEPS, ORDER_TYPE_LABELS, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
-import { ORDER_LABELS, type MenuItem } from "@/lib/access";
+import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
 import { cn } from "@/lib/utils";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
 import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginForm";
-import { LanguageSelect, localizeDashboard, useDashboardLanguage } from "@/lib/dashboard-language";
+import { LanguageSelect, confirmInLanguage, dashboardDate, localizeDashboard, useDashboardLanguage } from "@/lib/dashboard-language";
 import { isStandaloneApp } from "@/lib/pwa-install";
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
 import { CanteenAnalytics, type AnalyticsOrder } from "@/components/foodexa/CanteenAnalytics";
@@ -28,13 +27,16 @@ import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { clearSessionState, useSessionState } from "@/lib/session-state";
-import { privacyPolicy, termsConditions } from "@/content/legal";
+import { LEGAL_DOCUMENTS, type LegalDocument } from "@/content/legal";
 import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel";
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
 import { FlamesoneLine, OwnerFreeLine } from "@/components/foodexa/FlamesoneLine";
 import { FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
 import burgerPhoto from "@/assets/oz-burger.webp";
 import platePhoto from "@/assets/oz-plate.webp";
+import { BillReceipt, RECEIPT_ID, fitPageToBill, offlineBillNumber, type OfflinePaymentMethod, type ReceiptBill, type ReceiptPaperWidth } from "@/components/canteen/BillReceipt";
+import { CanteenSearch } from "@/components/canteen/CanteenSearch";
+import type { SearchBill, SearchTarget } from "@/lib/canteen-search";
 import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
 import "@/components/canteen/canteen.css";
 
@@ -218,13 +220,11 @@ function CanteenPage() {
   );
 }
 
-type ReceiptPaperWidth = "auto" | "58" | "80";
 type POSLine = Pick<MenuItem, "id" | "name" | "price" | "image" | "category" | "stock"> & { qty: number };
-type OfflinePaymentMethod = "cash" | "upi" | "card";
 type OfflineSale = { id: string; createdAt: string; lines: POSLine[]; subtotal: number; total: number; paymentMethod: OfflinePaymentMethod; paymentStatus: "paid" | "unpaid"; syncStatus?: "pending" | "synced" };
 type HeldPOSOrder = { id: string; createdAt: string; lines: POSLine[]; paymentMethod?: OfflinePaymentMethod; paymentStatus?: "paid" | "unpaid" };
 type OfflinePOSState = { current: POSLine[]; held: HeldPOSOrder[]; completed: OfflineSale[]; paymentMethod: OfflinePaymentMethod; paymentStatus: "paid" | "unpaid" };
-type ReceiptPrintJob = { kind: "order"; order: Order } | { kind: "test"; counterName: string; createdAt: string } | { kind: "offline"; counterName: string; createdAt: string; orderNumber: string; transactionId: string; lines: { name: string; qty: number; price: number }[]; saleLines: POSLine[]; subtotal: number; total: number; paymentMethod: OfflinePaymentMethod; paymentStatus: "paid" | "unpaid" };
+type ReceiptPrintJob = Exclude<ReceiptBill, { kind: "offline" }> | (Extract<ReceiptBill, { kind: "offline" }> & { transactionId: string; saleLines: POSLine[]; /** Printed before: nothing is recorded again. */ reprint?: boolean });
 type ActiveReceiptPrint = { job: ReceiptPrintJob; paperWidth: ReceiptPaperWidth };
 const printerPreferenceKey = (canteenId: string) => `hungry:printer-preferences:${canteenId}`;
 const offlinePOSStorageKey = (canteenId: string) => `hungry:offline-pos:${canteenId}`;
@@ -263,53 +263,12 @@ function readPrinterPaperWidth(canteenId: string): ReceiptPaperWidth {
   }
 }
 
-function ThermalReceipt({ job, paperWidth }: { job: ReceiptPrintJob; paperWidth: ReceiptPaperWidth }) {
-  const isTest = job.kind === "test";
-  const createdAt = job.kind === "order" ? job.order.created_at : job.createdAt;
-  const counterName = job.kind === "order" ? job.order.counter : job.counterName;
-  const lines = job.kind === "order" ? job.order.lines : job.kind === "offline" ? job.lines : [{ name: "Printer test item", qty: 1, price: 0 }];
-  const collectionCode = job.kind === "order" ? job.order.pickup_code : "1234";
-
-  return (
-    <section id="hungry-thermal-print" className={`hungry-print-only hungry-receipt-paper-${paperWidth}`} aria-label="HUNGRY Z receipt">
-      <header className="hungry-receipt-header">
-        <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z official logo" width="160" height="160" decoding="sync" loading="eager" fetchPriority="high" />
-        <h1>HUNGRY Z</h1>
-        <p>NO QUEUES. SAVE FOOD.</p>
-        <p>SMART CAMPUS FOOD ORDERING</p>
-      </header>
-      {isTest && <p className="hungry-receipt-test-label">TEST RECEIPT — NOT A REAL ORDER</p>}
-      <div className="hungry-receipt-meta">
-        <p><span>Order ID</span><strong>{job.kind === "test" ? "TEST-0001" : job.kind === "offline" ? job.orderNumber : job.order.order_number}</strong></p>
-        <p><span>Order Time</span><strong>{new Date(createdAt).toLocaleString()}</strong></p>
-        <p><span>Counter Name</span><strong>{counterName || "Counter 1"}</strong></p>
-        <p><span>Order Type</span><strong>{job.kind === "test" ? "Dine In" : job.kind === "offline" ? "Offline counter bill" : ORDER_TYPE_LABELS[job.order.order_type as OrderType] ?? "Dine In"}</strong></p>
-        <p><span>Payment Method</span><strong>{job.kind === "test" ? "Pay at Counter" : job.kind === "offline" ? job.paymentMethod.toUpperCase() : orderPaymentMethodLabel(job.order.payment_method)}</strong></p>
-        <p><span>Payment Status</span><strong>{job.kind === "test" ? "Pending" : job.kind === "offline" ? job.paymentStatus.toUpperCase() : orderPaymentStatusLabel(job.order.payment_status)}</strong></p>
-      </div>
-      <div className="hungry-receipt-items">
-        <h2>FOOD ITEMS</h2>
-        {lines.map((line, index) => (
-          <div className="hungry-receipt-item" key={`${line.name}-${index}`}>
-            <strong className="hungry-receipt-item-name">{line.name}</strong>
-            <strong className="hungry-receipt-quantity">x {line.qty}<span>Rs {line.price * line.qty}</span></strong>
-          </div>
-        ))}
-        {job.kind !== "test" && <div className="hungry-receipt-totals"><p><span>Subtotal</span><strong>Rs {job.kind === "offline" ? job.subtotal : job.order.subtotal}</strong></p>{job.kind === "order" && job.order.discount > 0 && <p><span>Discount</span><strong>- Rs {job.order.discount}</strong></p>}<p className="hungry-receipt-total"><span>Total</span><strong>Rs {job.kind === "offline" ? job.total : job.order.total}</strong></p></div>}
-      </div>
-      <footer className="hungry-receipt-code-wrap">
-        {job.kind === "offline" ? <><p>THANK YOU · HUNGRY Z</p><p className="mt-1">Offline counter bill</p></> : <><p>{isTest ? "SAMPLE COLLECTION CODE" : "CUSTOMER COLLECTION CODE"}</p><strong className="hungry-receipt-code">{collectionCode}</strong></>}
-      </footer>
-    </section>
-  );
-}
-
 function OfflinePOSTab({
-  canteenName, menu, current, held, pendingSyncCount, search, category, message, printing, paymentMethod, paymentStatus,
+  menu, current, held, bills, onReprint, pendingSyncCount, search, category, message, printing, paymentMethod, paymentStatus,
   isFullScreen, onToggleFullScreen,
   onSearch, onCategory, onAdd, onQuantity, onHold, onResume, onClear, onPrint, onPaymentMethod, onPaymentStatus,
 }: {
-  canteenName: string; menu: MenuItem[]; current: POSLine[]; held: HeldPOSOrder[]; pendingSyncCount: number; search: string; category: string; message: string; printing: boolean; paymentMethod: OfflinePaymentMethod; paymentStatus: "paid" | "unpaid";
+  menu: MenuItem[]; current: POSLine[]; held: HeldPOSOrder[]; bills: SearchBill[]; onReprint: (bill: SearchBill) => void; pendingSyncCount: number; search: string; category: string; message: string; printing: boolean; paymentMethod: OfflinePaymentMethod; paymentStatus: "paid" | "unpaid";
   isFullScreen: boolean; onToggleFullScreen: () => void;
   onSearch: (value: string) => void; onCategory: (value: string) => void; onAdd: (item: MenuItem) => void; onQuantity: (id: string, delta: number) => void;
   onHold: () => void; onResume: (order: HeldPOSOrder) => void; onClear: () => void; onPrint: () => void; onPaymentMethod: (value: OfflinePaymentMethod) => void; onPaymentStatus: (value: "paid" | "unpaid") => void;
@@ -419,9 +378,9 @@ function OfflinePOSTab({
             <div className="mb-4 flex items-center justify-between gap-3"><div><h4 id="held-orders-title" className="text-sm font-bold">Held orders</h4><p className="mt-1 text-xs text-muted-foreground">Saved bills stay on this device until resumed.</p></div><span className="grid h-9 min-w-9 place-items-center rounded-full bg-muted px-2 text-xs font-bold tabular-nums">{held.length}</span></div>
             {held.length ? <div className="space-y-3">{held.map((order) => {
               const heldTotal = order.lines.reduce((sum, line) => sum + line.qty * line.price, 0);
-              return <article key={order.id} className="rounded-2xl border border-border bg-background p-4 sm:p-5">
+              return <article key={order.id} id={`held-${order.id}`} className="rounded-2xl border border-border bg-background p-4 sm:p-5">
                 <header className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Order ID</p><p className="mt-1 break-all font-mono text-sm font-bold">{order.id}</p><time dateTime={order.createdAt} className="mt-1 block text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleString()}</time></div>
+                  <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Order ID</p><p className="mt-1 break-all font-mono text-sm font-bold">{order.id}</p><time dateTime={order.createdAt} className="mt-1 block text-xs text-muted-foreground">{dashboardDate(order.createdAt)}</time></div>
                   <button type="button" onClick={() => onResume(order)} disabled={!!current.length} className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-black tracking-wide text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40"><Play className="h-4 w-4" /> RESUME</button>
                 </header>
                 <ul className="my-4 divide-y divide-border border-y border-border">
@@ -436,38 +395,54 @@ function OfflinePOSTab({
               </article>;
             })}</div> : <p className="text-[11px] text-muted-foreground">No held bills on this device.</p>}
           </section>
+          {bills.length > 0 && <section className="mt-6 border-t border-border pt-5" aria-labelledby="printed-bills-title">
+            <h4 id="printed-bills-title" className="text-sm font-bold">Printed bills</h4>
+            <p className="mt-1 text-xs text-muted-foreground">Your latest counter bills. Use the search at the top to find older ones.</p>
+            <ul className="mt-3 divide-y divide-border">
+              {bills.map((bill) => <li key={bill.id} id={`bill-${bill.id}`} className="flex items-center gap-3 rounded-lg px-1 py-3">
+                <span data-no-translate className="min-w-0 flex-1"><strong className="block text-sm">{offlineBillNumber(bill.id)}</strong><small className="block truncate text-xs text-muted-foreground">{bill.lines.map((line) => `${line.qty}× ${line.name}`).join(", ")}</small></span>
+                <strong data-no-translate className="shrink-0 text-sm tabular-nums">{`₹${bill.total.toLocaleString("en-IN")}`}</strong>
+                <button type="button" onClick={() => onReprint(bill)} disabled={printing} aria-label={`Reprint ${offlineBillNumber(bill.id)}`} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-border px-3 text-xs font-bold hover:border-primary/50 disabled:opacity-40"><Printer className="h-4 w-4" aria-hidden="true" /> Reprint</button>
+              </li>)}
+            </ul>
+          </section>}
         </aside>
       </div>
     </section>
   );
 }
 
-type CanteenTemplate = { canteen_id: string; banner_image_url: string | null; heading: string; description: string; banner_crop_x: number; banner_crop_y: number; banner_crop_zoom: number; updated_at?: string };
-function normalizeCanteenTemplate(value: Partial<CanteenTemplate> | null | undefined, canteenId: string): CanteenTemplate {
-  const crop = normalizeBannerCrop({ x: value?.banner_crop_x, y: value?.banner_crop_y, zoom: value?.banner_crop_zoom });
-  return {
-    canteen_id: value?.canteen_id ?? canteenId,
-    banner_image_url: value?.banner_image_url ?? null,
-    heading: value?.heading ?? "",
-    description: value?.description ?? "",
-    banner_crop_x: crop.x,
-    banner_crop_y: crop.y,
-    banner_crop_zoom: crop.zoom,
-    ...(value?.updated_at ? { updated_at: value.updated_at } : {}),
-  };
-}
 const uid = () => Math.random().toString(36).slice(2);
 const NEXT: Record<string, string | undefined> = { placed: "preparing", ready: "collected" };
-const BANNER_IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
+/** Scrolls to a record as soon as its page has loaded it, and marks it for a moment. */
+function revealRecord(id: string) {
+  const giveUp = Date.now() + 8000;
+  const look = () => {
+    const found = document.getElementById(id);
+    if (!found) { if (Date.now() < giveUp) window.setTimeout(look, 150); return; }
+    const card = /-title$/.test(id) ? found.closest("section") ?? found : found;
+    card.scrollIntoView({ behavior: "smooth", block: card.clientHeight > window.innerHeight * 0.7 ? "start" : "center" });
+    card.classList.add("co-found");
+    window.setTimeout(() => card.classList.remove("co-found"), 2500);
+  };
+  window.setTimeout(look, 60);
+}
+
+const CANTEEN_TABS = ["overview", "menu", "orders", "pos", "analytics", "events", "notifications", "settings", "help"] as const;
+type CanteenTab = (typeof CANTEEN_TABS)[number];
+/** A page saved on this device may no longer exist; the dashboard then opens on Overview. */
+const isCanteenTab = (value: unknown): value is CanteenTab => CANTEEN_TABS.includes(value as CanteenTab);
 export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificationEventId, onSignOut, language, onLanguageChange }: { canteen: Canteen; ownerUserId: string; notificationOrderId?: string; notificationEventId?: string; onSignOut: () => void; language: "en" | "hi" | "kn"; onLanguageChange: (language: "en" | "hi" | "kn") => void }) {
-  const [tab, setTab] = useSessionState<"overview" | "menu" | "orders" | "pos" | "template" | "analytics" | "events" | "notifications" | "settings" | "help">(`hungry-canteen-dashboard-tab-v2-${canteen.id}`, "overview");
+  const [tab, setTab] = useSessionState<CanteenTab>(`hungry-canteen-dashboard-tab-v2-${canteen.id}`, "overview", isCanteenTab);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
   const [trackOpen, setTrackOpen] = useState(false);
   const closeTrack = useCallback(() => setTrackOpen(false), []);
-  const [menuSearch, setMenuSearch] = useState("");
+  // One search box for the whole dashboard. The Menu and Online Orders pages also narrow their own list with it.
+  const [search, setSearch] = useState("");
+  const [foundBill, setFoundBill] = useState<SearchBill | null>(null);
   const [menuCategory, setMenuCategory] = useState("All");
   const [notificationHost, setNotificationHost] = useState<HTMLElement | null>(null);
   const [spot, setSpot] = useState<CanteenSpot | null | undefined>(undefined);
@@ -490,14 +465,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const [editing, setEditing] = useState<Partial<MenuItem> | null>(null);
   const [foodImageFile, setFoodImageFile] = useState<File | null>(null);
   const [foodImagePreview, setFoodImagePreview] = useState<string | null>(null);
-  const [template, setTemplate] = useState<CanteenTemplate>({ canteen_id: canteen.id, banner_image_url: null, heading: "", description: "", banner_crop_x: 50, banner_crop_y: 50, banner_crop_zoom: 1 });
-  const [templateHeading, setTemplateHeading] = useState("");
-  const [templateDescription, setTemplateDescription] = useState("");
-  const [templateImage, setTemplateImage] = useState<File | null>(null);
-  const [templatePreview, setTemplatePreview] = useState<string | null>(null);
-  const [templateError, setTemplateError] = useState("");
-  const [savingTemplate, setSavingTemplate] = useState(false);
-  const [bannerCrop, setBannerCrop] = useState(DEFAULT_BANNER_CROP);
   useBackStep(tab !== "overview", () => setTab("overview"));
   useBackStep(!!editing, () => setEditing(null));
   useBackStep(trackOpen, closeTrack);
@@ -530,9 +497,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const [err, setErr] = useState("");
   const [orderMsg, setOrderMsg] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState<OrderLane>("new");
-  const [orderSearch, setOrderSearch] = useState("");
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const orderSearchInputRef = useRef<HTMLInputElement>(null);
   const [orderKeyboardOpen, setOrderKeyboardOpen] = useState(false);
   const [orderKeyboardSymbols, setOrderKeyboardSymbols] = useState(false);
   const [orderKeyboardShifted, setOrderKeyboardShifted] = useState(false);
@@ -552,7 +517,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     return counts;
   }, [orders]);
   const filteredOrders = useMemo(() => {
-    const query = orderSearch.trim().toLocaleLowerCase();
+    const query = search.trim().toLocaleLowerCase();
     const list = orders.filter((order) => {
       const searchMatches = !query || [order.order_number, order.customer_name, order.pickup_code, order.payment_method, order.payment_status, ...order.lines.map((line) => line.name)]
         .some((value) => value.toLocaleLowerCase().includes(query));
@@ -561,23 +526,23 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     // Active lanes: the order that must be collected soonest comes first.
     if (orderStatusFilter !== "completed") list.sort((a, b) => (orderCountdownEnd(a) ?? Date.parse(a.created_at)) - (orderCountdownEnd(b) ?? Date.parse(b.created_at)));
     return list;
-  }, [orders, orderStatusFilter, orderSearch]);
+  }, [orders, orderStatusFilter, search]);
   // Opening a notification jumps to that order's tab and highlights its card.
   useEffect(() => {
     if (!notificationOrderId) return;
     const target = orders.find((order) => order.id === notificationOrderId);
     if (!target) return;
     setOrderStatusFilter(orderLane(target));
-    window.setTimeout(() => document.querySelector(`[aria-label="Order ${target.order_number}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 120);
+    revealRecord(`order-${target.id}`);
   }, [notificationOrderId, orders]);
   const [printing, setPrinting] = useState(false);
   const printLock = useRef(false);
   const [ownerFeedbackOpen, setOwnerFeedbackOpen] = useState(false);
-  const [ownerLegalPage, setOwnerLegalPage] = useState<"privacy" | "terms" | null>(null);
+  const [ownerLegalPage, setOwnerLegalPage] = useState<LegalDocument | null>(null);
   const [availability, setAvailability] = useState(canteen);
   const [availabilitySaving, setAvailabilitySaving] = useState(false);
+  const [visibilitySaving, setVisibilitySaving] = useState(false);
   const prepareMenuImageUpload = useServerFn(createCanteenMenuImageUpload);
-  const prepareBannerImageUpload = useServerFn(createCanteenBannerUpload);
   const move = useServerFn(ownerUpdateOrderStatus);
   const delay = useServerFn(ownerDelayOrder);
   const syncDue = useServerFn(syncDueOrders);
@@ -595,6 +560,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   }, [nextDueAt, syncDue]);
   const recordConfirmedPrint = useServerFn(ownerRecordConfirmedBillPrint);
   const saveAvailability = useServerFn(saveCanteenAvailability);
+  const saveVisibility = useServerFn(saveOwnCanteenVisibility);
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const tomorrowStart = new Date(todayStart);
@@ -619,12 +585,14 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     { key: "orders", label: "Online Orders", icon: ShoppingBag, count: activeOrderCount },
     { key: "pos", label: "Offline POS", icon: Receipt },
     { key: "events", label: "Faculty Events", icon: CalendarDays, count: pendingEventRequests },
-    { key: "template", label: "Change Template", icon: ImageIcon },
     { key: "analytics", label: "Analytics", icon: ChartNoAxesCombined },
     { key: "notifications", label: "Notifications", icon: Bell },
     { key: "settings", label: "Settings", icon: Settings },
     { key: "help", label: "Help & Support", icon: CircleHelp },
   ] as const;
+
+  const recentBills = posState.completed.slice(0, 5);
+  const shownBills: SearchBill[] = foundBill && !recentBills.some((bill) => bill.id === foundBill.id) ? [foundBill, ...recentBills] : recentBills;
 
   const photoOf = useDishPhotos(menu);
   // The panel follows the chosen order, or else the one that must be collected soonest.
@@ -632,7 +600,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const chosenOrder = orders.find((order) => order.id === selectedOrderId) ?? null;
   const trackedOrder = tab === "orders" ? chosenOrder ?? filteredOrders[0] ?? null : chosenOrder ?? nextOrder;
   const menuCategories = ["All", ...Array.from(new Set(menu.map((item) => item.category)))];
-  const shownMenu = menu.filter((item) => (menuCategory === "All" || !menuCategories.includes(menuCategory) || item.category === menuCategory) && `${item.name} ${item.category} ${item.description ?? ""}`.toLocaleLowerCase().includes(menuSearch.trim().toLocaleLowerCase()));
+  const shownMenu = menu.filter((item) => (menuCategory === "All" || !menuCategories.includes(menuCategory) || item.category === menuCategory) && `${item.name} ${item.category} ${item.description ?? ""}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   const pageTitle = sidebarSections.find((item) => item.key === tab)?.label ?? "Dashboard";
 
   useEffect(() => {
@@ -655,11 +623,40 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       busy: busyOrder === order.id,
       printing,
       onPrint: () => void startReceiptPrint({ kind: "order", order }),
-      onReprint: () => { if (window.confirm(`Reprint the bill for ${order.order_number}? This does not create another print record or notification.`)) void startReceiptPrint({ kind: "order", order }); },
+      onReprint: () => { if (confirmInLanguage(`Reprint the bill for ${order.order_number}? This does not create another print record or notification.`)) void startReceiptPrint({ kind: "order", order }); },
       onCollected: () => void setStatus(order, "collected"),
       onCancel: () => void setStatus(order, "cancelled"),
       onDelay: (minutes) => void delayOrder(order, minutes),
     };
+  }
+
+  function changeSearch(value: string) {
+    setSearch(value);
+    if (tab === "orders") setSelectedOrderId(null);
+  }
+
+  function openSearchResult(target: SearchTarget) {
+    if (target.type === "action") {
+      if (target.action === "feedback") setOwnerFeedbackOpen(true);
+      else setOwnerLegalPage(LEGAL_DOCUMENTS.find((document) => document.path === target.action) ?? null);
+      return;
+    }
+    if (target.type === "food") { selectSection("menu"); setMenuCategory("All"); revealRecord(`dish-${target.id}`); return; }
+    if (target.type === "held") { selectSection("pos"); revealRecord(`held-${target.id}`); return; }
+    if (target.type === "bill") { selectSection("pos"); setFoundBill(target.bill); revealRecord(`bill-${target.bill.id}`); return; }
+    if (target.type === "event") { selectSection("events"); revealRecord(`event-${target.id}`); return; }
+    if (target.type === "order") {
+      const { order } = target;
+      setOrders((current) => current.some((row) => row.id === order.id) ? current : [...current, order]);
+      selectSection("orders");
+      setOrderStatusFilter(orderLane(order));
+      setSelectedOrderId(order.id);
+      setTrackOpen(true);
+      revealRecord(`order-${order.id}`);
+      return;
+    }
+    selectSection(target.tab);
+    if (target.anchor) revealRecord(target.anchor);
   }
 
   function selectSection(key: typeof sidebarSections[number]["key"]) {
@@ -668,6 +665,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     setProfileOpen(false);
     setTrackOpen(false);
     if (key === "overview") setSelectedOrderId(null);
+    setSearch("");
     window.scrollTo({ top: 0 });
     if (key !== "orders") setOrderKeyboardOpen(false);
     if (key === "orders") void refreshActiveOrderCount();
@@ -873,13 +871,23 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     setPOSMessage("Current bill cleared.");
   }
 
+  /** The pickup counter comes from the dishes on the bill, as it does for online orders. */
+  function counterNames(lines: { id: string }[]) {
+    const names = new Set(lines.map((line) => menu.find((item) => item.id === line.id)?.counter?.trim()).filter(Boolean));
+    return names.size ? [...names].join(", ") : "Counter 1";
+  }
+
+  function reprintPOSBill(bill: SearchBill) {
+    void startReceiptPrint({ kind: "offline", reprint: true, counterName: counterNames(bill.lines), createdAt: bill.createdAt, orderNumber: offlineBillNumber(bill.id), transactionId: bill.id, lines: bill.lines, saleLines: [], subtotal: bill.subtotal, total: bill.total, paymentMethod: bill.paymentMethod, paymentStatus: bill.paymentStatus });
+  }
+
   function printPOSBill() {
     if (!posState.current.length) return;
     const subtotal = posState.current.reduce((sum, line) => sum + line.price * line.qty, 0);
     const createdAt = new Date().toISOString();
     const transactionId = crypto.randomUUID();
-    const orderNumber = `POS-${transactionId.slice(0, 8).toUpperCase()}`;
-    void startReceiptPrint({ kind: "offline", counterName: canteen.name, createdAt, orderNumber, transactionId, lines: posState.current.map(({ name, qty, price }) => ({ name, qty, price })), saleLines: posState.current, subtotal, total: subtotal, paymentMethod: posState.paymentMethod, paymentStatus: posState.paymentStatus });
+    const orderNumber = offlineBillNumber(transactionId);
+    void startReceiptPrint({ kind: "offline", counterName: counterNames(posState.current), createdAt, orderNumber, transactionId, lines: posState.current.map(({ name, qty, price }) => ({ name, qty, price })), saleLines: posState.current, subtotal, total: subtotal, paymentMethod: posState.paymentMethod, paymentStatus: posState.paymentStatus });
   }
 
   async function startReceiptPrint(job: ReceiptPrintJob) {
@@ -888,11 +896,13 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     printLock.current = true;
     setPrinting(true);
     let finished = false;
+    let removePageSize = () => {};
     const clearPrintState = () => {
       if (finished) return;
       finished = true;
       window.removeEventListener("afterprint", finishAfterPrint);
       if (cleanupTimer !== undefined) window.clearTimeout(cleanupTimer);
+      removePageSize();
       printLock.current = false;
       flushSync(() => {
         setPrintJob(null);
@@ -901,8 +911,12 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     };
     const finishAfterPrint = () => {
       clearPrintState();
+      if (job.kind === "offline" && job.reprint) {
+        setPOSMessage(`${job.orderNumber}: print window closed. No new bill was recorded.`);
+        return;
+      }
       if (job.kind === "offline") {
-        if (window.confirm(`Did ${job.orderNumber} print or save as PDF successfully? Confirming clears this bill from the current counter order.`)) {
+        if (confirmInLanguage(`Did ${job.orderNumber} print or save as PDF successfully? Confirming clears this bill from the current counter order.`)) {
           const sale: OfflineSale = { id: job.transactionId, createdAt: job.createdAt, lines: job.saleLines, subtotal: job.subtotal, total: job.total, paymentMethod: job.paymentMethod, paymentStatus: job.paymentStatus, syncStatus: "pending" };
           setPOSState((current) => ({ ...current, current: [], completed: [sale, ...current.completed] }));
           setPOSMessage(`${job.orderNumber} printed and added to this device's OFFLINE POS history.`);
@@ -915,7 +929,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         setOrderMsg("Test print dialog closed. No order or payment data was changed.");
         return;
       }
-      if (!window.confirm(`Did ${job.order.order_number} print or save as PDF successfully? Choose Yes only if the bill was produced. This records a print audit only; it does not change payment or order status.`)) {
+      if (!confirmInLanguage(`Did ${job.order.order_number} print or save as PDF successfully? Choose Yes only if the bill was produced. This records a print audit only; it does not change payment or order status.`)) {
         setOrderMsg("Print was not confirmed. No print record or order/payment change was saved.");
         return;
       }
@@ -951,7 +965,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     const cleanupTimer = window.setTimeout(finishWithoutPrintConfirmation, 60_000);
     try {
       flushSync(() => setPrintJob({ job, paperWidth: receiptPaperWidth }));
-      const logo = document.querySelector<HTMLImageElement>("#hungry-thermal-print .hungry-receipt-header img");
+      const logo = document.querySelector<HTMLImageElement>(`#${RECEIPT_ID} header img`);
       if (!logo) throw new Error("The HUNGRY Z receipt logo is missing.");
       if (!logo.complete) await new Promise<void>((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error("The receipt logo did not finish loading.")), 10000);
@@ -964,7 +978,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       });
       if (!logo.naturalWidth || !logo.naturalHeight) throw new Error("The receipt logo could not be loaded.");
       if (typeof logo.decode === "function") await logo.decode();
+      await document.fonts?.ready;
       await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      removePageSize = fitPageToBill(receiptPaperWidth);
       window.print();
     } catch (cause) {
       clearPrintState();
@@ -977,16 +993,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   useEffect(() => () => {
     if (foodImagePreview) URL.revokeObjectURL(foodImagePreview);
   }, [foodImagePreview]);
-
-  useEffect(() => {
-    if (!templateImage) {
-      setTemplatePreview(null);
-      return;
-    }
-    const previewUrl = URL.createObjectURL(templateImage);
-    setTemplatePreview(previewUrl);
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [templateImage]);
 
   async function delayOrder(o: Order, minutes: 5 | 10 | 15) {
     setBusyOrder(o.id);
@@ -1003,7 +1009,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   }
 
   async function setStatus(o: Order, status: "collected" | "cancelled") {
-    if (status === "cancelled" && !window.confirm(o.payment_method === "razorpay" && o.payment_status === "paid" ? `Cancel ${o.order_number}? The customer will be refunded ₹${o.total} automatically.` : `Cancel ${o.order_number}?`)) return;
+    if (status === "cancelled" && !confirmInLanguage(o.payment_method === "razorpay" && o.payment_status === "paid" ? `Cancel ${o.order_number}? The customer will be refunded ₹${o.total} automatically.` : `Cancel ${o.order_number}?`)) return;
     setBusyOrder(o.id);
     setOrderMsg("");
     const previousStatus = o.status;
@@ -1049,22 +1055,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       if (!error) setOrders((data as unknown as Order[]) ?? []);
       void refreshActiveOrderCount();
     };
-    const loadTemplate = async () => {
-      const { data, error } = await supabase.from("canteen_templates").select("canteen_id,banner_image_url,heading,description,banner_crop_x,banner_crop_y,banner_crop_zoom,updated_at").eq("canteen_id", canteen.id).maybeSingle();
-      if (error) {
-        setTemplateError("Could not load the canteen template. Apply database/007_canteen_template_crop.sql after the earlier migrations and try again.");
-        return;
-      }
-      const loadedTemplate = normalizeCanteenTemplate(data, canteen.id);
-      setTemplate(loadedTemplate);
-      setTemplateHeading(loadedTemplate.heading);
-      setTemplateDescription(loadedTemplate.description);
-      setBannerCrop(normalizeBannerCrop({ x: loadedTemplate.banner_crop_x, y: loadedTemplate.banner_crop_y, zoom: loadedTemplate.banner_crop_zoom }));
-      setTemplateError("");
-    };
     loadMenu();
     loadOrders();
-    loadTemplate();
     const ch = supabase
       .channel(`canteen-${canteen.id}-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "menu_items", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
@@ -1086,19 +1078,16 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         }
         void refreshActiveOrderCount();
       })
-      .on("postgres_changes", { event: "*", schema: "public", table: "canteen_templates", filter: `canteen_id=eq.${canteen.id}` }, loadTemplate)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteens", filter: `id=eq.${canteen.id}` }, (payload) => setAvailability(payload.new as Canteen))
       .subscribe((status) => {
         if (status !== "SUBSCRIBED") return;
         void loadMenu();
         void loadOrders();
-        void loadTemplate();
       });
     const refreshOnResume = () => {
       if (document.visibilityState !== "visible") return;
       void loadMenu();
       void loadOrders();
-      void loadTemplate();
       void refreshActiveOrderCount();
     };
     document.addEventListener("visibilitychange", refreshOnResume);
@@ -1184,62 +1173,13 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     }
   }
 
-  async function saveTemplate(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setTemplateError("");
-    const heading = templateHeading.trim();
-    const description = templateDescription.trim();
-    if (heading.length > 120) return setTemplateError("Keep the heading under 120 characters.");
-    if (description.length > 500) return setTemplateError("Keep the description under 500 characters.");
-
-    setSavingTemplate(true);
-    let uploadedPath: string | null = null;
+  async function updateVisibility(visibility: Visibility) {
+    setVisibilitySaving(true);
     try {
-      let bannerImageUrl = template.banner_image_url;
-      if (templateImage) {
-        const extension = BANNER_IMAGE_TYPES[templateImage.type];
-        if (!extension) throw new Error("Choose a JPG, PNG, WebP, or AVIF banner image.");
-        if (templateImage.size > 8 * 1024 * 1024) throw new Error("Banner images must be 8 MB or smaller.");
-        const uploadTarget = await prepareBannerImageUpload({
-          data: {
-            canteenId: canteen.id,
-            contentType: templateImage.type as "image/jpeg" | "image/png" | "image/webp" | "image/avif",
-          },
-        });
-        uploadedPath = uploadTarget.path;
-        const storage = supabase.storage.from("canteen-home-banners");
-        const { error: uploadError } = await storage.uploadToSignedUrl(uploadedPath, uploadTarget.token, templateImage, {
-          cacheControl: "3600",
-          contentType: templateImage.type,
-        });
-        if (uploadError) throw new Error(`Could not upload the banner image: ${uploadError.message}`);
-        bannerImageUrl = uploadTarget.publicUrl;
-      }
-      const { data, error } = await supabase
-        .from("canteen_templates")
-        .upsert({ canteen_id: canteen.id, banner_image_url: bannerImageUrl, heading, description, banner_crop_x: bannerCrop.x, banner_crop_y: bannerCrop.y, banner_crop_zoom: bannerCrop.zoom }, { onConflict: "canteen_id" })
-        .select("canteen_id,banner_image_url,heading,description,banner_crop_x,banner_crop_y,banner_crop_zoom,updated_at")
-        .single();
-      if (error || !data) throw new Error(error?.message || "Could not save the canteen template.");
-      const savedTemplate = normalizeCanteenTemplate(data, canteen.id);
-      setTemplate(savedTemplate);
-      setTemplateHeading(savedTemplate.heading);
-      setTemplateDescription(savedTemplate.description);
-      setBannerCrop(normalizeBannerCrop({ x: savedTemplate.banner_crop_x, y: savedTemplate.banner_crop_y, zoom: savedTemplate.banner_crop_zoom }));
-      setTemplateImage(null);
-      setTab("template");
-    } catch (error) {
-      if (uploadedPath) {
-        try {
-          const { error: cleanupError } = await supabase.storage.from("canteen-home-banners").remove([uploadedPath]);
-          if (cleanupError) console.warn("Could not remove the unused banner upload", cleanupError);
-        } catch (cleanupError) {
-          console.warn("Could not remove the unused banner upload", cleanupError);
-        }
-      }
-      setTemplateError(error instanceof Error ? error.message : "Could not save the canteen template.");
+      const saved = await saveVisibility({ data: { visibility } });
+      setAvailability((current) => ({ ...current, visibility: saved.visibility }));
     } finally {
-      setSavingTemplate(false);
+      setVisibilitySaving(false);
     }
   }
 
@@ -1336,7 +1276,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   }
 
   async function deleteMenuItem(item: MenuItem) {
-    if (!window.confirm(`Remove ${item.name}?`)) return;
+    if (!confirmInLanguage(`Remove ${item.name}?`)) return;
     if (pendingMenuMutations.has(item.id)) return;
     setPendingMenuMutations((current) => new Set(current).add(item.id));
     setMenuActionError("");
@@ -1373,21 +1313,14 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <button type="button" className="co-round co-burger" aria-label="Open navigation" aria-controls="co-sidebar" aria-expanded={drawerOpen} onClick={() => setDrawerOpen(true)}><MenuIcon aria-hidden="true" /></button>
           <span className="co-back"><BackButton inline /></span>
           <div className="co-title"><h1 id="canteen-page-title">{pageTitle}</h1><span aria-hidden="true">😋</span></div>
-          <form className="co-search" role="search" onSubmit={(event) => { event.preventDefault(); if (tab !== "menu" && tab !== "orders") selectSection("orders"); }}>
-            <Search aria-hidden="true" />
-            {tab === "menu"
-              ? <input type="search" aria-label="Search your menu" placeholder="Search your menu" value={menuSearch} onChange={(event) => setMenuSearch(event.currentTarget.value)} />
-              : <input ref={orderSearchInputRef} type="search" inputMode="search" aria-label="Search by order ID or customer" placeholder="Search orders" value={orderSearch} onChange={(event) => { setOrderSearch(event.currentTarget.value); setSelectedOrderId(null); }} />}
-            {tab === "orders" && <button type="button" className={cn(orderKeyboardOpen && "is-open")} aria-label={orderKeyboardOpen ? "Hide on-screen search keyboard" : "Show on-screen search keyboard"} aria-expanded={orderKeyboardOpen} aria-controls="online-orders-keyboard" onClick={() => setOrderKeyboardOpen((open) => !open)}><KeyboardIcon aria-hidden="true" /></button>}
-            {(tab === "menu" ? menuSearch : orderSearch) && <button type="button" aria-label={tab === "menu" ? "Clear search" : "Clear order search"} onClick={() => { if (tab === "menu") setMenuSearch(""); else { setOrderSearch(""); setSelectedOrderId(null); orderSearchInputRef.current?.focus(); } }}><X aria-hidden="true" /></button>}
-          </form>
+          <CanteenSearch canteenId={canteen.id} language={language} query={search} onQuery={changeSearch} menu={menu} orders={orders} bills={posState.completed} held={posState.held} orderFilter={NOT_ABANDONED_CHECKOUT} onOpen={openSearchResult} {...(tab === "orders" ? { keyboard: { open: orderKeyboardOpen, toggle: () => setOrderKeyboardOpen((value) => !value) } } : {})} />
           <div className="co-header-actions">
             <button type="button" className="co-round co-mail" aria-label="Feedback & Report" title="Feedback & Report" onClick={() => setOwnerFeedbackOpen(true)}><Mail aria-hidden="true" /></button>
             <div className="co-bell"><NotificationBell userId={ownerUserId} language={language} pageHost={tab === "notifications" ? notificationHost : null} /></div>
             <div className="co-profile" ref={profileRef}>
               <button type="button" className="co-profile-button" aria-label="Canteen account" aria-haspopup="true" aria-expanded={profileOpen} onClick={() => setProfileOpen((open) => !open)}><span className={cn("co-avatar", availability.is_active && availability.visibility !== "maintenance" && "is-live")} aria-hidden="true">{(canteen.name.trim()[0] ?? "H").toUpperCase()}</span><span className="co-profile-name"><strong data-no-translate>{canteen.name}</strong><small>Canteen owner</small></span></button>
               {profileOpen && <div className="co-profile-card">
-                <div><strong data-no-translate>{canteen.name}</strong><small data-no-translate>{canteen.university_name}</small><small className="capitalize">{canteen.visibility}</small></div>
+                <div><strong data-no-translate>{canteen.name}</strong><small data-no-translate>{canteen.university_name}</small><small className="capitalize">{availability.visibility}</small></div>
                 <button type="button" className="co-code" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }} aria-label="Copy HUNGRY Z Canteen Code"><span><small>CANTEEN CODE</small><b data-no-translate>{canteen.code}</b></span><em>{canteenCodeCopied ? "COPIED" : "COPY"}</em></button>
                 <div className="co-profile-row"><LanguageSelect language={language} onChange={onLanguageChange} className="co-language" /><ThemeToggle scope="canteen" /></div>
                 <button type="button" className="co-secondary" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
@@ -1396,7 +1329,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           </div>
         </header>
         <div className="co-content" data-tab={tab}>
-        {canteen.visibility === "maintenance" && <p className="co-notice">Your canteen is in maintenance mode — customers can't place orders.</p>}
+        {availability.visibility === "maintenance" && <p className="co-notice" role="status">Your canteen is in maintenance mode — customers can't place orders.</p>}
         {orderMsg && tab === "overview" && <p className="co-notice" role="status">{orderMsg}</p>}
         {tab === "overview" && <div className="co-split">
           <section className="co-overview" aria-label="Dashboard overview">
@@ -1420,12 +1353,11 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               <header><h2 id="recent-online-heading">Recent Online Orders</h2><button type="button" className="co-link" onClick={() => selectSection("orders")}>View all</button></header>
               {!orders.length ? <div className="co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here.</span></div> : <ul>{orders.slice(0, 5).map((order) => <li key={order.id}><button type="button" aria-pressed={trackedOrder?.id === order.id} onClick={() => { setSelectedOrderId(order.id); setTrackOpen(true); }}><FoodPhoto image={order.lines[0] ? photoOf(order.lines[0]) : null} /><span className="co-line-name" data-no-translate><strong>{order.order_number}</strong><small>{order.lines.map((line) => `${line.qty} × ${line.name}`).join(", ")}</small></span><time dateTime={order.created_at} data-no-translate>{orderTime(order.created_at)}</time><b data-no-translate>{`₹${order.total.toLocaleString("en-IN")}`}</b><span className={cn("co-status", `is-${order.status}`)}>{ORDER_LABELS[order.status] ?? order.status}</span></button></li>)}</ul>}
             </section>
-            <section className="co-card co-storefront" aria-label="Student Home Banner"><header><h2>Student Home Banner</h2><button type="button" className="co-link" onClick={() => selectSection("template")}>Edit banner</button></header><div className="co-banner-row">{template.banner_image_url ? <span className="co-banner-photo"><img src={template.banner_image_url} alt="" loading="lazy" style={{ objectPosition: `${template.banner_crop_x}% ${template.banner_crop_y}%` }} /></span> : <span className="co-banner-photo"><ImageIcon aria-hidden="true" /></span>}<div><strong data-no-translate={template.heading ? true : undefined}>{template.heading || "Browse campus food."}</strong><p data-no-translate={template.description ? true : undefined}>{template.description || "Set the image and message students see when they open this canteen."}</p></div></div></section>
           </section>
           <TrackOrderPanel order={trackedOrder} photoOf={photoOf} spot={spot} actions={trackedOrder && orderActions(trackedOrder)} open={trackOpen} onClose={closeTrack} onAddLocation={() => selectSection("settings")} empty={<p>No orders are waiting right now.</p>} />
         </div>}
 
-        {tab === "pos" ? <OfflinePOSTab canteenName={canteen.name} menu={menu} current={posState.current} held={posState.held} pendingSyncCount={posState.completed.filter((sale) => sale.syncStatus !== "synced").length} search={posSearch} category={posCategory} message={posMessage} printing={printing} paymentMethod={posState.paymentMethod} paymentStatus={posState.paymentStatus} isFullScreen={posFullScreen} onToggleFullScreen={() => { void togglePOSFullScreen(); }} onPaymentMethod={(paymentMethod) => setPOSState((current) => ({ ...current, paymentMethod }))} onPaymentStatus={(paymentStatus) => setPOSState((current) => ({ ...current, paymentStatus }))} onSearch={setPOSSearch} onCategory={setPOSCategory} onAdd={addPOSItem} onQuantity={setPOSQuantity} onHold={holdPOSOrder} onResume={resumePOSOrder} onClear={clearPOSOrder} onPrint={printPOSBill} /> : tab === "orders" ? (
+        {tab === "pos" ? <OfflinePOSTab bills={shownBills} onReprint={reprintPOSBill} menu={menu} current={posState.current} held={posState.held} pendingSyncCount={posState.completed.filter((sale) => sale.syncStatus !== "synced").length} search={posSearch} category={posCategory} message={posMessage} printing={printing} paymentMethod={posState.paymentMethod} paymentStatus={posState.paymentStatus} isFullScreen={posFullScreen} onToggleFullScreen={() => { void togglePOSFullScreen(); }} onPaymentMethod={(paymentMethod) => setPOSState((current) => ({ ...current, paymentMethod }))} onPaymentStatus={(paymentStatus) => setPOSState((current) => ({ ...current, paymentStatus }))} onSearch={setPOSSearch} onCategory={setPOSCategory} onAdd={addPOSItem} onQuantity={setPOSQuantity} onHold={holdPOSOrder} onResume={resumePOSOrder} onClear={clearPOSOrder} onPrint={printPOSBill} /> : tab === "orders" ? (
           <div className="co-split co-orders-page">
             <div className="co-orders-main">
             <div className="co-tabs" role="group" aria-label="Filter online orders">
@@ -1437,23 +1369,23 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             </div>
             {orderKeyboardOpen && <div id="online-orders-keyboard" className="co-pos-keyboard co-orders-keyboard" role="group" aria-label="On-screen order search keyboard">
               <div className="co-pos-keyboard-rows">
-                <div className="co-pos-key-row">{(orderKeyboardSymbols ? "!@#$%^&*()" : "1234567890").split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + key); setSelectedOrderId(null); }} className="co-pos-key">{key}</button>)}</div>
-                <div className="co-pos-key-row">{"QWERTYUIOP".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
-                <div className="co-pos-key-row co-pos-key-row-home">{"ASDFGHJKL".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
+                <div className="co-pos-key-row">{(orderKeyboardSymbols ? "!@#$%^&*()" : "1234567890").split("").map((key) => <button key={key} type="button" onClick={() => { setSearch((value) => value + key); setSelectedOrderId(null); }} className="co-pos-key">{key}</button>)}</div>
+                <div className="co-pos-key-row">{"QWERTYUIOP".split("").map((key) => <button key={key} type="button" onClick={() => { setSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
+                <div className="co-pos-key-row co-pos-key-row-home">{"ASDFGHJKL".split("").map((key) => <button key={key} type="button" onClick={() => { setSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}</div>
                 <div className="co-pos-key-row">
                   <button type="button" aria-label="Shift letter case" aria-pressed={orderKeyboardShifted} onClick={() => setOrderKeyboardShifted((shifted) => !shifted)} className="co-pos-key co-pos-key-action">⇧</button>
-                  {"ZXCVBNM".split("").map((key) => <button key={key} type="button" onClick={() => { setOrderSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}
-                  <button type="button" aria-label="Backspace" onClick={() => { setOrderSearch((value) => Array.from(value).slice(0, -1).join("")); setSelectedOrderId(null); }} className="co-pos-key co-pos-key-action">⌫</button>
+                  {"ZXCVBNM".split("").map((key) => <button key={key} type="button" onClick={() => { setSearch((value) => value + (orderKeyboardShifted ? key.toLowerCase() : key)); setSelectedOrderId(null); }} className="co-pos-key">{orderKeyboardShifted ? key.toLowerCase() : key}</button>)}
+                  <button type="button" aria-label="Backspace" onClick={() => { setSearch((value) => Array.from(value).slice(0, -1).join("")); setSelectedOrderId(null); }} className="co-pos-key co-pos-key-action">⌫</button>
                 </div>
                 <div className="co-pos-key-row co-pos-key-row-bottom">
                   <button type="button" onClick={() => setOrderKeyboardSymbols((symbols) => !symbols)} className="co-pos-key co-pos-key-action">{orderKeyboardSymbols ? "ABC" : "123"}</button>
-                  <button type="button" onClick={() => { setOrderSearch((value) => value + " "); setSelectedOrderId(null); }} className="co-pos-key co-pos-key-space">Space</button>
+                  <button type="button" onClick={() => { setSearch((value) => value + " "); setSelectedOrderId(null); }} className="co-pos-key co-pos-key-space">Space</button>
                   <button type="button" aria-label="Hide keypad" onClick={() => setOrderKeyboardOpen(false)} className="co-pos-key co-pos-key-cancel"><X aria-hidden="true" /> Hide Keypad</button>
                 </div>
               </div>
             </div>}
             {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
-            {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here the moment they are paid.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{orderSearch ? "No matching orders." : orderStatusFilter === "new" ? "No new orders right now." : orderStatusFilter === "awaiting" ? "Nothing waiting for collection." : "No completed orders yet."}</p><span>{orderSearch ? "Try another search term." : "Orders move here automatically."}</span></div> : (
+            {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here the moment they are paid.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{search ? "No matching orders." : orderStatusFilter === "new" ? "No new orders right now." : orderStatusFilter === "awaiting" ? "Nothing waiting for collection." : "No completed orders yet."}</p><span>{search ? "Try another search term." : "Orders move here automatically."}</span></div> : (
               <div className="co-grid" aria-label="Online orders">
                 {filteredOrders.map((order) => <OrderCard key={order.id} order={order} photoOf={photoOf} selected={trackedOrder?.id === order.id} highlighted={notificationOrderId === order.id} onSelect={() => { setSelectedOrderId(order.id); setTrackOpen(true); }} actions={orderActions(order)} />)}
               </div>
@@ -1466,6 +1398,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             <div className="co-owner-settings-grid">
               <div className="co-stack">
               <CanteenAvailabilityPanel isActive={availability.is_active} visibility={availability.visibility} settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }} saving={availabilitySaving} onSave={updateAvailability} />
+              <CanteenVisibilityPanel visibility={availability.visibility} saving={visibilitySaving} onSave={updateVisibility} />
         {printerSettingsOpen ? (
           <section id="printer-settings-panel" className="co-printer-settings" aria-labelledby="printer-settings-title">
             <div className="co-printer-settings-heading">
@@ -1488,18 +1421,18 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             </fieldset>
             <div className="co-printer-settings-actions">
               <button type="button" onClick={savePrinterPreferences} className="co-printer-save">Save Receipt Preferences</button>
-              <button type="button" disabled={printing || !printDialogAvailable} onClick={() => startReceiptPrint({ kind: "test", counterName: canteen.name, createdAt: new Date().toISOString() })} className="co-printer-test"><Printer aria-hidden="true" /> Choose Printer / Test Receipt</button>
+              <button type="button" disabled={printing || !printDialogAvailable} onClick={() => startReceiptPrint({ kind: "test", createdAt: new Date().toISOString() })} className="co-printer-test"><Printer aria-hidden="true" /> Choose Printer / Test Receipt</button>
               {printerSettingsMsg && <p role="status">{printerSettingsMsg}</p>}
             </div>
           </section>
         ) : <button type="button" className="co-secondary" onClick={() => setPrinterSettingsOpen(true)}><Printer aria-hidden="true" /> Printer Settings</button>}
               </div>
-              <section className="co-owner-settings-profile" aria-label="Canteen profile">
+              <section id="canteen-profile" className="co-owner-settings-profile" aria-label="Canteen profile">
                 <div className="co-owner-settings-card-icon"><Store aria-hidden="true" /></div>
                 <div className="co-owner-settings-profile-heading"><p>PROFILE</p><h3>{canteen.name}</h3><span>{canteen.university_name}</span></div>
                 <dl>
                   <div><dt>Canteen code</dt><dd>{canteen.code}</dd></div>
-                  <div><dt>Listing visibility</dt><dd className="capitalize">{canteen.visibility}</dd></div>
+                  <div><dt>Listing visibility</dt><dd className="capitalize">{availability.visibility}</dd></div>
                   <div><dt>Account status</dt><dd>{canteen.is_active ? "Active" : "Inactive"}</dd></div>
                 </dl>
                 <button type="button" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }}><Copy aria-hidden="true" /> {canteenCodeCopied ? "Copied" : "Copy canteen code"}</button>
@@ -1508,26 +1441,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             </div>
             <CanteenLocationPanel canteenId={canteen.id} />
           </section>
-        ) : tab === "template" ? (
-          <form onSubmit={saveTemplate} className="co-template-editor">
-            <header className="co-template-editor-header"><span><ImageIcon aria-hidden="true" /></span><div><p>STUDENT STORE FRONT</p><h2 className="display">Student Home Banner</h2><small>Set the image and message students see when they open this canteen.</small></div></header>
-            <div className="co-template-editor-layout">
-              <div className="co-template-edit-fields">
-                <label className="co-template-upload-field">
-                  <span><strong>Banner image</strong><small>JPG, PNG, WebP, or AVIF · Max 8 MB</small></span>
-                  <input type="file" name="templateImage" accept="image/jpeg,image/png,image/webp,image/avif" aria-label="Choose canteen banner image" onChange={(event) => { setTemplateImage(event.currentTarget.files?.[0] ?? null); setBannerCrop(DEFAULT_BANNER_CROP); }} className={cn(field, "file:mr-3 file:rounded-full file:border-0 file:bg-primary file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-foreground")} />
-                </label>
-                <label className="co-template-copy-field"><span>Banner heading <small>Optional</small></span><input name="templateHeading" maxLength={120} value={templateHeading} onChange={(event) => setTemplateHeading(event.currentTarget.value)} placeholder="Browse campus food." className={field} /></label>
-                <label className="co-template-copy-field"><span>Description <small>Optional</small></span><textarea name="templateDescription" maxLength={500} value={templateDescription} onChange={(event) => setTemplateDescription(event.currentTarget.value)} placeholder="Add a short message for students" rows={4} className={field} /></label>
-              </div>
-              <section className="co-template-preview-card" aria-label="Student banner live preview"><header><div><p>LIVE PREVIEW</p><h3>Student dashboard banner</h3></div><span>Preview each size before saving</span></header><CanteenTemplatePreview imageUrl={templatePreview ?? template.banner_image_url} heading={templateHeading} description={templateDescription} canteenName={canteen.name} universityName={canteen.university_name} crop={bannerCrop} onCropChange={setBannerCrop} /></section>
-            </div>
-            {templateError && <p role="alert" className="text-sm text-primary-bright">{templateError}</p>}
-            <div className="co-template-editor-actions">
-              <p>Your existing banner will stay live until you save these changes.</p>
-              <div><button disabled={savingTemplate} className="rounded-full bg-primary px-6 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-60">{savingTemplate ? "Saving template…" : "Save template"}</button><button type="button" disabled={savingTemplate} onClick={() => { setTemplateImage(null); setTemplateError(""); setTab("menu"); }} className="rounded-full border border-border px-6 py-2.5 text-xs text-muted-foreground disabled:opacity-60">Cancel</button></div>
-            </div>
-          </form>
         ) : tab === "analytics" ? (
           <section className="co-analytics" aria-label="Select analytics mode">
             <div className="co-analytics-revenue" aria-label="Today's online, offline, and total revenue">
@@ -1556,10 +1469,10 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             {!menu.length ? <div className="co-card co-empty"><UtensilsCrossed aria-hidden="true" /><p>Your menu is empty. Add your first item — it goes live for customers instantly.</p></div> : !shownMenu.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>No matching dishes</p><span>Try another search or category.</span></div> : null}
             <div className="co-grid is-menu">
               {shownMenu.map((m) => (
-                <article key={m.id} className="co-card co-dish" data-sold-out={!m.available || undefined}>
+                <article key={m.id} id={`dish-${m.id}`} className="co-card co-dish" data-sold-out={!m.available || undefined}>
                   <header className="co-order-head"><h3 className="co-order-id">{m.name}</h3><span className="co-badge"><b data-no-translate>₹{m.price}</b></span><p className="co-order-date"><span className={cn("co-veg", m.veg ? "is-veg" : "is-nonveg")} role="img" aria-label={m.veg ? "Veg" : "Non-veg"} /><span>{m.category}</span>{m.tag && <em data-no-translate>{m.tag}</em>}</p></header>
                   <FoodPhoto image={m.image} className="is-large" />
-                  <dl className="co-band"><div><dt>Preparation time</dt><dd data-no-translate>{m.prep_minutes} Min</dd></div><div><dt>In stock</dt><dd>{m.stock == null ? "Unlimited" : m.stock}</dd></div></dl>
+                  <dl className="co-band"><div><dt>Preparation time</dt><dd>{`${m.prep_minutes} Min`}</dd></div><div><dt>In stock</dt><dd>{m.stock == null ? "Unlimited" : m.stock}</dd></div></dl>
                   <footer className="co-order-foot">
                     <div className="co-dish-tools"><button type="button" disabled={menuSaving} aria-label={`Edit ${m.name}`} onClick={() => { setErr(""); setFoodImageFile(null); setFoodImagePreview(null); setEditing(m); }}><Pencil aria-hidden="true" /></button><button type="button" disabled={pendingMenuMutations.has(m.id)} aria-label={`Delete ${m.name}`} onClick={() => void deleteMenuItem(m)}><Trash2 aria-hidden="true" /></button></div>
                     <button type="button" disabled={pendingMenuMutations.has(m.id)} onClick={() => void toggleMenuAvailability(m)} className={cn("co-outline", m.available ? "is-green" : "is-red")}>{m.available ? <Check aria-hidden="true" /> : <X aria-hidden="true" />} {m.available ? "Available" : "Sold out"}</button>
@@ -1595,9 +1508,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <section className="co-help" aria-label="Canteen owner support and legal information">
             {([
               ["Feedback & Report", "For order, payment and canteen operations support.", MessageSquareText, () => setOwnerFeedbackOpen(true)],
-              ["Privacy Policy", "How HUNGRY Z handles your data.", ShieldCheck, () => setOwnerLegalPage("privacy")],
-              ["Terms & Conditions", "The rules for using HUNGRY Z.", FileText, () => setOwnerLegalPage("terms")],
-            ] as const).map(([label, detail, Icon, open]) => <article key={label} className="co-card co-help-card"><span className="co-metric-icon"><Icon aria-hidden="true" /></span><h2>{label}</h2><p>{detail}</p><button type="button" className="co-outline is-accent" onClick={open} aria-label={label}>Open</button></article>)}
+              ...LEGAL_DOCUMENTS.map((document) => [document.title, document.description, document.path === "/privacy" ? ShieldCheck : FileText, () => setOwnerLegalPage(document)] as const),
+            ] as const).map(([label, detail, Icon, open]) => <article key={label} className="co-card co-help-card"><span className="co-metric-icon"><Icon aria-hidden="true" /></span><h2>{label}</h2><p>{detail}</p><button type="button" className="co-outline is-accent" onClick={open} aria-label={label}>View</button></article>)}
             <article className="co-card co-help-contact"><div><h2>Payment support</h2><p>Include the Order ID and payment reference.</p></div><a className="co-primary" href="mailto:official@flamesone.com"><Mail aria-hidden="true" /> official@flamesone.com</a></article>
             <article className="co-card co-help-contact"><div><h2>HUNGRY Z</h2><p><FlamesoneLine /></p></div><a className="co-secondary" href="https://www.flamesone.com/" target="_blank" rel="noopener">www.flamesone.com</a></article>
           </section>
@@ -1606,8 +1518,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       </main>
 
       {ownerFeedbackOpen && <FeedbackDialog mode="canteen-report" onClose={() => setOwnerFeedbackOpen(false)} />}
-      {ownerLegalPage && <LegalDialog legalDocument={ownerLegalPage === "privacy" ? privacyPolicy : termsConditions} onClose={() => setOwnerLegalPage(null)} themeScope="canteen" />}
-      {printJob && <ThermalReceipt job={printJob.job} paperWidth={printJob.paperWidth} />}
+      {ownerLegalPage && <LegalDialog legalDocument={ownerLegalPage} onClose={() => setOwnerLegalPage(null)} themeScope="canteen" />}
+      {printJob && <BillReceipt bill={printJob.job} canteenName={canteen.name} paperWidth={printJob.paperWidth} language={language} />}
     </div>
   );
 }

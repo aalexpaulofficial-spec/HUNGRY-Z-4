@@ -354,6 +354,16 @@ CREATE PUBLICATION supabase_realtime;`);
 
     await q(`UPDATE canteens SET availability_mode='open' WHERE id=$1`, [c.id]);
 
+    const [beforeMaintenance] = await place(a.id, [{ id: m2.id, qty: 1 }], "dine_in", "razorpay", 20, null, 0, "key-maint-001", "HG-MT1");
+    await q(`UPDATE canteens SET visibility='maintenance' WHERE id=$1`, [c.id]);
+    for (const [method, key] of [["counter", "key-maint-002"], ["razorpay", "key-maint-003"]]) ok((await err(`SELECT * FROM hungry_place_order($1,$2,'X',$3::jsonb,'dine_in',$4,20,null,0,$5,'HG-MT2','1')`, [a.id, c.id, JSON.stringify([{ id: m2.id, qty: 1 }]), method, key]))?.includes("canteen_closed"), `maintenance blocks new ${method} orders in the database`);
+    ok((await q(`SELECT hungry_mark_order_paid($1) r`, [beforeMaintenance.order_id]))[0].r === "paid", "an order placed before maintenance can still be paid");
+    ok(!(await err(`UPDATE orders SET status='preparing' WHERE id=$1`, [beforeMaintenance.order_id])), "the kitchen can carry on with a paid order during maintenance");
+    ok(!!(await err(`UPDATE canteens SET visibility='hidden' WHERE id=$1`, [c.id])), "only public, private and maintenance can be saved");
+    await q(`UPDATE canteens SET visibility='private' WHERE id=$1`, [c.id]);
+    ok(!!(await place(a.id, [{ id: m2.id, qty: 1 }], "dine_in", "counter", 20, null, 0, "key-maint-004", "HG-MT3"))[0].order_id, "a private canteen still takes orders from its own customers");
+    await q(`UPDATE canteens SET visibility='public' WHERE id=$1`, [c.id]);
+
     const [parcelOnline] = await place(a.id, [{ id: m2.id, qty: 1 }], "parcel", "razorpay", 20, null, 0, "key-parcel-01", "HG-P1");
     const parcelOnlineRow = (await q(`SELECT status,payment_status,payment_method,order_type FROM orders WHERE id=$1`, [parcelOnline.order_id]))[0];
     ok(!!parcelOnline.order_id && parcelOnlineRow.status === "pending_payment" && parcelOnlineRow.payment_status === "pending" && parcelOnlineRow.payment_method === "razorpay" && parcelOnlineRow.order_type === "parcel", "parcel + razorpay creates a pending online payment order");

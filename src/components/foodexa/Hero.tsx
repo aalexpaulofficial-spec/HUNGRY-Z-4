@@ -101,7 +101,7 @@ export function Hero() {
               HUNGRY Z
             </span>
             <span>SMART CAMPUS FOOD ORDERING</span>
-            <FlamesoneLine product={false} className="uppercase" />
+            <FlamesoneLine product={false} className="lp-flamesone uppercase" />
           </div>
 
           <h1 data-headline className="display text-[clamp(2.7rem,8.4vw,7.4rem)]">

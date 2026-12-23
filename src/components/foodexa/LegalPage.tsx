@@ -1,10 +1,9 @@
 import { Link, useLocation } from "@tanstack/react-router";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
+import { LEGAL_DOCUMENTS, type LegalDocument } from "@/content/legal";
 import { BackButton, isStudentIntroLegalReturn } from "@/lib/back-nav";
 
-export type LegalSection = { title: string; paragraphs: string[] };
-
-export function LegalPage({ title, intro, sections }: { title: string; intro: string; sections: LegalSection[] }) {
+export function LegalPage({ title, intro, sections }: LegalDocument) {
   const { pathname } = useLocation();
   const introCancel = isStudentIntroLegalReturn(pathname);
   return <main className="hz-rd oz-page oz-legal">
@@ -15,7 +14,6 @@ export function LegalPage({ title, intro, sections }: { title: string; intro: st
         <span className="oz-head-right" />
       </div>
       <h1 className="oz-display">{title}</h1>
-      <p>Last updated: November 19, 2026</p>
       {introCancel && <span className="sr-only">Back cancels and returns to Create Account</span>}
     </header>
     <div className="oz-legal-body">
@@ -25,7 +23,7 @@ export function LegalPage({ title, intro, sections }: { title: string; intro: st
         {section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
       </section>)}
       <p className="rd-legal-intro">Questions, privacy requests, order or payment support: <a href="mailto:official@flamesone.com">official@flamesone.com</a></p>
-      <nav aria-label="Legal pages"><Link to="/privacy" className="rd-btn-outline">Privacy Policy</Link><Link to="/terms" className="rd-btn-outline">Terms &amp; Conditions</Link></nav>
+      <nav aria-label="Legal pages">{LEGAL_DOCUMENTS.map((document) => <Link key={document.path} to={document.path} aria-current={document.path === pathname ? "page" : undefined} className="rd-btn-outline">{document.title}</Link>)}</nav>
       <p className="mt-6 text-center text-xs text-muted-foreground"><FlamesoneLine /></p>
     </div>
   </main>;

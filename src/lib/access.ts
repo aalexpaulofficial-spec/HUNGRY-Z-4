@@ -45,6 +45,8 @@ export const applicationSchema = z.object({
 
 export const visibilities = ["public", "private", "maintenance"] as const;
 export type Visibility = (typeof visibilities)[number];
+/** Shown to customers wherever a canteen in maintenance would otherwise take an order. */
+export const MAINTENANCE_MESSAGE = "This canteen is currently under maintenance. Please check back later.";
 
 /** Only approved, active, non-maintenance canteens accept orders. */
 export function canAcceptOrders(c: {

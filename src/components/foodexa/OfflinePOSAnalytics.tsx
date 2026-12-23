@@ -1,3 +1,4 @@
+import { dashboardDate } from "@/lib/dashboard-language";
 import { useMemo, useState } from "react";
 import { Download, ReceiptText } from "lucide-react";
 import { analyticsDateRange, dateInputLocal, formatAnalyticsDateRange, type AnalyticsPreset } from "@/lib/analytics-date-range";
@@ -75,7 +76,7 @@ export function OfflinePOSAnalytics({ sales }: { sales: Sale[] }) {
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-primary">OFFLINE POS REPORT</p>
           <h2 className="display mt-1 text-2xl">Counter analytics</h2>
-          <p className="mt-1 max-w-2xl text-xs text-muted-foreground">Confirmed OFFLINE POS bills from this browser for {period}. Paid bills count as collected revenue; unpaid bills remain outstanding.</p>
+          <p className="mt-1 max-w-2xl text-xs text-muted-foreground">Confirmed OFFLINE POS bills from this browser for {formatAnalyticsDateRange(start, end, dashboardDate)}. Paid bills count as collected revenue; unpaid bills remain outstanding.</p>
         </div>
         <button type="button" onClick={downloadReport} disabled={!filteredSales.length} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-40 sm:w-auto"><Download className="h-4 w-4" /> Download OFFLINE report (.csv)</button>
       </header>
@@ -109,7 +110,7 @@ export function OfflinePOSAnalytics({ sales }: { sales: Sale[] }) {
       <section className="rounded-3xl border border-border bg-card p-4 sm:p-5" aria-label="OFFLINE bill history">
         <div className="flex items-center gap-2"><ReceiptText className="h-4 w-4 text-primary" /><h3 className="display text-lg">OFFLINE bill history</h3></div>
         {filteredSales.length ? <div className="mt-3 space-y-3">{filteredSales.map((sale) => <article key={sale.id} className="rounded-2xl border border-border bg-background p-4">
-          <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-mono text-xs font-bold">{sale.id} <span className="ml-1 rounded-full bg-primary/10 px-2 py-1 text-[9px] font-black tracking-wider text-primary">OFFLINE</span></p><p className="mt-1 text-[11px] text-muted-foreground">{new Date(sale.createdAt).toLocaleString()}</p></div><div className="text-right"><p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">OFFLINE total</p><p className="text-lg font-black tabular-nums">{money(sale.total)}</p></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-mono text-xs font-bold">{sale.id} <span className="ml-1 rounded-full bg-primary/10 px-2 py-1 text-[9px] font-black tracking-wider text-primary">OFFLINE</span></p><p className="mt-1 text-[11px] text-muted-foreground">{dashboardDate(sale.createdAt)}</p></div><div className="text-right"><p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">OFFLINE total</p><p className="text-lg font-black tabular-nums">{money(sale.total)}</p></div></div>
           <div className="mt-3 space-y-1 border-t border-border pt-3">{sale.lines.map((line, index) => <div key={`${sale.id}-${index}`} className="flex justify-between gap-3 text-xs"><span className="min-w-0 truncate">{line.qty} × {line.name}</span><span className="shrink-0 tabular-nums">{money(line.qty * line.price)}</span></div>)}</div>
           <div className="mt-3 flex flex-wrap justify-between gap-2 text-[10px] font-bold uppercase tracking-wider"><span>OFFLINE {sale.paymentMethod} · {sale.paymentStatus}</span>{sale.paymentStatus === "unpaid" ? <span>OFFLINE amount due {money(sale.total)}</span> : <span>OFFLINE collected {money(sale.total)}</span>}</div>
         </article>)}</div> : <div className="mt-3 rounded-2xl border border-dashed border-border px-4 py-10 text-center"><ReceiptText className="mx-auto h-6 w-6 text-muted-foreground" /><p className="mt-2 text-sm font-bold">No confirmed OFFLINE POS bills for this period</p><p className="mt-1 text-xs text-muted-foreground">Try a wider date range. These records stay in this browser.</p></div>}

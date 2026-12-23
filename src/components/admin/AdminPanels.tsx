@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Banknote, Check, CreditCard, ImageIcon, KeyRound, Mail, MapPin, Store, Ticket, X } from "lucide-react";
+import { Banknote, Check, Copy, CreditCard, ImageIcon, KeyRound, Mail, MapPin, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, rejectApplication, rejectRefund, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
+import { approveApplication, approveRefund, createCoupon, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { REFUND_STATUS_LABELS } from "@/lib/order-rules";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
@@ -106,11 +106,31 @@ export function ApplicationsPanel({ rows, pending, reload }: { rows: Application
 }
 
 /* ---------------- Canteens ---------------- */
+function CopyCode({ label, value }: { label: string; value: string }) {
+  const [state, setState] = useState<"" | "Copied" | "Couldn't copy">("");
+  return (
+    <span className="ad-copy">
+      <span className="ad-code" data-no-translate>{value}</span>
+      <button type="button" aria-label={`Copy ${label}`} onClick={() => {
+        void navigator.clipboard.writeText(value).then(() => setState("Copied"), () => setState("Couldn't copy")).finally(() => window.setTimeout(() => setState(""), 1800));
+      }}>{state === "Copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span role="status">{state || "Copy"}</span></button>
+    </span>
+  );
+}
+
 export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload: () => Promise<void> }) {
   const issue = useServerFn(issueCanteenOwnerCredentials);
   const setVisibility = useServerFn(setCanteenVisibility);
-  const { busy, msg, act, setAsk, dialog } = useActions(reload);
-  const { query, setQuery, found } = useSearch(rows ?? [], (c) => `${c.name} ${c.university_name} ${c.code} ${c.contact_email}`);
+  const listIds = useServerFn(listCanteenOwnerIds);
+  const [ownerIds, setOwnerIds] = useState<Record<string, string> | "failed" | null>(null);
+  const loadIds = useCallback(async () => {
+    try { setOwnerIds(Object.fromEntries((await listIds()).map((row) => [row.canteen_id, row.login_id]))); }
+    catch { setOwnerIds("failed"); }
+  }, [listIds]);
+  useEffect(() => { void loadIds(); }, [loadIds]);
+  const ownerId = (id: string) => ownerIds && ownerIds !== "failed" ? ownerIds[id] ?? "" : "";
+  const { busy, msg, act, setAsk, dialog } = useActions(async () => { await Promise.all([reload(), loadIds()]); });
+  const { query, setQuery, found } = useSearch(rows ?? [], (c) => `${c.name} ${c.university_name} ${c.code} ${ownerId(c.id)} ${c.contact_email}`);
   return (
     <>
       <Notice>{msg}</Notice>
@@ -121,17 +141,21 @@ export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload
           {found.map((c) => (
             <article key={c.id} className="ad-card">
               <header><div><h3>{c.name}</h3><p>{c.university_name}</p></div><Status status={c.owner_user_id ? "approved" : "waiting"}>{c.owner_user_id ? "Dashboard linked" : "Owner not signed in yet"}</Status></header>
-              <Facts items={[["Canteen code", <span className="ad-code" data-no-translate>{c.code}</span>], ["Email", <a href={`mailto:${c.contact_email}`}>{c.contact_email}</a>]]} />
+              <Facts items={[
+                ["Canteen Owner ID", ownerId(c.id) ? <CopyCode label={`Canteen Owner ID for ${c.name}`} value={ownerId(c.id)} /> : ownerIds === null ? "Loading…" : ownerIds === "failed" ? "Couldn't load" : "Not issued yet"],
+                ["Canteen code", <CopyCode label={`canteen code for ${c.name}`} value={c.code} />],
+                ["Owner Password Code", <span className="ad-secret">Hidden for security</span>],
+                ["Email", <a href={`mailto:${c.contact_email}`}>{c.contact_email}</a>]]} />
               <div className="rd-segment" role="group" aria-label={`Who can see ${c.name}`}>
                 {visibilities.map((v) => <button key={v} type="button" disabled={busy === c.id} aria-pressed={c.visibility === v} onClick={() => void act(c.id, async () => { await setVisibility({ data: { id: c.id, visibility: v } }); return `${c.name} set to ${v}.`; })}>{v}</button>)}
               </div>
               <button type="button" className="rd-btn-outline ad-small" disabled={busy === c.id} onClick={() => setAsk({
-                title: "Send new owner credentials?", text: `A new Owner ID and Owner Password Code for ${c.name} will be emailed to ${c.contact_email}. The old ones stop working.`, confirm: "Send",
+                title: "Reset the Owner Password Code?", text: `A new Owner Password Code for ${c.name} will be emailed to ${c.contact_email}. The current code stops working. The Canteen Owner ID stays the same.`, confirm: "Reset and email",
                 run: () => act(c.id, async () => {
                   const r = await issue({ data: { canteenId: c.id } });
-                  return r.emailSent ? `New Canteen Owner ID and Owner Password Code emailed to ${c.contact_email}.` : `Email failed. Share privately with ${c.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}.`;
+                  return r.emailSent ? `New Owner Password Code emailed to ${c.contact_email}.` : `Email failed. Share privately with ${c.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}.`;
                 }),
-              })}><KeyRound aria-hidden="true" />Resend owner credentials</button>
+              })}><KeyRound aria-hidden="true" />Reset Owner Password Code</button>
             </article>
           ))}
         </div>

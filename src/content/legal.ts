@@ -1,35 +1,210 @@
+/**
+ * Every HUNGRY Z policy, in one place. The website pages, the pop-ups in the apps, the footer and the sitemap test
+ * all read this file. Each statement describes what the service does today: change it together with the feature.
+ */
 export type LegalSection = { title: string; paragraphs: string[] };
+export type LegalDocument = { title: string; intro: string; sections: LegalSection[]; path?: string; description?: string };
+
+export const LEGAL_EMAIL = "official@flamesone.com";
 
 export const privacyPolicy = {
+  path: "/privacy",
   title: "Privacy Policy",
-  intro: "This notice describes how HUNGRY Z currently handles information for campus food ordering, payments, canteen operations, faculty events, event participation, support and HUNGRY AI scanning. It applies to student, faculty, guest and canteen-owner accounts and website visitors.",
+  description: "How HUNGRY Z handles account, order, payment, location, event and support information.",
+  intro: "This notice explains what information HUNGRY Z, a FLAMESONE Product, handles when you order campus food, pay, run a canteen, take part in a faculty event or ask for support. It applies to students, faculty, guests, canteen owners and website visitors.",
   sections: [
-    { title: "1. Who this policy covers", paragraphs: ["HUNGRY Z serves students, faculty, guests and approved canteen owners through its website and installable web app. Canteen owners and staff receive the information needed to prepare, manage and hand over orders. Each user should use only the account and canteen access intended for them."] },
-    { title: "2. Information we handle", paragraphs: ["For customer accounts, the service uses details such as name, email address, role, registration number when provided, and the selected canteen. Orders contain order number, items, quantities, prices, discount, order type, counter, pickup code, timestamps, status and payment status. We use these details to place, route, track, fulfil and support an order.", "Faculty event requests may contain the event name and description, date, venue, expected participant count, seven-digit event access code, requested food and quantities, and optional instructions. The canteen's response can include item alternatives, confirmed quantities and prices, an estimated budget, notes and approval/publication status. For event participation, the service associates an eligible account with the event and canteen and records a four-digit token, issue/collection status and timestamps. The QR code displayed to the participant is generated from the event and token identifiers. Faculty and the participating canteen can view event and participation information needed to coordinate and track the event. Published event details are available to users of the participating canteen; pending requests are used in the faculty-canteen review workflow.", "Canteen applications include the owner's name and contact details, canteen name, institution and location, and optional notes. Approved canteen accounts use owner credentials and operational information such as menu, prices and availability. Canteen owners may upload a banner image for their canteen page after approval.", "For online payments, HUNGRY Z uses Razorpay checkout and receives transaction references and payment confirmation/status needed to reconcile an order. Card, UPI or bank credentials are handled by the payment provider; do not send full payment credentials to HUNGRY Z support.", "Maps and location: if you allow it, your phone's location is used on the Payment and Track Order pages to show where you are and the walking route to your canteen. It is used only while that page is open and is not saved by HUNGRY Z. To calculate the route, a position rounded to about 11 metres is sent through our server to the OpenStreetMap-based routing service run by FOSSGIS e.V., without your name or account details. Map images load directly from OpenStreetMap, which receives your IP address as part of that request. You can refuse or turn off location at any time and still order. Canteen owners provide the canteen's address and map position, which HUNGRY Z reviews before showing it to customers."] },
-    { title: "3. How information is used", paragraphs: ["We use information to authenticate users and owners, connect customers to a canteen, process orders, show live order and payment status, verify canteens, handle cancellations and refunds, prevent duplicate checkout, provide support, maintain security, and send transactional or account emails. Completed food orders are also counted to determine HUNGRY AI scan eligibility: one scan usage is earned per 15 completed orders. Event details and participation records are used to review faculty requests, quote and approve food preparation, publish events, issue capacity-limited tokens, verify serving and report progress and expenditure. Refund amount and status are shown in order details, and refund emails are sent when a refund is initiated and when its status changes. For eligible refunds, the usual 5–7 business working day timeline begins after approval and successful refund initiation through Razorpay; the bank and payment provider may affect when the credit appears.", "The website help chat answers common questions in the browser using the question and the selected English, Hindi or Kannada reply language. Chat messages are held in page memory only and are not sent to HUNGRY Z's server or saved as chat history. The browser may store limited settings such as language, cart/session state and printer preferences. The installable web app uses a service worker for application files. These settings are not a substitute for the order and payment records held by the service."] },
-    { title: "4. HUNGRY AI food scanning", paragraphs: ["If you choose to scan a food photo, the image is sent to HUNGRY Z's server for the scan request and forwarded to Google's Gemini service for food recognition. The identified food and estimated portion are used to request nutrition information from USDA FoodData Central. The result is returned to your current scanner view; the current scan flow does not save the image or create a user-visible scan-history entry. The image is processed to complete the request, and we do not store it in the HUNGRY Z application database. Gemini and USDA process requests under their own applicable terms and privacy practices; HUNGRY Z cannot make promises about their independent retention.", "The database schema may contain legacy food-scan rows created by an earlier version of the service. The current scanner does not list or add to that legacy history. Contact support if you need a legacy record reviewed. Nutrition values and serving estimates are informational estimates, can be incomplete or inaccurate, and are not medical, allergy or dietary advice."] },
-    { title: "5. When information is shared", paragraphs: ["Order details are made available to the canteen selected for that order so its staff can prepare and hand it over. For faculty events, event details, food instructions and quotation information are shared between the requesting faculty account and participating canteen. After publication, event information needed to participate is shown to eligible users of that canteen; the event access code is used to request a capacity-limited token. Token and serving records are available to the event faculty and canteen for participation and progress tracking. Payment details necessary to complete or verify an online transaction are shared with Razorpay. Food photos and food-identification requests are sent to Gemini; food names and serving amounts are used for USDA nutrition lookup. Application hosting, database and email providers process information as needed to operate the service. We do not publish customer order details as public content.", "Feedback, reports and ratings are stored with the submitting account and, when applicable, its selected canteen, then sent to official@flamesone.com through the configured email service. Service messages include order, payment, refund and account notifications. We may also provide service news through our social channels; visiting or following those channels is optional and governed by the social platform's own privacy practices."] },
-    { title: "6. Retention and security", paragraphs: ["Account, canteen application, order, payment, refund, HUNGRY AI usage-meter, faculty event request, event quotation, participation token, serving, feedback, rating and report records are held in the service database for service operation, access control, support, dispute handling, reconciliation, security and applicable recordkeeping. The app does not expose an automatic deletion schedule for these records, so they may remain in the service database. Canteen owners may create bill-print audit snapshots with order items, totals, order type, payment details and status when confirming a bill print or PDF save. A print audit does not change payment or collection status. Access is restricted through account and canteen permissions. No online service can guarantee absolute security; protect credentials and never share a one-time password."] },
-    { title: "7. Your choices and requests", paragraphs: ["You can request access to, correction of or deletion of personal information by contacting official@flamesone.com from your account email where possible. We may verify your identity, explain what information is held, and respond subject to applicable law and records needed for payments, refunds, disputes, security or other lawful purposes. You may also raise a privacy grievance through that address. This notice does not limit any rights or remedies available under applicable Indian law."] },
-    { title: "8. External links and campus eligibility", paragraphs: ["HUNGRY Z links to YouTube. Opening that link shares information directly with YouTube under its own terms; HUNGRY Z does not control that service. HUNGRY Z is intended for people permitted to use a participating institution's canteen. Contact us if you believe someone has submitted information inappropriately."] },
-    { title: "9. Changes and contact", paragraphs: ["We may update this notice when the service or its data practices change. The current version and update date appear on this page. Contact official@flamesone.com for privacy questions. This notice describes current operations and does not represent a legal certification or guarantee of compliance."] },
-  ] satisfies LegalSection[],
-};
+    { title: "1. Who this policy covers", paragraphs: ["HUNGRY Z is operated by FLAMESONE as a website and installable web app for people who use a participating campus canteen. Canteens receive the information they need to prepare, manage and hand over orders."] },
+    { title: "2. Information we handle", paragraphs: [
+      "Account: your name, email address, role (student, faculty or guest), registration number if you are a student or faculty member, the canteen you choose, favourites and language. If you continue with Google, Google gives us your name, email address and basic profile details. Passwords are handled by our sign-in provider; HUNGRY Z staff cannot see them.",
+      "Orders: order number, items, quantities, prices, discount, order type, counter, pickup code, times, status and payment status.",
+      "Payments: online payments are made through Razorpay. We receive the payment and refund references, amount and status. Your card, UPI and bank details are entered with Razorpay and are not stored by HUNGRY Z.",
+      "Faculty events: event name, description, date, venue, participant count, seven-digit event access code, requested food and instructions, and an optional logo. The canteen's reply can include quantities, prices and an estimated budget. Participants receive a four-digit token, and we record its status and times.",
+      "Canteen owners: the owner's name, email address, phone number, canteen name, institution, address, map position, canteen photo and notes, and later the menu, prices, opening hours, visibility and bills. The owner password code is stored only in a scrambled form that cannot be read back.",
+      "Support: messages, reports and ratings you send, with your name and email address.",
+      "Technical: our providers process your IP address and browser details to deliver and protect the service. We use a scrambled form of the IP address to limit repeated owner sign-in and upload attempts.",
+    ] },
+    { title: "3. Location", paragraphs: ["If you allow it, your device's location is used on the Payment and Track Order pages to show where you are and the walking route to your canteen. It is used only while that page is open and is not saved by HUNGRY Z. To find the route, a position rounded to about 11 metres is sent through our server to the OpenStreetMap-based routing service run by FOSSGIS e.V., without your name or account details. Map images load directly from OpenStreetMap, which receives your IP address. You can refuse or turn off location at any time and still order."] },
+    { title: "4. Notifications and emails", paragraphs: ["If you turn on notifications, your browser gives us a notification address for that device so we can send order and event updates. You can turn them off in HUNGRY Z or in your browser. We also send emails about your account, orders, payments, refunds and events. These are service messages, not advertising."] },
+    { title: "5. How information is used", paragraphs: [
+      "We use information to sign you in, connect you to a canteen, take and track orders, confirm payments, handle cancellations and refunds, run faculty events, review canteens, give support, prevent misuse and meet legal duties. Refund amount and status are shown in order details.",
+      "The website help chat works inside your browser. Its messages are not sent to HUNGRY Z's server or saved as chat history.",
+      "We do not sell personal information, and we do not use advertising or tracking analytics on HUNGRY Z.",
+    ] },
+    { title: "6. When information is shared", paragraphs: [
+      "With your canteen: your name, role and order details, so staff can prepare and hand over the order. For events, the faculty member and the canteen see the event, quotation and participation details.",
+      "With service providers who process it for us: Supabase (database, sign-in and file storage), Vercel (website hosting), Razorpay (payments and refunds), Resend (email delivery), Google (Google sign-in and fonts), and OpenStreetMap and FOSSGIS (maps and routes). Your browser's own push service delivers notifications.",
+      "With authorities, when the law requires it.",
+      "Some of these providers may process information outside India, under their own terms and the law that applies to them.",
+    ] },
+    { title: "7. Retention and security", paragraphs: ["We keep records while your account is open and afterwards only as described in the Account Deletion & Data Retention Policy. Access is limited by account and canteen: a canteen can see only its own orders, and a customer only their own. No online service can promise complete security, so keep your password and one-time codes private."] },
+    { title: "8. Your choices and rights", paragraphs: [
+      "You can ask to see, correct, update or delete your personal information, withdraw a permission you gave, or raise a complaint. Students, faculty and guests can delete their account in the app. For anything else, email official@flamesone.com from your account's email address. We may need to confirm who you are.",
+      "Withdrawing a permission does not undo what was already done with it, and some records must be kept for payments, disputes or legal reasons. Nothing here limits your rights under Indian law, including the Digital Personal Data Protection Act, 2023 as its provisions come into force.",
+    ] },
+    { title: "9. Young users", paragraphs: ["HUNGRY Z is meant for people allowed to use a participating campus canteen. If you are under 18, use it only with the permission of your parent or guardian. If you believe a child's information was given to us without that permission, contact us and we will review and remove it where required."] },
+    { title: "10. Earlier food-scan feature", paragraphs: ["An earlier version offered a food-photo scan. It is not available now, so no food photos are collected. Usage records from that feature may still exist in some accounts and are removed when the account is deleted."] },
+    { title: "11. Changes and contact", paragraphs: ["We update this notice when the service or its data practices change, and the text on this page is the current one. For privacy questions or complaints, email official@flamesone.com or see the Grievance & Customer Support Policy."] },
+  ],
+} satisfies LegalDocument;
 
 export const termsConditions = {
+  path: "/terms",
   title: "Terms & Conditions",
-  intro: "These terms explain how students, faculty, guests and approved canteen owners use HUNGRY Z for campus ordering, payment, faculty events, event participation, food scanning and canteen operations.",
+  description: "The rules for using HUNGRY Z for campus ordering, payments, faculty events and participation tokens.",
+  intro: "These terms apply when you use HUNGRY Z, a FLAMESONE Product, as a student, faculty member, guest, canteen owner or visitor. The other HUNGRY Z policies form part of them.",
   sections: [
-    { title: "1. Using HUNGRY Z", paragraphs: ["HUNGRY Z provides a platform for eligible campus users to view participating canteen menus, place orders, choose an available payment method, track order status and collect food. Faculty can request and manage canteen-supported campus events, and students can request participation tokens for published events. HUNGRY Z also provides an informational food scan and a website help chat. Canteens manage their menus, availability and fulfilment. By using the service, you agree to use it lawfully and provide accurate information.", "Keep account credentials, seven-digit event access codes and owner access codes private. You are responsible for activity carried out through your signed-in account. Contact support promptly if you believe your account was accessed without permission."] },
-    { title: "2. Menus, availability and food", paragraphs: ["Menu items, prices, counters, preparation estimates and availability are provided by the participating canteen and may change. HUNGRY Z cannot guarantee an item remains available until the order is accepted. Tell the canteen directly about allergies or dietary needs before ordering; do not rely on a menu description as a guarantee that food is free from allergens or cross-contact."] },
-    { title: "3. Order type and collection", paragraphs: ["Select Dine In or Parcel during checkout. Either order type can use Pay at Counter or an available UPI / online checkout option. Online options appear only when currently enabled. Review the selected canteen, items, quantities, order type, counter, total and payment method before placing the order.", "A submitted order is not the same as collection. Follow the live status and show the order's collection code at the counter. The canteen updates preparation and collection status. Do not share a collection code except with canteen staff when collecting that order."] },
-    { title: "4. Payments and confirmation", paragraphs: ["Pay at Counter orders remain unpaid until counter staff explicitly confirm payment. Online payments are marked paid only after the payment provider's confirmation is verified by HUNGRY Z. A payment screen, screenshot, browser return or print receipt alone is not proof of payment.", "If money appears to have been deducted but the HUNGRY Z order or payment is not confirmed, do not pay again until you have checked the status. Email official@flamesone.com with your Order ID and payment reference/UPI transaction ID. Never email an OTP, password or full card number."] },
-    { title: "5. Cancellations and refunds", paragraphs: ["An online order awaiting payment may be cancelled from its order details when that option is available. If the canteen cancels a paid Razorpay order before preparation begins, HUNGRY Z automatically initiates a full refund to the original payment method. Customer refund requests remain subject to eligibility review. Refunds are sent through Razorpay, and eligible refunds generally take 5–7 business working days to appear after successful initiation; timing can vary by Razorpay, your bank and payment method. Order details show the refund amount and current status, and HUNGRY Z emails you when the refund is initiated and when its status changes. A request or processing status does not mean the refund is complete: it is marked refunded only after payment gateway confirmation. Contact official@flamesone.com with your Order ID for help. Applicable statutory consumer rights remain available."] },
-    { title: "6. Canteen owner responsibilities", paragraphs: ["Canteen owners must provide accurate application and business details, protect owner credentials, keep menu and availability information current, handle orders and collection codes only for fulfilment, and follow applicable food-safety, consumer, tax and payment obligations. Owners must not mark an online payment paid without verified provider confirmation. Counter payment must be confirmed by staff only after it has actually been received."] },
-    { title: "7. Faculty events and student tokens", paragraphs: ["Faculty may submit event details, participant estimates, a seven-digit event access code, food requests and optional instructions to the selected canteen. The canteen may accept or reject the request, quote available food and alternatives with quantities and prices, and provide an estimated budget. Faculty may request quotation changes or approve the quotation. The event is available for participation only after the canteen confirms and publishes it following faculty approval.", "An eligible signed-in user associated with the participating canteen may enter the event code to request one four-digit participation token and QR code for a published event. Tokens are limited by the event's approved capacity and are subject to availability. Event tokens are for event participation; they are not food orders, payment, or a substitute for the normal menu, cart or checkout. Canteen staff verify tokens when serving. Faculty and canteen event counts, budget estimates and recorded food quantities are operational tracking information; estimated budget is not a payment request or a guarantee of final expenditure."] },
-    { title: "8. HUNGRY AI and nutrition information", paragraphs: ["HUNGRY AI SCAN is available to signed-in Student, Faculty and Guest accounts. One scan usage is earned for every 15 completed food orders on that account; completed orders count after collection, or after the customer confirms receipt for an order using the printed-bill workflow. Earned scan usages are tied to the account and tracked in the service. HUNGRY AI SCAN processes food photos to identify foods and estimate portions, then requests nutrition information from USDA FoodData Central. Version 1.0 is available now; HUNGRYZ NUTRI Version 2.0 and HUNGRYZ INSIGHT Version 3.0 are marked coming soon and are not available for use. Scanner results are estimates for general information only, may be inaccurate or unavailable, and are not medical, allergy or dietetic advice. Check ingredients and nutrition with the canteen or a qualified professional before relying on them."] },
-    { title: "9. Social channels and promotions", paragraphs: ["Links to YouTube open a third-party service subject to its own terms and privacy practices. Subscribing is optional. Coupon announcements may be made through our channels, but a coupon or discount is available only when expressly offered with its own terms; comments or subscriptions do not automatically create a coupon or entitlement."] },
-    { title: "10. Availability, liability and applicable law", paragraphs: ["We work to keep HUNGRY Z available, but maintenance, connectivity, provider outages or technical issues may interrupt the service. Canteens control food preparation, ingredients, prices, availability and fulfilment. To the extent permitted by law, HUNGRY Z is not responsible for third-party acts, network interruptions, inaccurate canteen listings or decisions made solely from estimated scanner information. Nothing in these terms excludes or restricts liability, consumer rights or remedies that cannot lawfully be excluded. These terms are interpreted under applicable Indian law, subject to any mandatory legal rights and jurisdiction available to users.", "Do not misuse the platform, interfere with its operation, submit false orders, attempt to access another account or canteen, or use another person's payment or account information without permission. Event tokens are associated with the account that requested them; use the event code for its published event and follow the canteen's token-verification instructions."] },
-    { title: "11. Support and updates", paragraphs: ["For account, order, payment, refund, event or operational issues, contact official@flamesone.com. These terms describe current operations and do not represent a legal certification or guarantee of compliance. Terms may be updated as the service changes; the current version and update date are shown on this page. Continued use after an update means you have had the opportunity to review the current terms, subject to any legal notice or consent requirements that apply."] },
-  ] satisfies LegalSection[],
-};
+    { title: "1. Using HUNGRY Z", paragraphs: [
+      "HUNGRY Z lets people who may use a participating campus canteen see its menu, place orders, pay, follow their order and collect it. Faculty can also arrange events with their canteen, and participants can request event tokens.",
+      "Give accurate details, use only your own account, and keep your password, pickup codes and event codes private. You are responsible for what is done through your account. Tell us quickly if you think someone else has used it.",
+    ] },
+    { title: "2. Who sells the food", paragraphs: ["HUNGRY Z is the platform. The canteen you order from prepares and sells the food and is responsible for its menu, prices, ingredients, quality, availability and handover. Always ask the canteen directly about allergies or dietary needs before you order."] },
+    { title: "3. Orders and collection", paragraphs: [
+      "Choose Dine In or Parcel, and check the canteen, items, quantities, total and payment method before you order. HUNGRY Z does not deliver food: you collect your order at the canteen counter.",
+      "An online order reaches the canteen after its payment is confirmed. The ready time shown is an estimate. Show your pickup code or QR at the counter when you collect, and do not share it with anyone else.",
+      "A canteen can be closed, private or under maintenance. New orders are not accepted while it is closed or under maintenance; orders already placed continue.",
+    ] },
+    { title: "4. Payments", paragraphs: ["You can pay online through Razorpay when that option is shown, or at the counter. A screenshot or a returned payment screen is not proof of payment: an order is paid only when Razorpay's confirmation is verified or counter staff record the payment. The Payment Policy has the details."] },
+    { title: "5. Cancellations and refunds", paragraphs: ["If a canteen cancels a paid online order, a full refund starts automatically. Customer refund requests remain subject to eligibility review. A request or processing status does not mean the refund is complete: it is shown as refunded only after payment gateway confirmation. The Refund & Cancellation Policy has the details."] },
+    { title: "6. Faculty events and tokens", paragraphs: [
+      "Faculty can send a canteen an event request with a seven-digit code, participant count and food needs. The canteen may accept, decline or send a quotation. Faculty may request quotation changes or approve the quotation. The canteen then publishes the event.",
+      "A signed-in user of that canteen can enter the event code to get one four-digit token and QR code, up to the event's approved capacity. Event tokens are for taking part in the event: they are not food orders, payment or a replacement for checkout. Budgets shown are estimates, not payment requests.",
+    ] },
+    { title: "7. Coupons", paragraphs: ["A coupon works only while it is active and only under the conditions shown with it, such as a minimum order value, dates or number of uses. It cannot be exchanged for cash."] },
+    { title: "8. Fair use", paragraphs: ["Do not place false orders, try to reach another person's or canteen's account, use someone else's payment details without permission, copy or interfere with the service, or use it for anything unlawful. We may limit or close an account that does this."] },
+    { title: "9. Availability", paragraphs: ["We work to keep HUNGRY Z running, but maintenance, internet problems or a provider's outage can interrupt it. Features may change over time."] },
+    { title: "10. Liability and law", paragraphs: ["To the extent the law allows, HUNGRY Z is not responsible for a canteen's food or conduct, for third-party services, or for losses that could not reasonably be expected. Nothing in these terms removes a right or remedy that the law gives you as a consumer. These terms follow the laws of India."] },
+    { title: "11. Changes and contact", paragraphs: ["We may update these terms as the service changes. The text on this page is the current one, and we will ask for your agreement again where the law requires it. Questions: official@flamesone.com."] },
+  ],
+} satisfies LegalDocument;
+
+export const refundPolicy = {
+  path: "/refund-policy",
+  title: "Refund & Cancellation Policy",
+  description: "When HUNGRY Z orders can be cancelled, how refunds are made and how long they take.",
+  intro: "How cancellations and refunds work for food ordered through HUNGRY Z, a FLAMESONE Product.",
+  sections: [
+    { title: "1. Unpaid online orders", paragraphs: ["You can cancel an online order from its details while it is waiting for payment. If the payment is not completed within one minute, the order is cancelled automatically. Nothing is charged for an order that was never paid."] },
+    { title: "2. Money taken after an order was cancelled", paragraphs: ["If your bank completes a payment after its order was cancelled or expired, HUNGRY Z starts a full refund automatically once Razorpay confirms the payment. You do not need to pay again or send a request."] },
+    { title: "3. Cancelled by the canteen", paragraphs: ["A canteen can cancel an order before it is collected, for example if an item runs out. If you paid online, a full refund to your original payment method starts automatically."] },
+    { title: "4. Asking for a refund", paragraphs: ["For an online order that is paid and not yet collected, you can request a refund from the order's details and give your reason. HUNGRY Z reviews each request, taking into account whether the food was already prepared. A request is not an approval: we email you if it is declined, with the reason when one is recorded."] },
+    { title: "5. Problems after collection", paragraphs: ["If food was wrong, missing or unsafe, tell the canteen at the counter straight away and email official@flamesone.com with your Order ID and, if you can, a photo. We will review it with the canteen."] },
+    { title: "6. Orders paid at the counter", paragraphs: ["To cancel a Pay at Counter order, speak to the canteen before it is prepared. Money paid at the counter is returned by the canteen, not through Razorpay."] },
+    { title: "7. How long a refund takes", paragraphs: ["Approved refunds go back through Razorpay to the payment method you used, usually within 5–7 business working days after the refund starts. Your bank can take longer. Order details show the amount and current status, and we email you when the refund starts and when its status changes. It is shown as refunded only after payment gateway confirmation."] },
+    { title: "8. Faculty events", paragraphs: ["Event tokens are not paid for in HUNGRY Z, so they have no refund. Event costs and changes are agreed between the faculty member and the canteen."] },
+    { title: "9. Help", paragraphs: ["Email official@flamesone.com with your Order ID and payment reference. This policy does not reduce any right you have under Indian consumer law."] },
+  ],
+} satisfies LegalDocument;
+
+export const paymentPolicy = {
+  path: "/payment-policy",
+  title: "Payment Policy",
+  description: "How online and counter payments work on HUNGRY Z, and what to do if a payment fails.",
+  intro: "How you pay for orders on HUNGRY Z, a FLAMESONE Product, and how each payment is confirmed.",
+  sections: [
+    { title: "1. Ways to pay", paragraphs: ["Online: UPI, cards and other methods that Razorpay offers for your payment. At the counter: pay the canteen's staff directly when you collect. The app shows which options are available for your order."] },
+    { title: "2. Prices and charges", paragraphs: ["Prices are in Indian Rupees and are set by the canteen. The total, including any discount, is shown before you pay. HUNGRY Z does not add a platform fee to customer orders. Ask the canteen if you need a tax invoice."] },
+    { title: "3. Online payments", paragraphs: ["Razorpay handles online payments on its own secure checkout. HUNGRY Z never sees or stores your full card number, UPI PIN, CVV or bank password, and will never ask for them or for a one-time code."] },
+    { title: "4. When an order counts as paid", paragraphs: ["We mark an online order as paid only after checking Razorpay's confirmation on our server. Then the order goes to the canteen. A screenshot, a message from your bank or the end of the payment screen is not enough. A counter order is paid when staff record that they received the money."] },
+    { title: "5. If a payment fails or is unclear", paragraphs: ["Do not pay again straight away. Open the order and check its status first, because confirmation can take a moment. If money left your account but the order is not confirmed, it is either confirmed automatically or refunded. If neither happens, email official@flamesone.com with your Order ID and payment or UPI reference."] },
+    { title: "6. Bills", paragraphs: ["The canteen can print a bill for your order. A bill shows what was ordered and the payment status recorded at that time."] },
+    { title: "7. Unauthorised payments", paragraphs: ["If you see a payment you did not make, contact your bank or payment app at once, then tell us."] },
+  ],
+} satisfies LegalDocument;
+
+export const cookiePolicy = {
+  path: "/cookie-policy",
+  title: "Cookie Policy",
+  description: "What HUNGRY Z stores in your browser, why, and how to clear it.",
+  intro: "HUNGRY Z, a FLAMESONE Product, keeps small pieces of information in your browser so the website and apps work. We do not use advertising or tracking cookies.",
+  sections: [
+    { title: "1. What we store in your browser", paragraphs: [
+      "Mostly we use your browser's local storage, which works like a cookie but stays on your device.",
+      "Needed to work: your sign-in session, cart, open page, unfinished forms and any payment waiting to be confirmed.",
+      "Your choices: language, theme, printer paper size, and whether the app is installed.",
+      "Working offline: app files, fonts and logos, the last menu, and, for canteen owners, Offline POS bills that have not yet been sent to our database.",
+      "Notifications: if you turn them on, your browser keeps a notification address for that device.",
+    ] },
+    { title: "2. Other services", paragraphs: ["Razorpay's checkout and Google sign-in may set their own cookies when you use them. Fonts load from Google and map images from OpenStreetMap, which receive your IP address. YouTube opens only if you follow its link. Each has its own policy."] },
+    { title: "3. Your control", paragraphs: ["You can clear this information in your browser's site settings at any time. You will be signed out, and your cart and choices will be reset. Canteen owners should connect to the internet and let Offline POS bills finish syncing first, because bills that have not synced would be lost."] },
+    { title: "4. Changes and contact", paragraphs: ["If we ever add optional cookies, we will update this policy and ask for your choice first. Questions: official@flamesone.com."] },
+  ],
+} satisfies LegalDocument;
+
+export const canteenOwnerTerms = {
+  path: "/canteen-owner-terms",
+  title: "Canteen Owner Terms",
+  description: "The responsibilities of canteens that take orders through HUNGRY Z.",
+  intro: "These terms apply to canteens that apply to join or use the HUNGRY Z Canteen Dashboard, a FLAMESONE Product. They add to the Terms & Conditions.",
+  sections: [
+    { title: "1. Joining", paragraphs: ["Apply with true details about yourself, your canteen, its address and map position. HUNGRY Z reviews each application and may ask for more information, approve it or decline it. You must have the right to run the canteen and your institution's permission to sell there. There is currently no subscription fee for canteens."] },
+    { title: "2. Your login", paragraphs: ["Keep your Canteen Owner ID and password code private and share them only with staff you trust. You are responsible for what is done with them. If they may have been seen by someone else, ask us at once for a reset: the old password code stops working."] },
+    { title: "3. Food, licences and law", paragraphs: ["You prepare and sell the food. You must hold the licences or registrations you need, including under the Food Safety and Standards Act, 2006, and follow food-safety, hygiene, labelling, consumer, labour and tax laws. You are responsible for telling customers truthfully about ingredients and allergens."] },
+    { title: "4. Menu, prices and availability", paragraphs: ["Keep dishes, photos, prices, stock, preparation times and opening hours correct. Use only photos you are allowed to use. The price shown when a customer orders is the price you must honour."] },
+    { title: "5. Visibility and maintenance", paragraphs: ["You choose whether your canteen is public, private or under maintenance. Private hides it from the public list and new customers need your canteen code. Maintenance pauses new orders only: you must still complete, or cancel and refund, orders already placed."] },
+    { title: "6. Orders", paragraphs: ["Prepare confirmed orders on time, check the pickup code before handing over food, and mark an order collected only when it has been. Cancel only when you have a real reason. If you cancel an order paid online, the customer is refunded in full automatically."] },
+    { title: "7. Payments", paragraphs: [
+      "Record a counter payment only after you have received the money. Never tell a customer to pay again for an order that already shows as paid.",
+      "Online payments are collected through HUNGRY Z's Razorpay account. The app does not pay canteens automatically: how and when online sales, less refunds, are paid to you is set out in your separate written arrangement with FLAMESONE.",
+    ] },
+    { title: "8. Offline POS and bills", paragraphs: ["Offline POS bills are saved on your device and sent to our database when it is online. Do not clear the browser before they sync. HUNGRY Z bills are order receipts. If tax law requires you to issue a tax invoice, you must issue it yourself."] },
+    { title: "9. Faculty events", paragraphs: ["Reply to event requests fairly, quote prices you can honour, publish only events you can serve, and check each token when serving."] },
+    { title: "10. Customer information", paragraphs: ["You see customer names and orders only to prepare, hand over and support those orders. Do not copy, sell, share or use them for advertising, and tell us immediately if they may have leaked."] },
+    { title: "11. Pausing or ending", paragraphs: ["You can stop using HUNGRY Z at any time by emailing us after completing open orders and refunds. We may pause or remove a canteen for unsafe food, false details, misuse or breaking the law or these terms, and will tell you the reason unless the law prevents it."] },
+    { title: "12. Contact", paragraphs: ["Email official@flamesone.com or use Feedback & Report in your dashboard."] },
+  ],
+} satisfies LegalDocument;
+
+export const dataRetentionPolicy = {
+  path: "/data-retention",
+  title: "Account Deletion & Data Retention Policy",
+  description: "How to delete a HUNGRY Z account, what is removed and what is kept.",
+  intro: "How to delete your HUNGRY Z account, what is removed, and what must be kept. HUNGRY Z is a FLAMESONE Product.",
+  sections: [
+    { title: "1. Deleting a student, faculty or guest account", paragraphs: ["Sign in, open You, choose Delete Account and confirm. Deletion is immediate and cannot be undone. We email you a confirmation."] },
+    { title: "2. When you must wait", paragraphs: ["You cannot delete the account while you have an order in progress, a refund being processed, an upcoming faculty event you created, or an unused event token or pending token request. Finish or cancel these first."] },
+    { title: "3. What is deleted", paragraphs: ["Your sign-in, name, email address and registration number in your profile, favourites, language choice, notifications and notification addresses, support messages, event tokens and past faculty events you created."] },
+    { title: "4. What is kept", paragraphs: ["Order, payment, refund and coupon-use records are kept for accounts, disputes and legal duties, with your name on orders replaced by “Deleted account”. Bill-print records and records of the emails we sent can also remain. Razorpay and your bank keep their own payment records."] },
+    { title: "5. Canteen accounts", paragraphs: ["Canteen owners can ask for deletion by emailing official@flamesone.com from the registered address, after completing open orders and refunds. Order and payment records are kept as above."] },
+    { title: "6. How long we keep records", paragraphs: ["Information stays while your account is open. Records kept after deletion are held only as long as they are needed for accounts, tax, disputes, security or the law. They are not deleted on an automatic schedule today; you can email us to ask about a record."] },
+    { title: "7. Information on your own device", paragraphs: ["Clear HUNGRY Z's site data in your browser, or uninstall the app, to remove what is stored on your device. The Cookie Policy explains what that includes."] },
+    { title: "8. If you cannot sign in", paragraphs: ["Email official@flamesone.com from your account's email address. We will confirm it is you before deleting anything."] },
+  ],
+} satisfies LegalDocument;
+
+export const disclaimer = {
+  path: "/disclaimer",
+  title: "Disclaimer",
+  description: "The limits of the information shown on HUNGRY Z.",
+  intro: "Please keep these points in mind when you use HUNGRY Z, a FLAMESONE Product.",
+  sections: [
+    { title: "1. Food and allergies", paragraphs: ["Food is prepared and sold by the canteen, not by HUNGRY Z or FLAMESONE. Menus, photos and vegetarian or non-vegetarian labels come from the canteen. A photo may differ from the dish you receive. If you have an allergy or medical condition, ask the canteen before you order."] },
+    { title: "2. Times and availability", paragraphs: ["Preparation and ready times are estimates, and a dish can sell out."] },
+    { title: "3. Maps and walking routes", paragraphs: ["Maps and routes use OpenStreetMap data and your device's location, which can be wrong or out of date. Follow signs, campus rules and your own judgement."] },
+    { title: "4. Verified canteens", paragraphs: ["“Verified” means HUNGRY Z reviewed the canteen's application. It is not a food-safety certificate or a guarantee of quality."] },
+    { title: "5. Event budgets", paragraphs: ["Event quotations, budgets and served quantities are planning figures from the faculty member and the canteen."] },
+    { title: "6. Other services", paragraphs: ["Razorpay, Google, OpenStreetMap, YouTube and other linked services are run by others under their own terms."] },
+    { title: "7. Your legal rights", paragraphs: ["Nothing here excludes responsibility that the law does not allow us to exclude, or any consumer right you have in India."] },
+    { title: "8. Contact", paragraphs: ["Questions about this disclaimer: official@flamesone.com."] },
+  ],
+} satisfies LegalDocument;
+
+export const grievancePolicy = {
+  path: "/grievance",
+  title: "Grievance & Customer Support Policy",
+  description: "How to get help from HUNGRY Z or raise a complaint.",
+  intro: "How to get help with HUNGRY Z, a FLAMESONE Product, and how to raise a complaint.",
+  sections: [
+    { title: "1. Contact", paragraphs: ["Email: official@flamesone.com. In the app: Report an Issue or Feedback in the You page, or Feedback & Report in the Canteen Dashboard. Company website: www.flamesone.com."] },
+    { title: "2. What to include", paragraphs: ["Your name, Order ID, canteen, what happened and, for a payment, the payment or UPI reference. Never send a password, one-time code, UPI PIN or full card number."] },
+    { title: "3. Food and counter problems", paragraphs: ["Speak to the canteen first when you can: staff can usually put things right at once. If that does not work, or food was unsafe, write to us. We will take it up with the canteen."] },
+    { title: "4. Formal complaints", paragraphs: ["Write “Grievance” in the subject of an email to official@flamesone.com. We work to the time limits in the Consumer Protection (E-Commerce) Rules, 2020: complaints are acknowledged within 48 hours and resolved within one month of being received."] },
+    { title: "5. Privacy complaints", paragraphs: ["Use the same address for a complaint about your personal information, and write “Privacy” in the subject."] },
+    { title: "6. If you are not satisfied", paragraphs: ["You can use any remedy the law gives you, including the National Consumer Helpline (1915 or consumerhelpline.gov.in), a consumer commission, or the authority responsible for data protection."] },
+  ],
+} satisfies LegalDocument;
+
+/** Order used in the footer, on every legal page and inside the policy pop-ups. */
+export const LEGAL_DOCUMENTS = [privacyPolicy, termsConditions, refundPolicy, paymentPolicy, cookiePolicy, canteenOwnerTerms, dataRetentionPolicy, disclaimer, grievancePolicy] as const;
+export type LegalPath = (typeof LEGAL_DOCUMENTS)[number]["path"];
+const paths = new Set<string>(LEGAL_DOCUMENTS.map(({ path }) => path));
+export const isLegalPath = (pathname: string) => paths.has(pathname);

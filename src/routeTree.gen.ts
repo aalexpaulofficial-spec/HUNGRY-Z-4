@@ -14,7 +14,14 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CanteenRouteImport } from './routes/canteen'
+import { Route as CanteenOwnerTermsRouteImport } from './routes/canteen-owner-terms'
+import { Route as CookiePolicyRouteImport } from './routes/cookie-policy'
+import { Route as DataRetentionRouteImport } from './routes/data-retention'
+import { Route as DisclaimerRouteImport } from './routes/disclaimer'
+import { Route as GrievanceRouteImport } from './routes/grievance'
+import { Route as PaymentPolicyRouteImport } from './routes/payment-policy'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as RefundPolicyRouteImport } from './routes/refund-policy'
 import { Route as RegisterCanteenRouteImport } from './routes/register-canteen'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as TermsRouteImport } from './routes/terms'
@@ -48,9 +55,44 @@ const CanteenRoute = CanteenRouteImport.update({
   path: '/canteen',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CanteenOwnerTermsRoute = CanteenOwnerTermsRouteImport.update({
+  id: '/canteen-owner-terms',
+  path: '/canteen-owner-terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CookiePolicyRoute = CookiePolicyRouteImport.update({
+  id: '/cookie-policy',
+  path: '/cookie-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DataRetentionRoute = DataRetentionRouteImport.update({
+  id: '/data-retention',
+  path: '/data-retention',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DisclaimerRoute = DisclaimerRouteImport.update({
+  id: '/disclaimer',
+  path: '/disclaimer',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrievanceRoute = GrievanceRouteImport.update({
+  id: '/grievance',
+  path: '/grievance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PaymentPolicyRoute = PaymentPolicyRouteImport.update({
+  id: '/payment-policy',
+  path: '/payment-policy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundPolicyRoute = RefundPolicyRouteImport.update({
+  id: '/refund-policy',
+  path: '/refund-policy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterCanteenRoute = RegisterCanteenRouteImport.update({
@@ -101,7 +143,14 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
   '/canteen': typeof CanteenRoute
+  '/canteen-owner-terms': typeof CanteenOwnerTermsRoute
+  '/cookie-policy': typeof CookiePolicyRoute
+  '/data-retention': typeof DataRetentionRoute
+  '/disclaimer': typeof DisclaimerRoute
+  '/grievance': typeof GrievanceRoute
+  '/payment-policy': typeof PaymentPolicyRoute
   '/privacy': typeof PrivacyRoute
+  '/refund-policy': typeof RefundPolicyRoute
   '/register-canteen': typeof RegisterCanteenRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
@@ -116,7 +165,14 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
   '/canteen': typeof CanteenRoute
+  '/canteen-owner-terms': typeof CanteenOwnerTermsRoute
+  '/cookie-policy': typeof CookiePolicyRoute
+  '/data-retention': typeof DataRetentionRoute
+  '/disclaimer': typeof DisclaimerRoute
+  '/grievance': typeof GrievanceRoute
+  '/payment-policy': typeof PaymentPolicyRoute
   '/privacy': typeof PrivacyRoute
+  '/refund-policy': typeof RefundPolicyRoute
   '/register-canteen': typeof RegisterCanteenRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
@@ -133,7 +189,14 @@ export interface FileRoutesById {
   '/admin': typeof AdminRoute
   '/auth': typeof AuthRoute
   '/canteen': typeof CanteenRoute
+  '/canteen-owner-terms': typeof CanteenOwnerTermsRoute
+  '/cookie-policy': typeof CookiePolicyRoute
+  '/data-retention': typeof DataRetentionRoute
+  '/disclaimer': typeof DisclaimerRoute
+  '/grievance': typeof GrievanceRoute
+  '/payment-policy': typeof PaymentPolicyRoute
   '/privacy': typeof PrivacyRoute
+  '/refund-policy': typeof RefundPolicyRoute
   '/register-canteen': typeof RegisterCanteenRoute
   '/reset-password': typeof ResetPasswordRoute
   '/terms': typeof TermsRoute
@@ -150,7 +213,14 @@ export interface FileRouteTypes {
     | '/admin'
     | '/auth'
     | '/canteen'
+    | '/canteen-owner-terms'
+    | '/cookie-policy'
+    | '/data-retention'
+    | '/disclaimer'
+    | '/grievance'
+    | '/payment-policy'
     | '/privacy'
+    | '/refund-policy'
     | '/register-canteen'
     | '/reset-password'
     | '/terms'
@@ -165,7 +235,14 @@ export interface FileRouteTypes {
     | '/admin'
     | '/auth'
     | '/canteen'
+    | '/canteen-owner-terms'
+    | '/cookie-policy'
+    | '/data-retention'
+    | '/disclaimer'
+    | '/grievance'
+    | '/payment-policy'
     | '/privacy'
+    | '/refund-policy'
     | '/register-canteen'
     | '/reset-password'
     | '/terms'
@@ -181,7 +258,14 @@ export interface FileRouteTypes {
     | '/admin'
     | '/auth'
     | '/canteen'
+    | '/canteen-owner-terms'
+    | '/cookie-policy'
+    | '/data-retention'
+    | '/disclaimer'
+    | '/grievance'
+    | '/payment-policy'
     | '/privacy'
+    | '/refund-policy'
     | '/register-canteen'
     | '/reset-password'
     | '/terms'
@@ -198,7 +282,14 @@ export interface RootRouteChildren {
   AdminRoute: typeof AdminRoute
   AuthRoute: typeof AuthRoute
   CanteenRoute: typeof CanteenRoute
+  CanteenOwnerTermsRoute: typeof CanteenOwnerTermsRoute
+  CookiePolicyRoute: typeof CookiePolicyRoute
+  DataRetentionRoute: typeof DataRetentionRoute
+  DisclaimerRoute: typeof DisclaimerRoute
+  GrievanceRoute: typeof GrievanceRoute
+  PaymentPolicyRoute: typeof PaymentPolicyRoute
   PrivacyRoute: typeof PrivacyRoute
+  RefundPolicyRoute: typeof RefundPolicyRoute
   RegisterCanteenRoute: typeof RegisterCanteenRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   TermsRoute: typeof TermsRoute
@@ -245,11 +336,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CanteenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/canteen-owner-terms': {
+      id: '/canteen-owner-terms'
+      path: '/canteen-owner-terms'
+      fullPath: '/canteen-owner-terms'
+      preLoaderRoute: typeof CanteenOwnerTermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cookie-policy': {
+      id: '/cookie-policy'
+      path: '/cookie-policy'
+      fullPath: '/cookie-policy'
+      preLoaderRoute: typeof CookiePolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/data-retention': {
+      id: '/data-retention'
+      path: '/data-retention'
+      fullPath: '/data-retention'
+      preLoaderRoute: typeof DataRetentionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/disclaimer': {
+      id: '/disclaimer'
+      path: '/disclaimer'
+      fullPath: '/disclaimer'
+      preLoaderRoute: typeof DisclaimerRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grievance': {
+      id: '/grievance'
+      path: '/grievance'
+      fullPath: '/grievance'
+      preLoaderRoute: typeof GrievanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/payment-policy': {
+      id: '/payment-policy'
+      path: '/payment-policy'
+      fullPath: '/payment-policy'
+      preLoaderRoute: typeof PaymentPolicyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refund-policy': {
+      id: '/refund-policy'
+      path: '/refund-policy'
+      fullPath: '/refund-policy'
+      preLoaderRoute: typeof RefundPolicyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register-canteen': {
@@ -328,7 +468,14 @@ const rootRouteChildren: RootRouteChildren = {
   AdminRoute: AdminRoute,
   AuthRoute: AuthRoute,
   CanteenRoute: CanteenRoute,
+  CanteenOwnerTermsRoute: CanteenOwnerTermsRoute,
+  CookiePolicyRoute: CookiePolicyRoute,
+  DataRetentionRoute: DataRetentionRoute,
+  DisclaimerRoute: DisclaimerRoute,
+  GrievanceRoute: GrievanceRoute,
+  PaymentPolicyRoute: PaymentPolicyRoute,
   PrivacyRoute: PrivacyRoute,
+  RefundPolicyRoute: RefundPolicyRoute,
   RegisterCanteenRoute: RegisterCanteenRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   TermsRoute: TermsRoute,
