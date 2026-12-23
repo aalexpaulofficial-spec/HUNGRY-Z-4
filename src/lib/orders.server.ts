@@ -9,11 +9,12 @@ import {
   captureRazorpayPayment,
   createRazorpayOrder,
   createRazorpayRefund,
+  fetchRazorpayOrderPayments,
   fetchRazorpayPayment,
   razorpayKeys,
   type RzpPayment,
 } from "@/lib/razorpay.server";
-import { rupeesToPaise } from "@/lib/order-rules";
+import { paymentSecondsLeft, rupeesToPaise } from "@/lib/order-rules";
 
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type OrderLine = { id: string; name: string; price: number; qty: number };
@@ -200,6 +201,7 @@ export async function checkoutParams(order: Order) {
     currency: "INR" as const,
     keyId,
     testMode,
+    expiresIn: paymentSecondsLeft(order.created_at),
     prefill: { name: who.name, email: who.email },
   };
 }
@@ -265,18 +267,87 @@ export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpa
   const paymentRowId = await upsertPayment(order, pay, p.signatureVerified);
   if (pay.status !== "captured") return { state: "processing", orderId: order.id };
 
-  const { data: result, error } = await db.rpc("hungry_mark_order_paid", { p_order: order.id });
-  if (error) throw new Error(`Could not update order: ${error.message}`);
+  const marked = await db.rpc("hungry_mark_order_paid", { p_order: order.id });
+  if (marked.error) throw new Error(`Could not update order: ${marked.error.message}`);
+  let result = marked.data;
+  if (result === "order_cancelled") {
+    // Paid just after the time limit: put the order back if the canteen can still make it.
+    const restored = await db.rpc("hungry_restore_paid_order", { p_order: order.id });
+    if (restored.error) throw new Error(`Could not update order: ${restored.error.message}`);
+    result = restored.data;
+  }
   if (result === "paid" || result === "already_paid") {
     const email = await sendOrderConfirmation(order.id);
     return { state: "paid", orderId: order.id, emailSent: email.skipped ? undefined : email.sent && email.ownerSent };
   }
-  if (result === "order_cancelled") {
-    // Paid after the order expired or was cancelled — return the money automatically.
+  if (result === "refund") {
+    // Paid too late, or after the customer cancelled or ordered again — return the money automatically.
     await refundLatePayment(order, paymentRowId);
     return { state: "refunding", orderId: order.id };
   }
   throw new Error("Order could not be confirmed.");
+}
+
+export type OrderPaymentCheck = {
+  state: "paid" | "processing" | "refunding" | "cancelled" | "unpaid";
+  /** The customer's latest attempt while the order is unpaid. "created" means it is still in progress. */
+  attempt?: { status: string; method: string | null };
+};
+
+/**
+ * Asks Razorpay whether this order has been paid and confirms it if so. It needs nothing from the
+ * customer's browser, so an order is recovered even when the payment window or the app closed
+ * before reporting back. Safe to call repeatedly.
+ */
+export async function syncOrderPayment(order: Order): Promise<OrderPaymentCheck> {
+  if (order.payment_status === "paid") return { state: "paid" };
+  if (order.payment_status === "refund_pending" || order.payment_status === "refunded") return { state: "refunding" };
+  const unpaid = order.status === "cancelled" ? "cancelled" as const : "unpaid" as const;
+  if (order.payment_method !== "razorpay" || !order.razorpay_order_id) return { state: unpaid };
+  const attempts = await fetchRazorpayOrderPayments(order.razorpay_order_id);
+  const paid = attempts.find((p) => p.status === "captured") ?? attempts.find((p) => p.status === "authorized");
+  if (paid) {
+    const outcome = await confirmOnlinePayment({ razorpayOrderId: order.razorpay_order_id, razorpayPaymentId: paid.id, signatureVerified: false });
+    if (outcome.state !== "failed") return { state: outcome.state };
+  }
+  const latest = attempts.find((p) => p.status === "created") ?? attempts[0];
+  return { state: unpaid, ...(latest ? { attempt: { status: latest.status, method: latest.method ?? null } } : {}) };
+}
+
+/**
+ * Checks an order with Razorpay and, once its time to pay is over, cancels it if it is still unpaid.
+ * If Razorpay cannot be reached this throws and the order is left alone, to be checked again.
+ */
+export async function settleOrderPayment(order: Order, timeUp = false): Promise<OrderPaymentCheck & { secondsLeft: number }> {
+  const check = await syncOrderPayment(order);
+  const secondsLeft = paymentSecondsLeft(order.created_at);
+  // With timeUp the database clock decides, so a small difference between servers never delays it.
+  if (check.state !== "unpaid" || order.status !== "pending_payment" || (secondsLeft > 0 && !timeUp)) return { ...check, secondsLeft };
+  const { data: cancelled, error } = await db.rpc("hungry_cancel_unpaid_order", { p_order: order.id, p_expired: true });
+  if (error) throw new Error(`Could not cancel the unpaid order: ${error.message}`);
+  if (cancelled) return { ...check, state: "cancelled", secondsLeft };
+  // Something else settled the order first, such as the webhook marking it paid.
+  const fresh = await getOrder(order.id);
+  if (fresh?.payment_status === "paid") return { state: "paid", secondsLeft };
+  return { ...check, state: fresh?.status === "cancelled" ? "cancelled" : "unpaid", secondsLeft };
+}
+
+/** Settles every unpaid online order that has reached its time limit. Returns how many were checked. */
+export async function expireDueOrders() {
+  const { data, error } = await db.rpc("hungry_claim_unpaid_orders", { p_limit: 25 });
+  if (error) throw new Error(error.message);
+  const due = (data ?? []) as { id: string; wait_ms: number }[];
+  await Promise.all(due.map(async ({ id, wait_ms }) => {
+    try {
+      if (wait_ms > 0) await new Promise((done) => setTimeout(done, Math.min(wait_ms, 6_000) + 50));
+      const order = await getOrder(id);
+      if (order) await settleOrderPayment(order, true);
+    } catch (e) {
+      // Not cancelled without an answer from Razorpay; the schedule tries again in a few seconds.
+      console.error("[orders] could not settle unpaid order", id, e instanceof Error ? e.message : e);
+    }
+  }));
+  return due.length;
 }
 
 /** Records a failed attempt (confirmed with Razorpay) and notifies the customer and admin once. */

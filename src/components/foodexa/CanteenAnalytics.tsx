@@ -855,7 +855,7 @@ export function CanteenAnalytics({
   const cardClass = "rounded-3xl border border-border bg-card p-4 sm:p-5";
   if (loading)
     return (
-      <div className="glass-red mt-6 rounded-3xl p-8 text-center text-sm text-muted-foreground">
+      <div role="status" className="glass-red co-loading mt-6 rounded-3xl p-8 text-center text-sm text-muted-foreground">
         Loading canteen analytics…
       </div>
     );

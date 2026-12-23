@@ -20,6 +20,7 @@ import { SocialThankYouDialog } from "@/components/foodexa/SocialThankYouDialog"
 import { VerifiedCanteenLabel } from "@/components/foodexa/VerifiedCanteenLabel";
 import {
   cancelPendingOrder,
+  checkOrderPayment,
   acknowledgeCollectedOrderThankYou,
   confirmOwnPrintedOrderFoodReceived,
   countPublishedFacultyEvents,
@@ -54,7 +55,9 @@ import {
   type PaymentMethod,
   orderCountdownEnd,
 } from "@/lib/order-rules";
-import { openRazorpay, type CheckoutParams } from "@/lib/razorpay-checkout";
+import { closeRazorpay, openRazorpay, type CheckoutParams } from "@/lib/razorpay-checkout";
+import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
+import { watchPayment, type PaymentCheck } from "@/lib/payment-watch";
 import { cn } from "@/lib/utils";
 import { clearSessionState, useSessionState } from "@/lib/session-state";
 import { useFavourites } from "@/lib/use-favourites";
@@ -337,6 +340,7 @@ function OrderingApp() {
   const userId = profile?.id;
   useRedesignBodyScope();
   const { favourites, toggleFavourite } = useFavourites(userId);
+  const checkPayment = useServerFn(checkOrderPayment);
   const refreshOwnOrder = useCallback(async (orderId: string) => {
     if (!userId) throw new Error("Please sign in again to view this order.");
     const { order } = await getOwnOrder({ data: { orderId } });
@@ -354,15 +358,24 @@ function OrderingApp() {
     if (!orderId) return;
     let active = true;
     let loading = false;
+    let done = false;
     const recoverOrder = async () => {
-      if (!active || loading || document.visibilityState === "hidden") return;
+      if (!active || loading || done || document.visibilityState === "hidden") return;
       loading = true;
       setTab("orders");
       setOpenOrderId(orderId);
       setQrOrderMessage("Checking your payment and loading live order tracking…");
       try {
-        await refreshOwnOrder(orderId);
-        if (active) setQrOrderMessage("");
+        // Ask Razorpay through our server first: the payment may have finished while the app was closed.
+        await checkPayment({ data: { orderId } }).catch(() => null);
+        const recovered = await refreshOwnOrder(orderId);
+        if (!active) return;
+        done = recovered.status !== "pending_payment";
+        setQrOrderMessage("");
+        if (done && recovered.payment_status === "paid") {
+          setNotice("Payment successful. Order received — your countdown has started.");
+          setJustPlacedId(orderId);
+        }
       } catch {
         if (active) setQrOrderMessage("We couldn't load the latest order status. Check your connection and try again from Orders.");
       } finally {
@@ -378,7 +391,29 @@ function OrderingApp() {
       window.removeEventListener("focus", onResume);
       document.removeEventListener("visibilitychange", onResume);
     };
-  }, [qrOrderId, refreshOwnOrder, setOpenOrderId, setTab, userId]);
+  }, [checkPayment, qrOrderId, refreshOwnOrder, setOpenOrderId, setTab, userId]);
+
+  // An order left open before a restart may not be in the list yet: load it, so the page never stays on "Loading".
+  const openOrderMissing = !!openOrderId && !qrOrderId && qrOrder?.id !== openOrderId && !orders.some((order) => order.id === openOrderId);
+  useEffect(() => {
+    if (!userId || !openOrderId || !openOrderMissing) return;
+    let active = true;
+    const loadOpenOrder = () => {
+      if (document.visibilityState === "hidden") return;
+      refreshOwnOrder(openOrderId)
+        .then(() => { if (active) setQrOrderMessage(""); })
+        .catch(() => { if (active) setQrOrderMessage("We couldn't load the latest order status. Check your connection and try again from Orders."); });
+    };
+    const timer = window.setTimeout(loadOpenOrder, 2000);
+    window.addEventListener("online", loadOpenOrder);
+    document.addEventListener("visibilitychange", loadOpenOrder);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("online", loadOpenOrder);
+      document.removeEventListener("visibilitychange", loadOpenOrder);
+    };
+  }, [openOrderId, openOrderMissing, refreshOwnOrder, userId]);
 
   useEffect(() => {
     setRefundsLoadedFor(null);
@@ -403,8 +438,9 @@ function OrderingApp() {
       });
     };
     const load = async () => {
-      const { data } = await supabase.from("orders").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
-      if (!active) return;
+      const { data, error } = await supabase.from("orders").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
+      // A failed refresh (weak signal on the way back from a UPI app) must not empty the list.
+      if (!active || error) return;
       const nextOrders = (data as unknown as Order[]) ?? [];
       queueThankYou(nextOrders);
       setOrders(nextOrders);
@@ -1080,7 +1116,7 @@ export function HomeTab({ menu, canteen, template, onOpen, onAdd, goMenu, select
           <section aria-label="Food Category">
             <div className="fx-cats oz-stagger">
               {categories.map((c) => {
-                const pictured = menu.find((m) => m.category === c && m.image);
+                const pictured = menu.find((m) => m.category === c && foodImage(m.image));
                 return (
                   <button key={c} type="button" onClick={() => goMenu(c)}>
                     <span>{pictured ? <img src={foodImage(pictured.image)} alt="" loading="lazy" decoding="async" /> : <CategoryArt category={c} />}</span>
@@ -1216,57 +1252,88 @@ function failedPaymentMessage(reason?: string) {
   return "Razorpay could not complete this payment. You can retry below or pay at the counter.";
 }
 
-/** Opens Razorpay, then lets the server confirm the payment with Razorpay before showing success. */
+const PAYMENT_TIMED_OUT = "Payment wasn't completed within 1 minute, so this order was cancelled. If money was deducted, don't pay again. We'll confirm your order or refund you automatically.";
+
+/** What to tell the customer once Razorpay has given a final answer. */
+function settledPayment(state: PaymentCheck["state"]): PayResult | null {
+  if (state === "paid") return { ok: true, message: "Payment successful. Order received — your countdown has started." };
+  if (state === "refunding") return { ok: false, message: "Your payment arrived after the time limit, so it is being refunded automatically." };
+  if (state === "cancelled") return { ok: false, message: PAYMENT_TIMED_OUT };
+  return null;
+}
+const UNCONFIRMED_PAYMENT = "We're still confirming your payment with Razorpay. Please don't pay again. Your order will update automatically.";
+
+/**
+ * Opens Razorpay, then lets the server confirm the payment before showing success. The result does
+ * not depend on Razorpay's window: our server is asked as well, so a payment is still picked up when
+ * the window crashes or the phone closes it while the customer is in their UPI app.
+ */
 function useRazorpayPay() {
   const verify = useServerFn(verifyRazorpayPayment);
   const reportFail = useServerFn(reportPaymentFailure);
+  const check = useServerFn(checkOrderPayment);
   return useCallback(
     (p: CheckoutParams) =>
       new Promise<PayResult>((resolve) => {
         let settled = false;
+        let verifying = false;
         let failureCheck: Promise<PayResult | null> = Promise.resolve(null);
+        const finish = (result: PayResult) => {
+          if (settled) return;
+          settled = true;
+          watch.stop();
+          closeRazorpay();
+          resolve(result);
+        };
+        const language = readStoredDashboardLanguage();
+        const watch = watchPayment({
+          check: () => check({ data: { orderId: p.orderId } }),
+          onResolved: (result) => finish(settledPayment(result.state) ?? { ok: false, message: UNCONFIRMED_PAYMENT }),
+          onLeave: () => finish({ ok: false, message: UNCONFIRMED_PAYMENT }),
+          expiresIn: p.expiresIn,
+          t: (text) => translateDashboardText(text, language),
+        });
         openRazorpay(p, {
           onSuccess: async (r) => {
-            settled = true;
+            if (settled) return;
+            verifying = true;
+            const confirmed = watch.confirm();
             try {
               const out = await verify({ data: { razorpayOrderId: r.razorpay_order_id, razorpayPaymentId: r.razorpay_payment_id, signature: r.razorpay_signature } });
-              // A verified payment is always reported as a success; email delivery never blocks or clouds it.
-              if (out.state === "paid") resolve({ ok: true, message: "Payment successful. Order received — your countdown has started." });
-              else if (out.state === "processing") resolve({ ok: false, message: "Payment is processing. We'll confirm your order as soon as Razorpay does." });
-              else if (out.state === "refunding") resolve({ ok: false, message: "This order had expired, so your payment is being refunded automatically." });
-              else resolve({ ok: false, message: out.notificationsSent === false ? "Payment failed. The email update could not be delivered. Contact official@flamesone.com if you need help." : "Payment failed. You can retry below." });
-            } catch (e) {
-              resolve({ ok: false, message: e instanceof Error ? e.message : "We couldn't verify the payment yet." });
-            }
+              const result = out.state === "failed" ? { ok: false, message: "Payment failed. You can retry below." } : settledPayment(out.state);
+              if (result) return finish(result);
+            } catch { /* A dropped connection or slow capture: keep asking the server below. */ }
+            await confirmed;
+            finish({ ok: false, message: UNCONFIRMED_PAYMENT });
           },
           onFailed: async (paymentId, reason) => {
             failureCheck = (async () => {
               if (!paymentId) return { ok: false, message: failedPaymentMessage(reason) };
               try {
                 const out = await reportFail({ data: { razorpayOrderId: p.razorpayOrderId, razorpayPaymentId: paymentId } });
-                if (out.state === "paid") return { ok: true, message: "Payment was confirmed by Razorpay. Order received — your countdown has started." };
-                if (out.state === "processing") return { ok: false, message: "Payment is processing. We will confirm it as soon as Razorpay does." };
-                return { ok: false, message: failedPaymentMessage(out.failureReason ?? reason) };
+                if (out.state === "failed") return { ok: false, message: failedPaymentMessage(out.failureReason ?? reason) };
+                return settledPayment(out.state) ?? { ok: false, message: UNCONFIRMED_PAYMENT };
               } catch {
                 return { ok: false, message: `${failedPaymentMessage(reason)} Check your order status before retrying if money was deducted.` };
               }
             })();
+            // Razorpay keeps its window open so the customer can try another method.
             const result = await failureCheck;
-            if (settled || !result?.ok) return false;
-            settled = true;
-            resolve(result);
-            return true;
+            if (result?.ok) finish(result);
           },
           onDismiss: async () => {
-            if (settled) return;
+            if (settled || verifying) return;
+            verifying = true;
             const failure = await failureCheck;
             if (settled) return;
-            settled = true;
-            resolve(failure ?? { ok: false, message: "Payment not completed. You can pay or cancel from this order." });
+            // The customer may have paid and then closed the window, so ask before saying it wasn't paid.
+            const last = await watch.confirm(6_000);
+            if (last?.attempt?.status === "created" || last?.state === "processing" || !last) return finish({ ok: false, message: UNCONFIRMED_PAYMENT });
+            finish(failure ?? { ok: false, message: "Payment not completed. You can pay or cancel from this order." });
           },
-        }).catch((e) => resolve({ ok: false, message: e instanceof Error ? e.message : "Couldn't open the payment window." }));
+        }).catch((e) => finish({ ok: false, message: e instanceof Error ? e.message : "Couldn't open the payment window." }));
       }),
-    [verify, reportFail],
+    [verify, reportFail, check],
   );
 }
 
@@ -1712,6 +1779,20 @@ function OrderTimeline({ order }: { order: Order }) {
 }
 
 /** The celebration page shown once, straight after an order goes through. */
+/** The countdown, items and total, so everything needed at the counter is on the first screen. */
+function OrderConfirmedSummary({ order }: { order: Order }) {
+  const counting = order.status === "placed" || order.status === "preparing";
+  const left = Math.max(0, Math.ceil((customerCountdownEnd(order) - useNowTicker(counting)) / 1000));
+  const clock = `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(left % 60).padStart(2, "0")}`;
+  return (
+    <div className="oz-confirmed-sum">
+      <p><span>{counting && left > 0 ? "Ready in" : "Order status"}</span><b role="timer" data-no-translate={counting && left > 0 ? true : undefined}>{counting && left > 0 ? clock : "Ready for pickup"}</b></p>
+      {order.lines.map((line, index) => <p key={index} data-no-translate><span>{line.qty} × {line.name}</span><b>₹{line.price * line.qty}</b></p>)}
+      <p className="is-total"><span>Total Amount</span><b data-no-translate>₹{order.total}</b></p>
+    </div>
+  );
+}
+
 function OrderConfirmed({ order, notice, onTrack, onHome }: { order: Order; notice: string; onTrack: () => void; onHome: () => void }) {
   return (
     <div className="oz-confirmed">
@@ -1720,6 +1801,8 @@ function OrderConfirmed({ order, notice, onTrack, onHome }: { order: Order; noti
         <h2>Order Confirmed</h2>
         <p role="status">{notice || "Your order has been placed successfully."}</p>
         <p>Order <b data-no-translate>{order.order_number}</b> · Pickup code <b data-no-translate>{order.pickup_code}</b></p>
+        {order.counter && <p><span>Counter Name:</span> <b data-no-translate>{order.counter}</b></p>}
+        <OrderConfirmedSummary order={order} />
         <motion.span className="oz-confirmed-tick" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 320, damping: 17, delay: 0.35 }} aria-hidden="true"><Check strokeWidth={2.4} /></motion.span>
       </motion.div>
       <div className="oz-sticky is-two">
@@ -1823,6 +1906,7 @@ function OrderExperienceRating({ order, onFeedback }: { order: Order; onFeedback
 function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady, notice, onNotice, onOrderUpdated, onHome, onBack }: { order: Order; canteenName: string; menu?: MenuItem[]; refund: Refund | null; refundStatusReady: boolean; notice: string; onNotice: (m: string) => void; onOrderUpdated?: (order: Order) => void; onHome?: () => void; onBack: () => void }) {
   const resume = useServerFn(resumePayment);
   const reloadOrder = useServerFn(getOwnOrderDetails);
+  const checkPayment = useServerFn(checkOrderPayment);
   const cancel = useServerFn(cancelPendingOrder);
   const askRefund = useServerFn(requestRefund);
   const pay = useRazorpayPay();
@@ -1871,18 +1955,65 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   }
 
   async function payPendingOrder() {
-    const result = await pay(await resume({ data: { orderId: order.id } }));
+    const { state, payment } = await resume({ data: { orderId: order.id } });
+    const result = payment ? await pay(payment) : settledPayment(state) ?? { ok: false, message: UNCONFIRMED_PAYMENT };
     onNotice(result.message);
+    await reload();
+    return result.message;
+  }
+
+  async function reload() {
     try {
       const { order: freshOrder } = await reloadOrder({ data: { orderId: order.id } });
       onOrderUpdated?.(freshOrder as Order);
     } catch { /* Keep the visible status; realtime updates can still refresh it. */ }
-    return result.message;
   }
+
+  // Time left to pay, from the server so a wrong phone clock doesn't matter.
+  const [payBy, setPayBy] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const secondsToPay = payBy === null ? null : Math.max(0, Math.ceil((payBy - now) / 1000));
+  useEffect(() => {
+    if (!awaiting || payBy === null) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 500);
+    // Cancelled on the server at the limit: show it straight away.
+    const end = window.setTimeout(() => void recheck.current(), Math.max(0, payBy - Date.now()) + 300);
+    return () => { window.clearInterval(tick); window.clearTimeout(end); };
+  }, [awaiting, payBy]);
+  // A cancelled order can still be paid a moment later in the UPI app.
+  const mayStillBePaid = cancelled && order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status)
+    && Date.now() - new Date(order.created_at).getTime() < 15 * 60_000;
+
+  // An unpaid order on screen keeps checking for a payment that finished outside the app.
+  const recheck = useRef(async () => {});
+  recheck.current = async () => {
+    if (busy || document.visibilityState === "hidden") return;
+    const result = await checkPayment({ data: { orderId: order.id } }).catch(() => null);
+    if (result?.state === "unpaid") setPayBy(Date.now() + result.secondsLeft * 1000);
+    if (result?.state === "cancelled" && order.status === "cancelled") return;
+    const settledResult = result && settledPayment(result.state);
+    if (!settledResult) return;
+    onNotice(settledResult.message);
+    await reload();
+  };
+  useEffect(() => {
+    if (!awaiting && !mayStillBePaid) return;
+    const ask = () => void recheck.current();
+    ask();
+    const timer = window.setInterval(ask, 10_000);
+    document.addEventListener("visibilitychange", ask);
+    window.addEventListener("online", ask);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", ask);
+      window.removeEventListener("online", ask);
+    };
+  }, [awaiting, mayStillBePaid, order.id]);
 
   const summary = (
     <dl className="rd-order-summary">
       <div><dt>{paidOnline ? "Amount paid" : "Amount"}</dt><dd className="rd-price">&#8377;{order.total}</dd></div>
+      {order.counter && <div><dt>Counter Name</dt><dd data-no-translate>{order.counter}</dd></div>}
       <div><dt>Items</dt><dd>{itemCount} {itemCount === 1 ? "item" : "items"}</dd></div>
       <div><dt>Order ID</dt><dd className="font-mono" data-no-translate>{order.order_number}</dd></div>
       <div><dt>Payment</dt><dd>{orderPaymentMethodLabel(order.payment_method)} · {orderPaymentStatusLabel(order.payment_status)}</dd></div>
@@ -1953,7 +2084,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           </div>
           {!collected && (
             <div className="rd-pickup-card">
-              <div><p className="rd-pickup-label">Pickup code</p><p className="rd-pickup-note">Show it at the counter</p></div>
+              <div><p className="rd-pickup-label">Pickup code</p><p className="rd-pickup-note">{order.counter ? <><span>Show it at</span> <b data-no-translate>{order.counter}</b></> : "Show it at the counter"}</p></div>
               <p className="rd-pickup-code">{order.pickup_code}</p>
             </div>
           )}
@@ -1986,16 +2117,18 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       {awaiting ? (
         <div className="oz-bill">
           <p className="text-sm font-semibold">{order.payment_status === "failed" ? "Your last payment attempt failed." : "This order is waiting for payment."}</p>
-          <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 30 minutes.</p>
+          <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 1 minute.</p>
+          {secondsToPay !== null && <p className="mt-2 text-sm font-semibold" role="timer">Time left to pay: <span className="tabular-nums" data-no-translate>{Math.floor(secondsToPay / 60)}:{String(secondsToPay % 60).padStart(2, "0")}</span></p>}
           <p className="mt-2 text-xs text-muted-foreground">If money was deducted but this order is still not confirmed, do not pay again. Email <a href="mailto:official@flamesone.com" className="text-primary-bright underline">official@flamesone.com</a> with your Order ID and payment reference or UPI transaction ID.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <button disabled={busy} onClick={() => run(payPendingOrder)} className="rd-btn min-h-10 px-5 text-xs">Pay ₹{order.total} now</button>
+            <button disabled={busy || secondsToPay === 0} onClick={() => run(payPendingOrder)} className="rd-btn min-h-10 px-5 text-xs">Pay ₹{order.total} now</button>
             <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
           </div>
         </div>
       ) : (
         <div className="rd-warn text-sm">
           <p className="font-semibold">This order was cancelled.</p>
+          {order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status) && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Payment wasn&apos;t received. If money was deducted, don&apos;t pay again. We&apos;ll confirm your order or refund you automatically.</p>}
           {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
             <div className="mt-2 space-y-1 text-xs leading-relaxed text-muted-foreground">
               {refund?.status === "processing" && !refund.razorpay_refund_id && <p>We’re checking the refund status with Razorpay for order {order.order_number}. We’ll email you as soon as it is confirmed. Your refund has not yet been confirmed as initiated. Need help? Email <a className="text-primary-bright underline" href="mailto:official@flamesone.com">official@flamesone.com</a> and include your Order ID.</p>}

@@ -82,6 +82,7 @@ CREATE PUBLICATION supabase_realtime;`);
       "SELECT schedule,command FROM cron.job WHERE jobname='hungry-expire-stale-payment-orders'",
     )).rows;
     expect(expiryJob).toEqual({ schedule: "* * * * *", command: "SELECT public.hungry_expire_stale_orders(30);" });
+    await db.exec(readFileSync(path.join(root, "drizzle/migrations/0037_cancel_unpaid_orders_after_one_minute.sql"), "utf8").replace(/^CREATE EXTENSION.*$/gm, ""));
     const realtimeTables = (await db.query<{ tablename: string }>(
       "SELECT tablename FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public'",
     )).rows.map((row) => row.tablename);
@@ -391,6 +392,12 @@ CREATE PUBLICATION supabase_realtime;`);
     ok((await q(`SELECT hungry_expire_stale_orders(30) n`))[0].n === 0, "repeated expiration does not process a cancelled order again");
     ok((await q(`SELECT count(*)::int n FROM notifications WHERE recipient_user_id=$1 AND notification_type='order_cancelled' AND href=$2`, [a.id, `/app?orderId=${os.order_id}`]))[0].n === 1, "repeated expiration does not duplicate the cancellation notification");
     ok((await q(`SELECT hungry_mark_order_paid($1) r`, [os.order_id]))[0].r === "order_cancelled", "late payment on expired order detected");
+    ok((await q(`SELECT body FROM notifications WHERE recipient_user_id=$1 AND notification_type='order_cancelled' AND href=$2`, [a.id, `/app?orderId=${os.order_id}`]))[0].body.includes("within 1 minute"), "the cancellation notification names the one-minute limit");
+    // Without a newer order from this customer (otherwise it is refunded, see razorpay-workflow.test.ts).
+    await q(`UPDATE orders SET created_at = now() + interval '1 second' WHERE id=$1`, [os.order_id]);
+    ok((await q(`SELECT hungry_restore_paid_order($1) r`, [os.order_id]))[0].r === "paid", "a payment just after the limit puts the order back");
+    ok((await q(`SELECT status='placed' AND payment_status='paid' AS back FROM orders WHERE id=$1`, [os.order_id]))[0].back, "the restored order is active and paid");
+    ok((await q(`SELECT count(*)::int n FROM notifications WHERE notification_type='new_online_order' AND href=$1`, [`/canteen?orderId=${os.order_id}`]))[0].n === 1, "the canteen hears about the restored order once");
 
     // RLS / privileges as authenticated
     await db.exec(`SET ROLE authenticated`);
@@ -398,6 +405,7 @@ CREATE PUBLICATION supabase_realtime;`);
     ok((await q(`SELECT count(*)::int n FROM orders WHERE user_id=$1`, [b.id]))[0].n === 0, "user A cannot read user B's orders");
     ok((await q(`SELECT count(*)::int n FROM orders`))[0].n >= 1, "user A reads own orders");
     ok(!!(await err(`UPDATE orders SET total = 0`)), "customers cannot update orders");
+    ok(!!(await err(`SELECT hungry_claim_unpaid_orders()`)) && !!(await err(`SELECT hungry_restore_paid_order(gen_random_uuid())`)) && !!(await err(`SELECT * FROM order_payment_expiry`)), "customers cannot reach the payment time-limit functions");
     ok(!!(await err(`SELECT * FROM hungry_place_order($1,$2,'X','[]'::jsonb,'dine_in','counter',0,null,0,'key-x-000001','HG-X','1')`, [a.id, c.id])), "customers cannot call order function directly");
     ok(!!(await err(`SELECT hungry_mark_order_paid($1)`, [oc.order_id])), "customers cannot mark orders paid");
     ok((await q(`SELECT count(*)::int n FROM coupons`))[0].n === 0, "customers cannot list coupons");

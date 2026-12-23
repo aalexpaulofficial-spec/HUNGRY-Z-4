@@ -14,6 +14,7 @@ vi.mock("@/integrations/supabase/client", () => {
     const builder: Record<string, unknown> = {};
     builder.select = () => builder;
     builder.eq = () => builder;
+    builder.or = () => builder;
     builder.is = () => builder;
     builder.order = () => builder;
     builder.limit = () => builder;

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v29`;
+const CACHE_NAME = `${CACHE_PREFIX}v30`;
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest-student.webmanifest",
@@ -30,6 +30,42 @@ self.addEventListener("activate", (event) => {
       .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
       .map((name) => caches.delete(name)));
     await self.clients.claim();
+  })());
+});
+
+// The app's typefaces come from Google Fonts. They are kept so offline screens look the same.
+const FONT_CSS = "/__hungry-fonts.css";
+const isFontRequest = (url) => url.origin === "https://fonts.googleapis.com" || url.origin === "https://fonts.gstatic.com";
+async function fontResponse(request, url) {
+  const cache = await caches.open(CACHE_NAME);
+  if (url.origin === "https://fonts.gstatic.com") {
+    const saved = await cache.match(request);
+    if (saved) return saved;
+  }
+  try {
+    const response = await fetch(request);
+    if (response.ok || response.type === "opaque") {
+      await cache.put(request, response.clone());
+      if (url.origin === "https://fonts.googleapis.com") await cache.put(FONT_CSS, response.clone());
+    }
+    return response;
+  } catch {
+    return (await cache.match(request)) || Response.error();
+  }
+}
+
+// The dashboard asks for this once it has loaded, so Offline POS opens without internet from the very
+// first visit. Only the public page shell and static files are stored, never account data.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "HUNGRYZ_KEEP_CANTEEN" || !Array.isArray(event.data.urls)) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const urls = event.data.urls.filter((value) => typeof value === "string" && value.startsWith("/assets/") && /\.(?:js|css|png|jpe?g|webp|svg|woff2?)$/i.test(value)).slice(0, 200);
+    await Promise.allSettled(["/canteen", ...urls].map(async (path) => {
+      if (path !== "/canteen" && await cache.match(path)) return;
+      const response = await fetch(path);
+      if (response.ok && response.type === "basic" && !response.redirected) await cache.put(path, response);
+    }));
   })());
 });
 
@@ -89,7 +125,15 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
+  if (isFontRequest(url)) {
+    event.respondWith(fontResponse(request, url));
+    return;
+  }
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === FONT_CSS) {
+    event.respondWith(caches.match(FONT_CSS).then((saved) => saved || new Response("", { headers: { "Content-Type": "text/css" } })));
+    return;
+  }
   if (/^\/(?:api|_server|_serverFn|server-fn)(?:\/|$)/i.test(url.pathname)) return;
 
   if (request.mode === "navigate") {

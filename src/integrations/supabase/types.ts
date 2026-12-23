@@ -1171,6 +1171,9 @@ export type Database = {
         Args: { p_minutes?: number }
         Returns: number
       }
+      hungry_claim_unpaid_orders: { Args: { p_limit?: number }; Returns: Json }
+      hungry_cancel_unpaid_order: { Args: { p_order: string; p_expired?: boolean }; Returns: boolean }
+      hungry_restore_paid_order: { Args: { p_order: string }; Returns: string }
       hungry_mark_order_paid: { Args: { p_order: string }; Returns: string }
       hungry_confirm_order_bill_print: { Args: { p_order_id: string; p_owner_user_id: string; p_paper_width: string }; Returns: { confirmed_at: string; already_confirmed: boolean }[] }
       hungry_acknowledge_bill_print_thank_you: { Args: { p_order_id: string; p_customer_user_id: string }; Returns: boolean }

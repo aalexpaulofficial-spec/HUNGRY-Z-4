@@ -64,6 +64,11 @@ const field =
 
 type Canteen = { id: string; code: string; name: string; university_name: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: AvailabilitySettings["operating_hours"]; timezone: string };
 
+/** Online orders cancelled because they were never paid. The kitchen never received them, so they are not listed or counted. */
+const NOT_ABANDONED_CHECKOUT = "status.neq.cancelled,payment_status.not.in.(pending,failed)";
+const isAbandonedCheckout = (order: { status: string; payment_status: string }) =>
+  order.status === "cancelled" && ["pending", "failed"].includes(order.payment_status);
+
 function CanteenPage() {
   const { orderId: notificationOrderId, eventId: notificationEventId } = Route.useSearch();
   const ownerAccess = useServerFn(getCanteenOwnerAccess);
@@ -152,6 +157,14 @@ function CanteenPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Try again by itself when the dashboard could not load without internet.
+  useEffect(() => {
+    if (state !== "error") return;
+    const retry = () => void resolve();
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [state, resolve]);
+
   async function signOut() {
     if (canteen?.id) clearSessionState(`hungry-canteen-dashboard-tab-v2-${canteen.id}`);
     await supabase.auth.signOut({ scope: "local" });
@@ -167,7 +180,7 @@ function CanteenPage() {
     </div>
   );
   if (state === "loading") return (
-    <GlobalLoadingScreen />
+    <GlobalLoadingScreen tone="canteen" />
   );
   if (state === "ok" && canteen) return <Dashboard canteen={canteen} ownerUserId={ownerUserId ?? ""} notificationOrderId={notificationOrderId} notificationEventId={notificationEventId} onSignOut={signOut} language={language} onLanguageChange={saveLanguage} />;
 
@@ -1031,8 +1044,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       }
     };
     const loadOrders = async () => {
-      const { data } = await supabase.from("orders").select("*").eq("canteen_id", canteen.id).order("created_at", { ascending: false }).limit(100);
-      setOrders((data as unknown as Order[]) ?? []);
+      const { data, error } = await supabase.from("orders").select("*").eq("canteen_id", canteen.id).or(NOT_ABANDONED_CHECKOUT).order("created_at", { ascending: false }).limit(100);
+      // Keep the orders on screen when the connection drops; they reload once it is back.
+      if (!error) setOrders((data as unknown as Order[]) ?? []);
       void refreshActiveOrderCount();
     };
     const loadTemplate = async () => {
@@ -1065,7 +1079,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
         const id = String((payload.eventType === "DELETE" ? payload.old : payload.new)?.id ?? "");
         if (!id) return;
-        if (payload.eventType === "DELETE") setOrders((current) => current.filter((order) => order.id !== id));
+        if (payload.eventType === "DELETE" || isAbandonedCheckout(payload.new as Order)) setOrders((current) => current.filter((order) => order.id !== id));
         else {
           const changed = payload.new as Order;
           setOrders((current) => [changed, ...current.filter((order) => order.id !== changed.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100));
@@ -1088,10 +1102,12 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       void refreshActiveOrderCount();
     };
     document.addEventListener("visibilitychange", refreshOnResume);
+    window.addEventListener("online", refreshOnResume);
     const orderCountRetry = window.setInterval(() => void refreshActiveOrderCount(), 60000);
     return () => {
       window.clearInterval(orderCountRetry);
       document.removeEventListener("visibilitychange", refreshOnResume);
+      window.removeEventListener("online", refreshOnResume);
       void supabase.removeChannel(ch);
     };
   }, [canteen.id, refreshActiveOrderCount]);
@@ -1112,6 +1128,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           const { data, error } = await supabase.from("orders")
             .select("id,created_at,total,status,payment_status")
             .eq("canteen_id", canteen.id)
+            .or(NOT_ABANDONED_CHECKOUT)
             .gte("created_at", start.toISOString())
             .lt("created_at", end.toISOString())
             .order("created_at", { ascending: true })
@@ -1134,7 +1151,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         if (!rowId) return;
         setTodayOnlineSales((current) => {
           if (!current) return current;
-          const inToday = payload.eventType !== "DELETE" && new Date(row.created_at) >= start && new Date(row.created_at) < end;
+          const inToday = payload.eventType !== "DELETE" && !isAbandonedCheckout(row) && new Date(row.created_at) >= start && new Date(row.created_at) < end;
           const remaining = current.filter((order) => order.id !== rowId);
           return inToday ? [...remaining, row].sort((a, b) => a.created_at.localeCompare(b.created_at)) : remaining;
         });
@@ -1392,7 +1409,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             </div>
             <section className="co-card co-sales" aria-labelledby="online-sales-heading">
               <header><div><h2 id="online-sales-heading">Today's Sales</h2><p>Online collected sales by time today</p></div><span className="co-badge"><b data-no-translate>{todayOnlineCollected === null ? "—" : `₹${todayOnlineCollected.toLocaleString("en-IN")}`}</b></span></header>
-              {todayOnlineSales === null ? <p className="co-chart-state">{todayOnlineSalesError ? "Could not load online sales." : "Online sales are loading."}</p> : <div className="co-chart" role="img" aria-label="Online collected sales by time today">
+              {todayOnlineSales === null ? <p className={cn("co-chart-state", !todayOnlineSalesError && "co-loading")}>{todayOnlineSalesError ? "Could not load online sales." : "Online sales are loading."}</p> : <div className="co-chart" role="img" aria-label="Online collected sales by time today">
                 <div className="co-chart-axis" data-no-translate><span>{`₹${maxOnlineSales.toLocaleString("en-IN")}`}</span><span>{`₹${Math.round(maxOnlineSales * .5).toLocaleString("en-IN")}`}</span><span>0</span></div>
                 {onlineSalesBuckets.map(({ hour, start, revenue }) => <div key={hour} className="co-chart-bar" title={`₹${(revenue ?? 0).toLocaleString("en-IN")}`}><div><i data-filled={revenue ? true : undefined} style={{ height: `${Math.max(revenue ? revenue / maxOnlineSales * 100 : 3, 3)}%` }} /></div><small>{start.toLocaleTimeString(language === "hi" ? "hi-IN" : language === "kn" ? "kn-IN" : "en-IN", { hour: "numeric", hour12: true }).replace(" ", "")}</small></div>)}
               </div>}

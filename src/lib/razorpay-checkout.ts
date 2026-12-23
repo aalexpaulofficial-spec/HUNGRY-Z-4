@@ -9,6 +9,8 @@ export type CheckoutParams = {
   currency: "INR";
   keyId: string;
   testMode: boolean;
+  /** Seconds left to pay before the order is cancelled. */
+  expiresIn: number;
   prefill: { name: string; email: string };
 };
 
@@ -39,9 +41,36 @@ export function loadRazorpay(): Promise<void> {
   return loading;
 }
 
+/**
+ * Closes checkout even when its frame has crashed. Razorpay's own close() waits for the frame to
+ * answer, so its overlay is removed here and the page is put back as it was before checkout opened.
+ */
+let restorePage: (() => void) | null = null;
+export function closeRazorpay() {
+  restorePage?.();
+  restorePage = null;
+}
+
+function rememberPage(rzp: RazorpayInstance) {
+  const headMetas = () => [...document.head.querySelectorAll('meta[name="viewport"], meta[name="theme-color"]')];
+  const metas = headMetas();
+  const overflow = document.body.style.overflow;
+  restorePage = () => {
+    try { rzp.close?.(); } catch { /* The frame is already gone. */ }
+    document.querySelectorAll(".razorpay-container").forEach((el) => el.remove());
+    headMetas().forEach((meta) => { if (!metas.includes(meta)) meta.remove(); });
+    metas.forEach((meta) => { if (!meta.isConnected) document.head.append(meta); });
+    document.body.style.overflow = overflow;
+    // The script keeps a reference to the removed frame, so a later payment loads it fresh.
+    document.querySelectorAll('script[src^="https://checkout.razorpay.com/"]').forEach((el) => el.remove());
+    delete window.Razorpay;
+    loading = null;
+  };
+}
+
 export async function openRazorpay(
   p: CheckoutParams,
-  h: { onSuccess: (r: RazorpaySuccess) => void; onFailed: (paymentId: string | undefined, reason: string) => boolean | void | Promise<boolean | void>; onDismiss: () => void },
+  h: { onSuccess: (r: RazorpaySuccess) => void; onFailed: (paymentId: string | undefined, reason: string) => void | Promise<void>; onDismiss: () => void },
 ) {
   await loadRazorpay();
   const rzp = new window.Razorpay!({
@@ -53,13 +82,15 @@ export async function openRazorpay(
     description: `Order ${p.orderNumber}`,
     prefill: { name: p.prefill.name, email: p.prefill.email },
     notes: { hungry_order_id: p.orderId },
+    // Razorpay closes its window when the time to pay is over.
+    timeout: Math.max(1, p.expiresIn),
     theme: { color: "#d92400" },
     handler: h.onSuccess,
     modal: { ondismiss: h.onDismiss, confirm_close: true },
   });
   rzp.on("payment.failed", (r) => {
-    void Promise.resolve(h.onFailed(r.error?.metadata?.payment_id, r.error?.description ?? "Payment failed"))
-      .then((confirmed) => { if (confirmed) rzp.close?.(); });
+    void h.onFailed(r.error?.metadata?.payment_id, r.error?.description ?? "Payment failed");
   });
+  rememberPage(rzp);
   rzp.open();
 }

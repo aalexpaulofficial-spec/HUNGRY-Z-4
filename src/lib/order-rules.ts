@@ -133,3 +133,9 @@ export function friendlyOrderError(message: string | undefined | null): string |
   const m = /HUNGRY Z:([a-z_]+)/.exec(message ?? "");
   return m ? (SQL_ERRORS[m[1]!] ?? "Could not place order.") : null;
 }
+
+/** Unpaid online orders are cancelled this long after they were placed. The database enforces the same limit. */
+export const ONLINE_PAYMENT_SECONDS = 60;
+export function paymentSecondsLeft(createdAt: string, now = Date.now()) {
+  return Math.max(0, Math.ceil(ONLINE_PAYMENT_SECONDS - (now - new Date(createdAt).getTime()) / 1000));
+}

@@ -7,7 +7,7 @@ import { FACULTY_EVENT_LOGO_BUCKET, FACULTY_EVENT_LOGO_MAX_BYTES, facultyEventLo
 import { createCroppedEventLogoFile, EventLogoCropAdjust, EventLogoImage, type EventLogoCrop } from "@/components/foodexa/FacultyEventLogo";
 import { formatFacultyEventSerial } from "@/lib/faculty-event-serial";
 import { originallyRequestedQuantity } from "@/lib/faculty-event-quantities";
-import { foodImage } from "@/lib/foodexa-images";
+import { decorativeFoodImage, foodImage } from "@/lib/foodexa-images";
 
 type EventRow = {
   id: string; faculty_user_id: string; canteen_id: string; name: string; event_code: string; serial_number: number; token_prefix: string;
@@ -408,7 +408,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
         const pending = eventRequests.some((request) => request.status === "pending");
         const requestedFoodImageKey = menuItems.find((item) => (event.food_requirements[item.name] ?? 0) > 0)?.image ?? menuItems[0]?.image;
         const requestedFoodImage = requestedFoodImageKey ? foodImage(requestedFoodImageKey) : undefined;
-        const eventImage = eventLogoUrls[event.id] ?? requestedFoodImage ?? foodImage("food-indian");
+        const eventImage = eventLogoUrls[event.id] ?? requestedFoodImage ?? decorativeFoodImage;
         return <article key={event.id} className={mode === "canteen" ? "hz-canteen-event-card rounded-3xl border border-border bg-card p-4" : "rounded-3xl border border-border bg-card p-5"}>
           {mode === "canteen" ? <div className="hz-faculty-event-overview">
             <div className="hz-faculty-event-photo"><img src={eventImage} alt={eventLogoUrls[event.id] ? `${event.name} event logo` : `${event.name} event food`} loading="lazy" /></div>
@@ -590,7 +590,7 @@ function MenuQuantityPicker({ items, loading, quantities, onChange, label }: {
     onChange(next);
   };
 
-  if (loading) return <p role="status" className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">Loading {label.toLowerCase()}…</p>;
+  if (loading) return <p role="status" className="co-loading rounded-2xl border border-border p-4 text-sm text-muted-foreground">Loading {label.toLowerCase()}…</p>;
   if (!items.length) return <p role="status" className="rounded-2xl border border-border p-4 text-sm text-muted-foreground">This canteen has no available menu items right now.</p>;
 
   return <div className="space-y-4" aria-label={label}>

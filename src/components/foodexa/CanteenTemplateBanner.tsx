@@ -1,4 +1,4 @@
-import { foodImage } from "@/lib/foodexa-images";
+import { decorativeFoodImage } from "@/lib/foodexa-images";
 import { bannerCropStyle, moveBannerCrop } from "@/lib/banner-crop";
 import { useRef } from "react";
 
@@ -32,7 +32,7 @@ export function CanteenTemplateBanner({
   onCropChange,
 }: CanteenTemplateBannerProps) {
   const drag = useRef<{ pointerId: number; startX: number; startY: number; cropX: number; cropY: number; width: number; height: number } | null>(null);
-  const resolvedImageUrl = imageUrl || foodImage("food-indian");
+  const resolvedImageUrl = imageUrl || decorativeFoodImage;
 
   return (
     <div

@@ -35,6 +35,26 @@ describe("PWA service worker navigation handling", () => {
     expect(response?.headers.get("X-HUNGRY-OFFLINE")).toBe("1");
   });
 
+  it("keeps the canteen page and its files for offline use, and nothing else", async () => {
+    const stored = new Map<string, Response>();
+    const listeners = new Map<string, (event: unknown) => void>();
+    const requested: string[] = [];
+    runInNewContext(workerSource, {
+      self: { location: { origin: "https://www.hungryz.in" }, addEventListener: (type: string, listener: (event: unknown) => void) => listeners.set(type, listener) },
+      caches: { open: async () => ({ match: async (key: string) => stored.get(key), put: async (key: string, value: Response) => { stored.set(key, value); } }) },
+      fetch: async (path: string) => { requested.push(path); const response = new Response("x"); Object.defineProperty(response, "type", { value: "basic" }); return response; },
+      Response, URL,
+    });
+    let done: Promise<unknown> | undefined;
+    listeners.get("message")?.({
+      data: { type: "HUNGRYZ_KEEP_CANTEEN", urls: ["/assets/canteen.js", "/_serverFn/abc", "/app", "https://evil.test/assets/x.js", "/assets/canteen.css"] },
+      waitUntil: (work: Promise<unknown>) => { done = work; },
+    });
+    await done;
+    expect([...stored.keys()].sort()).toEqual(["/assets/canteen.css", "/assets/canteen.js", "/canteen"]);
+    expect(requested).toHaveLength(3);
+  });
+
   it("does not intercept server functions or API calls", () => {
     const listeners = createWorker();
     for (const pathname of ["/_serverFn", "/api/public/razorpay-webhook"]) {

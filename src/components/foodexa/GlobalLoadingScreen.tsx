@@ -10,6 +10,7 @@ export function GlobalLoadingScreen({ overlay = false, visible = true, tone = "w
         </svg>
         <img className="hz-global-loading-logo" src={tone === "canteen" ? "/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" : tone === "student" ? "/hungryz-splash-logo.webp" : "/HUNGRY%20Z%20Q%20LOGO.png"} alt="" />
       </div>
+      {tone === "canteen" && <p className="hz-global-loading-brand" aria-hidden="true"><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></p>}
     </div>
   );
 }

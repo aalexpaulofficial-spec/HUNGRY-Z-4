@@ -68,7 +68,7 @@ vi.mock("@/lib/mailer.server", () => {
 });
 
 type Pay = { id: string; order_id: string; amount: number; currency: string; status: string; method: string; error_description?: string };
-const rzp = { payments: new Map<string, Pay>(), refunds: 0, orders: 0, refundStatus: "pending", calls: [] as string[] };
+const rzp = { payments: new Map<string, Pay>(), refunds: 0, orders: 0, refundStatus: "pending", down: false, calls: [] as string[] };
 
 const WEBHOOK_SECRET = "webhook-secret-for-tests";
 const q = async (sql: string, args: unknown[] = []) => (await h.pg.query<Record<string, unknown>>(sql, args)).rows;
@@ -122,6 +122,13 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::u
 CREATE PUBLICATION supabase_realtime;`);
   for (const f of ["001_hungry_core", "002_payments_coupons_refunds", "014_refund_bank_reference"])
     await h.pg.exec(readFileSync(path.resolve(__dirname, `../../database/${f}.sql`), "utf8"));
+  await h.pg.exec(`CREATE SCHEMA net; CREATE SCHEMA cron;
+    CREATE TABLE http_posts (url text); CREATE TABLE cron.job (jobid bigserial, jobname text UNIQUE, schedule text, command text);
+    CREATE FUNCTION net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO public.http_posts VALUES (url) RETURNING 1::bigint $$;
+    CREATE FUNCTION cron.schedule(n text, s text, c text) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO cron.job (jobname,schedule,command) VALUES (n,s,c) ON CONFLICT (jobname) DO UPDATE SET schedule=excluded.schedule RETURNING jobid $$;`);
+  const limitSql = readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0037_cancel_unpaid_orders_after_one_minute.sql"), "utf8").replace(/^CREATE EXTENSION.*$/gm, "");
+  await h.pg.exec(limitSql);
+  await h.pg.exec(limitSql); // Running it twice is harmless.
   const [u] = await q(`INSERT INTO auth.users (email, raw_user_meta_data) VALUES ('a@x.com','{"role":"guest","full_name":"Asha"}') RETURNING id`);
   userId = u!["id"] as string;
   const [c] = await q(`INSERT INTO canteens (code,name,university_name,campus_location,contact_email) VALUES ('ABC1234','Main','Uni','Block A','o@x.com') RETURNING id`);
@@ -134,6 +141,8 @@ CREATE PUBLICATION supabase_realtime;`);
     const body = init.body ? (JSON.parse(init.body as string) as { amount: number }) : { amount: 0 };
     const pay = rzp.payments.get(/\/payments\/([^/]+)/.exec(route)?.[1] ?? "");
     if (route === "POST /orders") return Response.json({ id: `order_TEST${++rzp.orders}00`, amount: body.amount, currency: "INR", status: "created" });
+    const listed = /^GET \/orders\/([^/]+)\/payments$/.exec(route)?.[1];
+    if (listed) return rzp.down ? new Response("busy", { status: 502 }) : Response.json({ items: [...rzp.payments.values()].filter((p) => p.order_id === listed).reverse() });
     if (!pay) return new Response("not found", { status: 404 });
     if (route.endsWith("/capture")) pay.status = "captured";
     if (route.endsWith("/refund")) return Response.json({ id: `rfnd_TEST${++rzp.refunds}`, payment_id: pay.id, amount: body.amount, status: rzp.refundStatus });
@@ -145,6 +154,7 @@ beforeEach(() => {
   h.emails.length = 0;
   rzp.calls.length = 0;
   rzp.refundStatus = "pending";
+  rzp.down = false;
 });
 
 describe("Razorpay payment workflow", () => {
@@ -221,5 +231,187 @@ describe("Razorpay payment workflow", () => {
     expect((await webhook("payment.captured", pay)).status).toBe(200);
     expect(rzp.calls).toContain(`POST /payments/${pay.id}/refund`);
     expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });
+  });
+
+  describe("60-second payment limit", () => {
+    const age = (id: string, seconds: number) => q(`UPDATE orders SET created_at = now() - make_interval(secs => $2) WHERE id=$1`, [id, seconds]);
+    const runSchedule = async () => {
+      const { Route } = await import("@/routes/api/public/expire-unpaid-orders");
+      const post = (Route.options as unknown as { server: { handlers: { POST: () => Promise<Response> } } }).server.handlers.POST;
+      const response = await post();
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { checked: number }).checked;
+    };
+    const recheck = (id: string) => q(`UPDATE order_payment_expiry SET checked_at = now() - interval '3 minutes' WHERE order_id=$1`, [id]);
+    const stockItem = async (stock: number) => (await q(`INSERT INTO menu_items (canteen_id,name,price,stock) VALUES ($1,'Dosa',60,$2) RETURNING id`, [canteenId, stock]))[0]!["id"] as string;
+    const stockOf = async (id: string) => (await q(`SELECT stock FROM menu_items WHERE id=$1`, [id]))[0]!["stock"];
+    beforeEach(async () => { await q(`UPDATE orders SET created_at = now() - interval '1 day' WHERE status <> 'pending_payment'`); await q(`DELETE FROM orders WHERE status = 'pending_payment'`); });
+
+    it("wakes the server only when an order is due", async () => {
+      await q(`DELETE FROM http_posts`);
+      const { id } = await newOrder();
+      expect((await q(`SELECT hungry_request_payment_expiry() r`))[0]!["r"]).toBe(false);
+      await age(id, 56);
+      expect((await q(`SELECT hungry_request_payment_expiry() r`))[0]!["r"]).toBe(true);
+      expect(await q(`SELECT url FROM http_posts`)).toEqual([{ url: "https://www.hungryz.in/api/public/expire-unpaid-orders" }]);
+      expect((await q(`SELECT schedule FROM cron.job WHERE jobname='hungry-unpaid-orders'`))[0]!["schedule"]).toBe("5 seconds");
+    });
+
+    it("cancels an abandoned order at 60 seconds, not before, and asks Razorpay first", async () => {
+      const { id, checkout } = await newOrder();
+      await age(id, 50);
+      expect(await runSchedule()).toBe(0);
+      await age(id, 58.5);
+      rzp.calls.length = 0;
+      const started = Date.now();
+      expect(await runSchedule()).toBe(1);
+      expect(Date.now() - started).toBeGreaterThan(1300);
+      expect(rzp.calls).toEqual([`GET /orders/${checkout.razorpayOrderId}/payments`]);
+      expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "pending" });
+      expect(await runSchedule()).toBe(0);
+    });
+
+    it("gives the food back to stock and cancels after a failed payment", async () => {
+      const item = await stockItem(2);
+      const { id, checkout } = await newOrder();
+      await q(`UPDATE orders SET lines=$2 WHERE id=$1`, [id, JSON.stringify([{ id: item, name: "Dosa", price: 60, qty: 2 }])]);
+      await webhook("payment.failed", pays(checkout.razorpayOrderId, "failed"));
+      await age(id, 61);
+      await runSchedule();
+      expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "failed" });
+      expect(await stockOf(item)).toBe(4);
+    });
+
+    it("confirms instead of cancelling when Razorpay has the payment", async () => {
+      const { id, checkout } = await newOrder();
+      pays(checkout.razorpayOrderId, "captured");
+      await age(id, 61);
+      await runSchedule();
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      expect((await q(`SELECT hungry_cancel_unpaid_order($1) r`, [id]))[0]!["r"]).toBe(false);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+    });
+
+    it("does not cancel while Razorpay cannot be reached, then tries again", async () => {
+      const { id } = await newOrder();
+      await age(id, 61);
+      rzp.down = true;
+      expect(await runSchedule()).toBe(1);
+      expect(await orderState(id)).toEqual({ status: "pending_payment", payment_status: "pending" });
+      rzp.down = false;
+      await recheck(id);
+      await runSchedule();
+      expect((await orderState(id))!["status"]).toBe("cancelled");
+    });
+
+    it("never touches Pay at Counter orders", async () => {
+      const { id } = await newOrder();
+      await q(`UPDATE orders SET payment_method='counter', payment_status='unpaid', status='placed' WHERE id=$1`, [id]);
+      await age(id, 600);
+      expect(await runSchedule()).toBe(0);
+      expect((await q(`SELECT hungry_cancel_unpaid_order($1) r`, [id]))[0]!["r"]).toBe(false);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "unpaid" });
+    });
+
+    it("puts the order back when the payment lands just after the limit, once", async () => {
+      const item = await stockItem(1);
+      const { id, checkout } = await newOrder();
+      await q(`UPDATE orders SET lines=$2 WHERE id=$1`, [id, JSON.stringify([{ id: item, name: "Dosa", price: 60, qty: 1 }])]);
+      const pay = pays(checkout.razorpayOrderId, "created");
+      await age(id, 61);
+      await runSchedule();
+      expect((await orderState(id))!["status"]).toBe("cancelled");
+      pay.status = "captured";
+      rzp.calls.length = 0;
+      const deliveries = await Promise.all([webhook("payment.captured", pay), webhook("order.paid", pay)]);
+      expect(deliveries.map((r) => r.status)).toEqual([200, 200]);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      expect(await stockOf(item)).toBe(1);
+      expect(rzp.calls.some((c) => c.endsWith("/refund"))).toBe(false);
+    });
+
+    it("finds a delayed payment by itself if the webhook never arrives", async () => {
+      const { id, checkout } = await newOrder();
+      const pay = pays(checkout.razorpayOrderId, "created");
+      await age(id, 61);
+      await runSchedule();
+      pay.status = "captured";
+      await recheck(id);
+      expect(await runSchedule()).toBe(1);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+    });
+
+    it.each(["ordered again", "sold out", "customer cancelled", "too late"])("refunds a delayed payment once: %s", async (why) => {
+      const item = await stockItem(0);
+      const { id, checkout } = await newOrder();
+      if (why === "sold out") await q(`UPDATE orders SET lines=$2 WHERE id=$1`, [id, JSON.stringify([{ id: item, name: "Dosa", price: 60, qty: 1 }])]);
+      const pay = pays(checkout.razorpayOrderId, "created");
+      await age(id, 61);
+      if (why === "customer cancelled") await q(`SELECT hungry_cancel_unpaid_order($1, false)`, [id]);
+      else await runSchedule();
+      if (why === "sold out") await q(`UPDATE menu_items SET stock=0 WHERE id=$1`, [item]);
+      if (why === "too late") await q(`UPDATE order_payment_expiry SET cancelled_at = now() - interval '11 minutes' WHERE order_id=$1`, [id]);
+      if (why === "ordered again") await newOrder();
+      pay.status = "captured";
+      rzp.refundStatus = "processed";
+      rzp.calls.length = 0;
+      await webhook("payment.captured", pay);
+      await webhook("order.paid", pay);
+      expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });
+      expect(rzp.calls.filter((c) => c.endsWith("/refund"))).toHaveLength(1);
+    });
+  });
+
+  describe("when Razorpay's window never reports back", () => {
+    const sync = async (id: string) => {
+      const orders = await import("@/lib/orders.server");
+      return orders.syncOrderPayment((await orders.getOrder(id))!);
+    };
+
+    it("finds a captured UPI payment from the order alone and confirms it once", async () => {
+      const { id, checkout } = await newOrder();
+      const pay = pays(checkout.razorpayOrderId, "created");
+      expect(await sync(id)).toEqual({ state: "unpaid", attempt: { status: "created", method: "upi" } });
+      pay.status = "captured";
+      expect(await sync(id)).toEqual({ state: "paid" });
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      // The webhook and further checks arriving later change nothing.
+      expect((await webhook("payment.captured", pay)).status).toBe(200);
+      rzp.calls.length = 0;
+      expect(await sync(id)).toEqual({ state: "paid" });
+      expect(rzp.calls).toEqual([]);
+      expect(await q(`SELECT id FROM payments WHERE order_id=$1`, [id])).toHaveLength(1);
+    });
+
+    it("survives several checks and the webhook arriving together", async () => {
+      const { id, checkout } = await newOrder();
+      const pay = pays(checkout.razorpayOrderId, "authorized");
+      await Promise.all([sync(id), sync(id), webhook("payment.captured", pay)]);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      expect(await q(`SELECT id FROM payments WHERE order_id=$1`, [id])).toHaveLength(1);
+      expect(rzp.calls.some((c) => c.endsWith("/refund"))).toBe(false);
+    });
+
+    it("prefers the successful attempt over an earlier declined one", async () => {
+      const { id, checkout } = await newOrder();
+      pays(checkout.razorpayOrderId, "captured");
+      pays(checkout.razorpayOrderId, "failed");
+      expect((await sync(id)).state).toBe("paid");
+    });
+
+    it("leaves cancelled and failed attempts unpaid", async () => {
+      const { id, checkout } = await newOrder();
+      expect(await sync(id)).toEqual({ state: "unpaid" });
+      pays(checkout.razorpayOrderId, "failed", { method: "card" });
+      expect(await sync(id)).toEqual({ state: "unpaid", attempt: { status: "failed", method: "card" } });
+      expect((await orderState(id))?.["status"]).toBe("pending_payment");
+    });
+
+    it("never guesses when Razorpay cannot be reached", async () => {
+      const { id } = await newOrder();
+      rzp.down = true;
+      await expect(sync(id)).rejects.toThrow();
+      expect((await orderState(id))?.["status"]).toBe("pending_payment");
+    });
   });
 });

@@ -62,6 +62,12 @@ export function fetchRazorpayPayment(paymentId: string) {
   return call<RzpPayment>("GET", `/payments/${encodeURIComponent(paymentId)}`);
 }
 
+/** Every payment attempt Razorpay has for one of its orders, newest first. */
+export async function fetchRazorpayOrderPayments(razorpayOrderId: string) {
+  const list = await call<{ items?: RzpPayment[] }>("GET", `/orders/${encodeURIComponent(razorpayOrderId)}/payments`);
+  return list.items ?? [];
+}
+
 export function captureRazorpayPayment(paymentId: string, amountPaise: number) {
   return call<RzpPayment>("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: amountPaise, currency: "INR" });
 }

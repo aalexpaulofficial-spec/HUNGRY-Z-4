@@ -1,26 +1,94 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#050505" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#eaf2f0" />
     <title>HUNGRY Z — Offline</title>
+    <!-- Same look as the page the person was opening: the canteen dashboard theme, or the customer app colours. -->
+    <script>
+      try {
+        var root = document.documentElement, path = location.pathname;
+        if (/^\/(?:app|auth|reset-password|event-token)(?:\/|$)/.test(path)) root.dataset.app = "customer";
+        else {
+          if (localStorage.getItem("hungry-canteen-theme") === "dark") root.dataset.theme = "dark";
+          document.querySelector('meta[name="theme-color"]').content = root.dataset.theme === "dark" ? "#101614" : "#eaf2f0";
+        }
+      } catch (e) { /* The light design is the default. */ }
+    </script>
     <style>
-      :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background: #050505; color: #fff; }
-      body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
-      main { width: min(100%, 460px); text-align: center; }
-      img { width: 82px; height: 82px; object-fit: contain; margin-bottom: 18px; }
-      h1 { margin: 0 0 10px; font-size: 1.65rem; }
-      p { color: #aaa; line-height: 1.6; }
-      button { margin-top: 10px; border: 0; border-radius: 999px; background: #e60012; color: #fff; padding: 14px 24px; font: inherit; font-weight: 700; cursor: pointer; }
+      /* Values from src/components/canteen/canteen.css */
+      :root { color-scheme: light; --bg: #eaf2f0; --card: #fff; --title: #101c0b; --grey: #6f766d; --green: #84bb38; --green-hover: #78ad30; --green-text: #5f8f1f; --band: #f1f8e7; --shadow: 0 18px 50px rgb(35 60 30 / 7%); }
+      :root[data-theme="dark"] { color-scheme: dark; --bg: #101614; --card: #18201d; --title: #f1f6ee; --grey: #9aa59b; --green-text: #9ccf55; --band: #1f2b1a; --shadow: none; }
+      :root[data-app="customer"] { --bg: #fff; --title: #17171a; --green: #d92400; --green-hover: #c02000; --green-text: #d92400; --band: #fdeae6; --shadow: none; }
+      * { box-sizing: border-box; }
+      body { display: grid; min-height: 100vh; min-height: 100dvh; margin: 0; padding: 24px; place-items: center; background: var(--bg); color: var(--title); font-family: "Manrope", "Noto Sans Devanagari", "Noto Sans Kannada", ui-sans-serif, system-ui, sans-serif; letter-spacing: -.01em; -webkit-font-smoothing: antialiased; }
+      main { width: min(100%, 440px); padding: 32px; border-radius: 10px; background: var(--card); box-shadow: var(--shadow); text-align: center; }
+      .brand { display: inline-flex; align-items: center; gap: 10px; text-align: left; }
+      .brand img { width: 40px; height: 40px; border-radius: 50%; }
+      .brand span { display: grid; line-height: 1.15; }
+      .brand strong { font-size: 18px; font-weight: 700; }
+      .brand small { color: var(--grey); font-size: 11.5px; }
+      .icon { display: grid; width: 72px; height: 72px; margin: 32px auto 20px; place-items: center; border-radius: 50%; background: var(--band); color: var(--green-text); }
+      .icon svg { width: 32px; height: 32px; }
+      h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+      p { margin: 8px 0 0; color: var(--grey); font-size: 14.5px; line-height: 1.6; }
+      button { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 46px; margin-top: 24px; border: 0; border-radius: 6px; background: var(--green); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .2s; }
+      button:hover { background: var(--green-hover); }
+      button:active { transform: scale(.98); }
+      button:disabled { cursor: default; opacity: .7; }
+      button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+      .status { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 20px; margin-top: 16px; font-size: 12.5px; }
+      .status i { flex: none; width: 12px; height: 12px; border: 2px solid var(--band); border-top-color: var(--green); border-radius: 50%; animation: spin .9s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (max-width: 420px) { main { padding: 28px 22px; } }
+      @media (prefers-reduced-motion: reduce) { .status i { animation-duration: 6s; } }
     </style>
+    <!-- Saved by the service worker when the app was open, so the typeface matches offline too. -->
+    <link rel="stylesheet" href="/__hungry-fonts.css" media="print" onload="this.media='all'" />
   </head>
   <body>
     <main>
-      <img src="/icons/canteen-192.png" alt="HUNGRY Z Canteen Dashboard" />
-      <h1>You’re offline</h1>
-      <p>Connect to the internet to sign in and load your canteen dashboard. Your account and dashboard data are not stored on this device by the offline page.</p>
-      <button type="button" onclick="location.reload()">Try again</button>
+      <div class="brand"><img id="logo" src="/icons/canteen-192.png" alt="" /><span><strong>HUNGRY Z</strong><small id="product">Canteen Dashboard</small></span></div>
+      <div class="icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h.01" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /><path d="M5 12.859a10 10 0 0 1 5.17-2.69" /><path d="M19 12.859a10 10 0 0 0-2.007-1.523" /><path d="M2 8.82a15 15 0 0 1 4.177-2.643" /><path d="M22 8.82a15 15 0 0 0-11.288-3.764" /><path d="m2 2 20 20" /></svg>
+      </div>
+      <h1>You're offline.</h1>
+      <p>Please check your internet connection and try again.</p>
+      <button type="button" id="retry">Retry</button>
+      <p class="status" role="status"><i aria-hidden="true"></i><span id="status">We'll reconnect automatically.</span></p>
     </main>
+    <script>
+      (function () {
+        var button = document.getElementById("retry"), status = document.getElementById("status"), checking = false;
+        if (document.documentElement.dataset.app === "customer") {
+          document.getElementById("logo").src = "/icons/student-192.png";
+          document.getElementById("product").textContent = "Campus food ordering";
+        }
+        // Being on Wi-Fi is not the same as having internet, so ask our own server before reloading.
+        function reconnect(asked) {
+          if (checking) return;
+          checking = true;
+          if (asked) { button.disabled = true; status.textContent = "Checking your connection…"; }
+          var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 6000);
+          fetch("/robots.txt?online=" + Date.now(), { method: "HEAD", cache: "no-store", signal: stop.signal })
+            .then(function (response) {
+              if (!response.ok) throw new Error("offline");
+              status.textContent = "Back online. Loading…";
+              location.reload();
+            })
+            .catch(function () {
+              checking = false;
+              button.disabled = false;
+              status.textContent = asked ? "Still offline. We'll reconnect automatically." : "We'll reconnect automatically.";
+            })
+            .then(function () { clearTimeout(timer); });
+        }
+        button.addEventListener("click", function () { reconnect(true); });
+        window.addEventListener("online", function () { reconnect(false); });
+        document.addEventListener("visibilitychange", function () { if (!document.hidden) reconnect(false); });
+        setInterval(function () { if (!document.hidden) reconnect(false); }, 5000);
+      })();
+    </script>
   </body>
 </html>

@@ -1630,15 +1630,34 @@ export const getOwnOrderDetails = createServerFn({ method: "POST" })
     return { order: { ...order, canteen_name: canteen?.name ?? "Canteen" } };
   });
 
+async function checkPayment(order: Awaited<ReturnType<typeof ownOrder>>) {
+  const { settleOrderPayment } = await import("@/lib/orders.server");
+  try {
+    return await settleOrderPayment(order);
+  } catch (e) {
+    console.error("[checkPayment]", e instanceof Error ? e.message : e);
+    throw new Error("We couldn't check this payment with Razorpay yet. Please try again in a moment.");
+  }
+}
+
 export const resumePayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const o = await ownOrder(context.userId, data.orderId);
+    // Never open a second payment for an order Razorpay has already been paid for.
+    const { state } = await checkPayment(o);
+    if (state !== "unpaid") return { state, payment: null };
     if (o.status !== "pending_payment") throw new Error("This order doesn't need payment.");
     const { checkoutParams } = await import("@/lib/orders.server");
-    return checkoutParams(o);
+    return { state, payment: await checkoutParams(o) };
   });
+
+/** Lets the customer's app find out what happened to a payment without relying on Razorpay's window. */
+export const checkOrderPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => checkPayment(await ownOrder(context.userId, data.orderId)));
 
 const rzpId = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_[A-Za-z0-9]{6,40}$`));
 
@@ -1683,10 +1702,13 @@ export const cancelPendingOrder = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const o = await ownOrder(context.userId, data.orderId);
     if (o.status !== "pending_payment") throw new Error("Only unpaid online orders can be cancelled here.");
+    const { state } = await checkPayment(o);
+    if (state !== "unpaid" && state !== "cancelled") throw new Error("Your payment was received, so this order can't be cancelled here.");
     const db = await admin();
-    const { count } = await db.from("payments").select("id", { count: "exact", head: true }).eq("order_id", o.id).eq("status", "captured");
-    if (count) throw new Error("This order was already paid.");
-    await db.rpc("hungry_release_order", { p_order: o.id });
+    if (state === "unpaid") {
+      const { data: cancelled, error } = await db.rpc("hungry_cancel_unpaid_order", { p_order: o.id, p_expired: false });
+      if (error || !cancelled) throw new Error("This order has just been updated. Please check its status.");
+    }
     const { sendOrderStatusUpdate } = await import("@/lib/orders.server");
     const notifications = await sendOrderStatusUpdate(o.id, "cancelled");
     return { ok: true, notificationsSent: notifications.sent };

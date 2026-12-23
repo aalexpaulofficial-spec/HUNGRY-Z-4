@@ -152,7 +152,7 @@ function FullSiteRootComponent() {
   const hasAppLaunchMarker = appFromUrl === "student" || appFromUrl === "canteen";
   const [standaloneApp, setStandaloneApp] = useState(false);
   const studentAppContext = pathname === "/app" || pathname.startsWith("/app/") || pathname === "/auth" || pathname === "/reset-password" || pathname.startsWith("/event-token");
-  const loadingTone = studentAppContext ? "student" : pathname === "/canteen" || pathname.startsWith("/canteen/") ? "canteen" : "website";
+  const loadingTone = studentAppContext ? "student" : pathname === "/canteen" || pathname.startsWith("/canteen/") || pathname === "/register-canteen" ? "canteen" : "website";
 
   useEffect(() => {
     const recoverFromStaleBundle = (event: Event) => {
@@ -184,6 +184,13 @@ function FullSiteRootComponent() {
     };
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
     void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
+    // Keep the canteen dashboard ready for Offline POS, even after a first visit.
+    if (window.location.pathname === "/canteen" && navigator.onLine) {
+      void navigator.serviceWorker.ready.then((registration) => window.setTimeout(() => {
+        const urls = performance.getEntriesByType("resource").map((entry) => new URL(entry.name)).filter((url) => url.origin === window.location.origin).map((url) => url.pathname);
+        registration.active?.postMessage({ type: "HUNGRYZ_KEEP_CANTEEN", urls: [...new Set(urls)] });
+      }, 4000)).catch(() => undefined);
+    }
     return () => navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
   }, []);
 

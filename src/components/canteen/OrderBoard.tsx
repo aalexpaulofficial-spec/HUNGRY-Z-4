@@ -54,7 +54,7 @@ const paymentText = (order: Order) => order.payment_status === "paid" ? (order.p
   : order.payment_method === "counter" ? "Collect payment at counter" : "Payment pending";
 
 export function FoodPhoto({ image, className }: { image?: string | null | undefined; className?: string }) {
-  const src = image ? foodImage(image) : undefined;
+  const src = foodImage(image);
   return <span className={cn("co-photo", className)}>{src ? <img src={src} alt="" loading="lazy" /> : <UtensilsCrossed aria-hidden="true" />}</span>;
 }
 
@@ -62,7 +62,7 @@ export function FoodPhoto({ image, className }: { image?: string | null | undefi
 export function useDishPhotos(menu: MenuItem[]) {
   return useMemo(() => {
     const byKey = new Map<string, string>();
-    for (const item of menu) if (item.image) { byKey.set(item.id, item.image); byKey.set(item.name.trim().toLowerCase(), item.image); }
+    for (const item of menu) if (foodImage(item.image)) { byKey.set(item.id, item.image); byKey.set(item.name.trim().toLowerCase(), item.image); }
     return (line: { id?: string; name: string }) => (line.id && byKey.get(line.id)) || byKey.get(line.name.trim().toLowerCase()) || null;
   }, [menu]);
 }
