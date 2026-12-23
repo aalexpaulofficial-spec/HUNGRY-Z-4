@@ -61,6 +61,7 @@ import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashb
 import { watchPayment, type PaymentCheck } from "@/lib/payment-watch";
 import { cn } from "@/lib/utils";
 import { clearSessionState, useSessionState } from "@/lib/session-state";
+import { STAFF_LOGIN } from "@/lib/canteen-staff";
 import { useFavourites } from "@/lib/use-favourites";
 import { WalkMap } from "@/components/maps/WalkMap";
 import { isInstalledMobileStudentApp } from "@/lib/pwa-install";
@@ -255,6 +256,7 @@ function OrderingApp() {
         if (isAdmin) return navigate({ to: "/admin", replace: true });
         if (owned?.length) return navigate({ to: "/canteen", replace: true });
         const sessionUser = s.session?.user;
+        if (sessionUser?.app_metadata?.["hungry_login"] === STAFF_LOGIN) return navigate({ to: "/canteen", replace: true });
         const meta = (sessionUser?.user_metadata ?? {}) as Record<string, unknown>;
         const viaGoogle = (sessionUser?.identities ?? []).some((identity) => identity.provider === "google") || sessionUser?.app_metadata?.provider === "google";
         setGoogleSetup(viaGoogle && !String(meta["role"] ?? "").trim() ? { fullName: String(meta["full_name"] ?? meta["name"] ?? "").trim().slice(0, 100) } : null);

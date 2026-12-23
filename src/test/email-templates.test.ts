@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canteenDecisionEmail, canteenOrderEmail, orderConfirmationEmail, orderStatusEmail, paymentPendingEmail, refundFailedEmail, refundApprovedEmail, registrationConfirmationEmail, supportRequestEmail, welcomeEmail, withEmailTextFooter } from "@/lib/email-templates";
+import { canteenDecisionEmail, canteenOrderEmail, orderConfirmationEmail, orderStatusEmail, paymentPendingEmail, refundFailedEmail, refundApprovedEmail, registrationConfirmationEmail, staffAccountEmail, supportRequestEmail, welcomeEmail, withEmailTextFooter } from "@/lib/email-templates";
 
 const order = {
   customerName: "Asha Student",
@@ -108,5 +108,19 @@ describe("HUNGRY Z order email content", () => {
       expect(withEmailTextFooter(email).text).toContain("YouTube: https://www.youtube.com/@FLAMESONEOFFICIAL");
     }
     expect(registrationConfirmationEmail({ name: "Asha", registrationType: "canteen_owner" }).html).not.toContain("Subscribe, Comment");
+  });
+});
+
+describe("canteen staff emails", () => {
+  const worker = { staffName: "Ravi <b>K</b>", canteenName: "South Canteen", counter: "Counter 2", staffId: "KP4RW7T", code: "TESTPW9" };
+  it("gives a new worker everything needed to log in", () => {
+    const email = staffAccountEmail("welcome", worker);
+    for (const part of [email.text, email.html]) for (const value of ["South Canteen", "Counter 2", "KP4RW7T", "TESTPW9", "https://www.hungryz.in/canteen?login=staff", "Choose your own 7-character Password Code"]) expect(part).toContain(value);
+    expect(email.html).toContain("FLAMESONE");
+    expect(email.html).not.toContain("<b>K</b>");
+    expect(email.subject).not.toContain("TESTPW9");
+  });
+  it("says that the old code stopped working after a reset", () => {
+    expect(staffAccountEmail("reset", worker).text).toContain("The old code no longer works");
   });
 });

@@ -5,6 +5,8 @@ import { LeafletMap } from "@/components/maps/LeafletMap";
 import { ORDER_DELAY_STEPS, isPaymentLocked, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 import { foodImage } from "@/lib/foodexa-images";
 import type { MenuItem } from "@/lib/access";
+import type { StaffCollection } from "@/lib/canteen-staff";
+import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 
 export type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { id?: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null };
@@ -159,6 +161,18 @@ export function TrackOrderPanel({ order, photoOf, spot, actions, open, onClose, 
   );
 }
 
+/** Which staff member handed the order over. Nothing is shown when the owner did it. */
+function CollectedBy({ orderId }: { orderId: string }) {
+  const [row, setRow] = useState<StaffCollection | null>(null);
+  useEffect(() => {
+    let active = true;
+    setRow(null);
+    void supabase.from("canteen_order_collections" as never).select("*").eq("order_id", orderId).maybeSingle().then(({ data }) => { if (active) setRow(data as unknown as StaffCollection | null); });
+    return () => { active = false; };
+  }, [orderId]);
+  return row && <small><span>Collected by</span> <span data-no-translate>{row.staff_name} ({row.staff_code}) · {row.counter} · {orderTime(row.collected_at)}</span></small>;
+}
+
 function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; actions: OrderActions }) {
   const { stage, clock, active, due, delayed } = useOrderStage(order);
   const printed = !!order.bill_print_confirmed_at;
@@ -167,7 +181,7 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
     <ol className="co-timeline" data-stage={stage}>
       <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "cooking" ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
       <li className={cn(printed && "is-done")}><i aria-hidden="true" /><span>{printed ? "Bill printed" : "Bill not printed"}</span></li>
-      <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "uncollected" ? "Uncollected" : stage === "completed" ? "Collected" : "Awaiting Collection"}</span></li>
+      <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "uncollected" ? "Uncollected" : stage === "completed" ? "Collected" : "Awaiting Collection"}{order.status === "collected" && <CollectedBy orderId={order.id} />}</span></li>
     </ol>
     <dl className="co-track-facts">
       <div><dt>Pickup code</dt><dd data-no-translate>{order.pickup_code}</dd></div>

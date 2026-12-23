@@ -11,12 +11,14 @@ beforeAll(() => loadDashboardLanguage("ta"));
 
 const SCREENS = [
   "src/routes/canteen.tsx",
-  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard"].map((name) => `src/components/canteen/${name}.tsx`),
+  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard", "StaffAuth", "StaffDashboard", "StaffPanel"].map((name) => `src/components/canteen/${name}.tsx`),
   ...["CanteenAnalytics", "CanteenAvailabilityPanel", "CanteenLocationPanel", "CanteenOwnerLoginForm", "CanteenVisibilityPanel", "EventCapacityPanel", "FeedbackDialog", "NotificationBell", "OfflinePOSAnalytics", "OrderStatusBadge"].map((name) => `src/components/foodexa/${name}.tsx`),
   "src/components/maps/LocationPicker.tsx",
   "src/components/ThemeToggle.tsx",
   "src/lib/back-nav.tsx",
   "src/lib/canteen-search.ts",
+  "src/lib/canteen-staff.ts",
+  "src/lib/staff.functions.ts",
 ];
 /** Names, codes and technical words that read the same in every language. */
 const SAME_EVERYWHERE = new Set(["", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "official@flamesone.com", "www.flamesone.com", "Min", "10", "min", "Item", "Escape", "ArrowDown", "ArrowUp", "AbortError", "Notification", "PushManager", "THANK YOU FOR USING HUNGRY Z", "A FLAMESONE Product"]);

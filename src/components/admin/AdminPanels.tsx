@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Banknote, Check, ChevronDown, CreditCard, ImageIcon, KeyRound, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
+import { Banknote, Check, ChevronDown, CreditCard, ImageIcon, KeyRound, Lock, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { refundStage } from "@/lib/order-rules";
@@ -123,6 +123,8 @@ export function CanteensPanel({ rows, applications, reload }: { rows: Canteen[] 
   }, [listIds]);
   useEffect(() => { void loadIds(); }, [loadIds]);
   const [made, setMade] = useState<NewCode | null>(null);
+  // Codes made while this page is open. They exist only in memory: the database keeps a hash nobody can read back.
+  const [fresh, setFresh] = useState<Record<string, string>>({});
   const applicant = (c: Canteen) => applications?.find((a) => a.id === c.application_id);
   const ownerId = (id: string) => ownerIds && ownerIds !== "failed" ? ownerIds[id] ?? "" : "";
   const { busy, msg, act, setAsk, dialog } = useActions(async () => { await Promise.all([reload(), loadIds()]); });
@@ -136,6 +138,7 @@ export function CanteensPanel({ rows, applications, reload }: { rows: Canteen[] 
       run: () => act(c.id, async () => {
         const r = await issue({ data: { canteenId: c.id } });
         setMade({ canteen: c.name, email: c.contact_email, ...r });
+        setFresh((codes) => ({ ...codes, [c.id]: r.ownerLoginCode }));
         return r.emailSent ? `New Owner Password Code emailed to ${c.contact_email}.` : `A new Owner Password Code was made for ${c.name}, but the email could not be sent.`;
       }),
     });
@@ -151,11 +154,19 @@ export function CanteensPanel({ rows, applications, reload }: { rows: Canteen[] 
           {found.map((c) => (
             <article key={c.id} className="ad-card">
               <header><div><h3>{c.name}</h3><p>{c.university_name}</p></div><Status status={c.owner_user_id ? "approved" : "waiting"}>{c.owner_user_id ? "Dashboard linked" : "Owner not signed in yet"}</Status></header>
-              <Facts items={[
-                ["Canteen Owner ID", ownerId(c.id) ? <CopyCode label={`Canteen Owner ID for ${c.name}`} value={ownerId(c.id)} /> : ownerIds === null ? "Loading…" : ownerIds === "failed" ? "Couldn't load" : "Not issued yet"],
-                ["Canteen code", <CopyCode label={`canteen code for ${c.name}`} value={c.code} />],
-                ["Owner Password Code", <span className="ad-copy"><button type="button" disabled={busy === c.id || ownerIds === null || ownerIds === "failed"} aria-label={`${ownerId(c.id) || ownerIds === "failed" ? "Reset" : "Generate"} Owner Password Code for ${c.name}`} onClick={() => askForCode(c)}><KeyRound aria-hidden="true" /><span>{busy === c.id ? "Working…" : ownerId(c.id) ? "Reset code" : "Generate code"}</span></button></span>],
-                ["Email", <CopyCode label={`email of ${c.name}`} value={c.contact_email}><EmailLink email={c.contact_email} /></CopyCode>, "wide"]]} />
+              <dl className="ad-login">
+                <div><dt>Canteen Owner ID</dt><dd>{ownerId(c.id) ? <CopyCode label={`Canteen Owner ID for ${c.name}`} value={ownerId(c.id)} /> : <span className="ad-login-none">{ownerIds === null ? "Loading…" : ownerIds === "failed" ? "Couldn't load" : "Not issued yet"}</span>}</dd></div>
+                <div><dt>Canteen code</dt><dd><CopyCode label={`canteen code for ${c.name}`} value={c.code} /></dd></div>
+                <div><dt>Owner Password Code</dt>
+                  <dd>{fresh[c.id] ? <CopyCode key={fresh[c.id]} label={`Owner Password Code for ${c.name}`} value={fresh[c.id]!} />
+                    : ownerId(c.id) ? <span className="ad-copy"><span className="ad-code is-hidden" aria-hidden="true">•••••••</span><span className="ad-login-lock"><Lock aria-hidden="true" />Protected</span></span>
+                    : <span className="ad-login-none">{ownerIds === null ? "Loading…" : ownerIds === "failed" ? "Couldn't load" : "Not issued yet"}</span>}</dd>
+                  <dd className="ad-login-reset">
+                    <button type="button" className="rd-btn-outline ad-small" disabled={busy === c.id || ownerIds === null || ownerIds === "failed"} aria-label={`${ownerId(c.id) || ownerIds === "failed" ? "Reset" : "Generate"} Owner Password Code for ${c.name}`} onClick={() => askForCode(c)}><KeyRound aria-hidden="true" />{busy === c.id ? "Working…" : ownerId(c.id) || ownerIds === "failed" ? "Reset Code" : "Generate Code"}</button>
+                    {ownerId(c.id) && <small>{fresh[c.id] ? "Visible until you leave this page." : "Saved only in protected form, so it can't be shown. Reset it to get a new one."}</small>}
+                  </dd></div>
+                <div><dt>Email</dt><dd><CopyCode label={`email of ${c.name}`} value={c.contact_email}><EmailLink email={c.contact_email} /></CopyCode></dd></div>
+              </dl>
               <div className="rd-segment" role="group" aria-label={`Who can see ${c.name}`}>
                 {visibilities.map((v) => <button key={v} type="button" disabled={busy === c.id} aria-pressed={c.visibility === v} onClick={() => void act(c.id, async () => { await setVisibility({ data: { id: c.id, visibility: v } }); return `${c.name} set to ${v}.`; })}>{v}</button>)}
               </div>

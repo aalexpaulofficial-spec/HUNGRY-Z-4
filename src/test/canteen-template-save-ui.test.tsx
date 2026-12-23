@@ -49,6 +49,7 @@ vi.mock("@/lib/hungry.functions", () => ({
   ownerDelayOrder: vi.fn(),
   syncDueOrders: vi.fn(async () => ({ advanced: 0 })),
 }));
+vi.mock("@/lib/staff.functions", () => ({ createStaff: vi.fn(), updateStaff: vi.fn(), setStaffStatus: vi.fn(), resetStaffCode: vi.fn(), loginCanteenStaff: vi.fn(), changeStaffCode: vi.fn(), endStaffSession: vi.fn(), getStaffAccess: vi.fn(), staffCollectOrder: vi.fn() }));
 vi.mock("@/lib/maps.functions", () => ({ locateCanteenAddress: vi.fn() }));
 vi.mock("@/lib/back-nav", () => ({ BackButton: () => null, useBackStep: () => undefined }));
 

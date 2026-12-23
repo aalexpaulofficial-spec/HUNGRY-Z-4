@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Store, KeyRound, CheckCircle2, FileUp } from "lucide-react";
+import { Store, KeyRound, CheckCircle2, FileUp, Users } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { createCanteenApplicationPhotoUploadUrl, getCanteenOwnerAccess, submitCanteenApplication } from "@/lib/hungry.functions";
@@ -9,6 +9,8 @@ import { backendConfigured } from "@/lib/backend-config";
 import { LocationPicker, emptyLocation, type PickedLocation } from "@/components/maps/LocationPicker";
 import { canteenLocationSchema } from "@/lib/geo";
 import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginForm";
+import { StaffLoginForm } from "@/components/canteen/StaffAuth";
+import { STAFF_LOGIN } from "@/lib/canteen-staff";
 import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
 
 const field =
@@ -35,7 +37,7 @@ export function CanteenSection({ home = true }: { home?: boolean } = {}) {
   const [mode, setMode] = useState<"register" | "login">("register");
   return (
     <CanteenAuthShell wide={mode === "register"} home={home}>
-      <div className="co-auth-title"><h1>{mode === "register" ? "Register your canteen" : "Canteen Owner Login"}</h1><p>{mode === "register" ? "Our team reviews every application before the canteen can accept orders. Registration is free." : "Use the 7-character Owner ID and Password Code we email within one minute after your canteen is approved."}</p></div>
+      <div className="co-auth-title"><h1>{mode === "register" ? "Register your canteen" : "Canteen Login"}</h1><p>{mode === "register" ? "Our team reviews every application before the canteen can accept orders. Registration is free." : "Use the 7-character ID and Password Code we emailed you. Owners receive theirs within one minute after approval."}</p></div>
       <div className="co-auth-switch" role="group" aria-label="Register or log in">
         {([["register", "Register a Canteen", Store], ["login", "Canteen Login", KeyRound]] as const).map(([k, l, Icon]) => (
           <button key={k} type="button" aria-pressed={mode === k} onClick={() => setMode(k)}><Icon aria-hidden="true" /> {l}</button>
@@ -196,6 +198,7 @@ const CANTEEN_PHOTO_TYPES = {
 function DashboardLogin({ onRegister }: { onRegister: () => void }) {
   const ownerAccess = useServerFn(getCanteenOwnerAccess);
   const [checkingSession, setCheckingSession] = useState(true);
+  const [portal, setPortal] = useState<"owner" | "staff">("owner");
 
   useEffect(() => {
     let active = true;
@@ -203,6 +206,8 @@ function DashboardLogin({ onRegister }: { onRegister: () => void }) {
       try {
         const { data, error } = await supabase.auth.getUser();
         if (error || !data.user) return;
+        // Staff open the same address; it checks their access and shows the Staff Dashboard.
+        if (data.user.app_metadata?.["hungry_login"] === STAFF_LOGIN) { if (active) window.location.replace("/canteen"); return; }
         const access = await ownerAccess({ data: {} });
         if (active && access.linked && access.status === "approved") {
           window.location.replace("/canteen");
@@ -223,7 +228,11 @@ function DashboardLogin({ onRegister }: { onRegister: () => void }) {
 
   return (
     <div className="mx-auto max-w-md space-y-4 text-center">
-      <CanteenOwnerLoginForm submitLabel="Open dashboard" onRegister={onRegister} />
+      <div className="co-auth-switch" role="group" aria-label="Choose your login">
+        <button type="button" aria-pressed={portal === "owner"} onClick={() => setPortal("owner")}><Store aria-hidden="true" /> Canteen Owner</button>
+        <button type="button" aria-pressed={portal === "staff"} onClick={() => setPortal("staff")}><Users aria-hidden="true" /> Canteen Staff</button>
+      </div>
+      {portal === "staff" ? <StaffLoginForm onSignedIn={() => window.location.assign("/canteen")} /> : <CanteenOwnerLoginForm submitLabel="Open dashboard" onRegister={onRegister} />}
     </div>
   );
 }

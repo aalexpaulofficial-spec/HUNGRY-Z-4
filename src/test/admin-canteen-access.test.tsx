@@ -38,9 +38,13 @@ describe("canteen owner access for admins", () => {
     expect(screen.getByText("Priya")).toBeInTheDocument();
   });
 
-  it("changes nothing until confirmed, then shows the new code once and forgets it", async () => {
-    show();
-    fireEvent.click(await screen.findByRole("button", { name: "Reset Owner Password Code for South" }));
+  it("changes nothing until confirmed, then shows the new code only until the admin leaves the page", async () => {
+    const page = show();
+    const reset = await screen.findByRole("button", { name: "Reset Owner Password Code for South" });
+    expect(reset).toHaveTextContent("Reset Code");
+    expect(screen.getByText("Protected")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy Owner Password Code for South" })).not.toBeInTheDocument();
+    fireEvent.click(reset);
     expect(fn.issue).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Reset code" }));
     const dialog = await screen.findByRole("alertdialog", { name: "New Owner Password Code" });
@@ -48,9 +52,16 @@ describe("canteen owner access for admins", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Copy new Owner Password Code" }));
     expect(copied).toHaveBeenLastCalledWith("TESTPW1");
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.getByText("TESTPW1")).toBeInTheDocument();
+    expect(dialog).toHaveTextContent("TESTPW1");
     fireEvent.click(within(dialog).getByRole("button", { name: "I have saved it" }));
-    await waitFor(() => expect(document.body.textContent).not.toContain("TESTPW1"));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    copied.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Owner Password Code for South" }));
+    expect(copied).toHaveBeenLastCalledWith("TESTPW1");
+    page.unmount();
+    show();
+    await screen.findByText("Protected");
+    expect(document.body.textContent).not.toContain("TESTPW1");
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("TESTPW1");
   });
 
@@ -61,8 +72,6 @@ describe("canteen owner access for admins", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Generate code" }));
     const dialog = await screen.findByRole("alertdialog", { name: "New Owner Password Code" });
     expect(dialog).toHaveTextContent("could not be sent");
-    fireEvent.click(within(dialog).getByRole("button", { name: "I have saved it" }));
-    expect(document.body.textContent).not.toContain("TESTPW2");
   });
 
   it("shows no code when the server refuses", async () => {

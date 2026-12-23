@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, Store, Ticket, X, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, Store, Ticket, Users, X, type LucideIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { BackButton, useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { TapRipple } from "@/components/foodexa/UserKit";
 import { AccountsPanel, SubscriptionsPanel } from "@/components/admin/BusinessPanels";
+import { StaffAccountsPanel } from "@/components/admin/StaffAccountsPanel";
 import { ActivityPanel } from "@/components/admin/ActivityPanel";
 import { ApplicationsPanel, CanteensPanel, CouponsPanel, EmailLogPanel, LocationRequestsPanel, PaymentsPanel, RefundsPanel, type Application, type Canteen } from "@/components/admin/AdminPanels";
 
-type Tab = "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts";
+type Tab = "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts" | "staff";
 const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideIcon }[] = [
   { id: "pending", label: "Applications", title: "Canteen applications", text: "Review each canteen before it can take orders.", icon: ClipboardList },
   { id: "reviewed", label: "Reviewed", title: "Reviewed applications", text: "Applications you approved or rejected.", icon: ClipboardCheck },
   { id: "canteens", label: "Canteens", title: "Canteens", text: "Visibility and owner access for approved canteens.", icon: Store },
+  { id: "staff", label: "Canteen staff", title: "Canteen staff", text: "Workers registered by canteen owners, their counters and their activity.", icon: Users },
   { id: "locations", label: "Locations", title: "Location changes", text: "Check the pin before customers see it.", icon: MapPin },
   { id: "refunds", label: "Refunds", title: "Refunds", text: "Approve or reject refund requests and follow them to completion.", icon: Banknote },
   { id: "subscriptions", label: "Subscriptions", title: "Subscriptions", text: "Plans, the order rule and every subscription.", icon: BadgeCheck },
@@ -131,6 +133,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
             : tab === "subscriptions" ? <SubscriptionsPanel version={version} onRefund={(invoice) => { open("refunds"); setRefundFor(invoice); }} />
             : tab === "accounts" ? <AccountsPanel version={version} />
             : tab === "activity" ? <ActivityPanel version={version} />
+            : tab === "staff" ? <StaffAccountsPanel version={version} />
             : tab === "emails" ? <EmailLogPanel />
             : tab === "canteens" ? <CanteensPanel applications={apps} rows={canteens} reload={load} />
             : <ApplicationsPanel rows={apps} pending={tab === "pending"} reload={load} />}

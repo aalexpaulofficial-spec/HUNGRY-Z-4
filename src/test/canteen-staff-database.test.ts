@@ -1,0 +1,230 @@
+// @vitest-environment node
+// Canteen staff accounts, their limits and order hand-over, on a real Postgres.
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fullDatabase } from "./full-database";
+
+let db: PGlite, customer = "", owner = "", otherOwner = "", admin = "", canteen = "", otherCanteen = "", seq = 0;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const q = async (sql: string, args: unknown[] = []) => (await db.query<any>(sql, args)).rows;
+const fails = async (sql: string, args: unknown[] = []) => { try { await db.query(sql, args); return ""; } catch (e) { return (e as Error).message; } };
+const user = async (email: string, meta: object) => (await q(`INSERT INTO auth.users (email, raw_user_meta_data) VALUES ($1,$2) RETURNING id`, [email, JSON.stringify(meta)]))[0].id as string;
+const SALT = "a".repeat(32), HASH = "b".repeat(64);
+const code = () => { seq += 1; return `STF${"ABCDEFGHJK"[Math.floor(seq / 64) % 8]}${"ABCDEFGH"[Math.floor(seq / 8) % 8]}${"ABCDEFGH"[seq % 8]}2`; };
+
+type Worker = { id: string; user: string; session: string };
+/** Creates a worker and, unless told otherwise, signs them in and replaces the temporary code. */
+async function worker(counter = "Counter 1", { by = owner, ready = true } = {}): Promise<Worker> {
+  const c = code();
+  const id = (await q(`SELECT hungry_create_staff($1,'Ravi Kumar',$2,$3,$4,$5,$6) AS id`, [by, `${c}@x.com`, counter, c, SALT, HASH]))[0].id;
+  const u = await user(`canteen-staff-${id}@staff.hungry.invalid`, {});
+  const session = `session-${c}-0001`;
+  await q(`SELECT hungry_start_staff_session($1,$2,$3,$4)`, [id, u, session, HASH]);
+  if (ready) await q(`SELECT hungry_change_staff_code($1,$2,$3,$4)`, [u, session, SALT, HASH]);
+  return { id, user: u, session };
+}
+async function order({ counter = "Counter 1", at = canteen, status = "placed", payment = "paid", method = "razorpay" } = {}) {
+  seq += 1;
+  const [o] = await q(`INSERT INTO orders (order_number,canteen_id,user_id,customer_name,lines,subtotal,total,payment,pickup_code,counter,prep_minutes,status,payment_method,payment_status)
+    VALUES ($1,$2,$3,'Asha','[]',120,120,'online','4185',$4,20,'placed',$5,$6) RETURNING id`, [`HG-S${seq}`, at, customer, counter, method, payment]);
+  if (status !== "placed") await q(`UPDATE orders SET status=$2 WHERE id=$1`, [o.id, status]);
+  return o.id as string;
+}
+const collect = (w: Worker, id: string, pickup = "4185", paid = false) => fails(`SELECT hungry_staff_collect_order($1,$2,$3,$4,$5)`, [w.user, w.session, id, pickup, paid]);
+/** Runs a query exactly as that signed-in browser would. */
+async function as(who: string, session: string, sql: string, args: unknown[] = []) {
+  await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub = '${who}'; SET request.jwt.claims = '${JSON.stringify({ sub: who, session_id: session })}';`);
+  try { return await q(sql, args); } finally { await db.exec(`RESET ROLE; RESET request.jwt.claim.sub; RESET request.jwt.claims;`); }
+}
+const seen = async (w: Worker) => (await as(w.user, w.session, `SELECT id FROM orders`)).map((o) => o.id);
+
+beforeAll(async () => {
+  db = await fullDatabase();
+  customer = await user("a@x.com", { role: "guest", full_name: "Asha", accepted_terms: true, terms_version: "2026-11-19-ai-15-order" });
+  [owner, otherOwner, admin] = [await user("o@x.com", {}), await user("p@x.com", {}), await user("admin@x.com", {})];
+  await q(`INSERT INTO user_roles(user_id,role) VALUES ($1,'admin')`, [admin]);
+  const open = async (name: string, c: string, by: string) => {
+    const [a] = await q(`INSERT INTO canteen_applications (owner_name,owner_phone,canteen_name,university_name,campus_location,contact_email,status) VALUES ('O','9800000001',$1,'Uni','Block A','o@x.com','approved') RETURNING id`, [name]);
+    return (await q(`INSERT INTO canteens (code,name,university_name,campus_location,contact_email,owner_user_id,application_id,availability_mode) VALUES ($1,$2,'Uni','Block A','o@x.com',$3,$4,'open') RETURNING id`, [c, name, by, a.id]))[0].id as string;
+  };
+  canteen = await open("Main", "ABC2345", owner);
+  otherCanteen = await open("Other", "ABC2346", otherOwner);
+}, 120_000);
+beforeEach(async () => { await db.exec(`RESET ROLE; DELETE FROM canteen_staff; DELETE FROM orders; DELETE FROM notifications; DELETE FROM admin_activity; DELETE FROM canteen_owner_login_limits;`); });
+
+describe("staff accounts", () => {
+  it("are created by the owner alone, and the admin activity list shows it", async () => {
+    const w = await worker();
+    expect((await q(`SELECT status, counter, canteen_id FROM canteen_staff WHERE id=$1`, [w.id]))[0]).toEqual({ status: "active", counter: "Counter 1", canteen_id: canteen });
+    expect(await q(`SELECT title FROM admin_activity WHERE title='Canteen staff account created'`)).toHaveLength(1);
+    expect(await fails(`SELECT hungry_create_staff($1,'X Y','x@y.com','Counter 1','STFZZZ2',$2,$3)`, [customer, SALT, HASH])).toContain("not_canteen_owner");
+  });
+  it("need a Staff ID nobody else has and an email used once per canteen", async () => {
+    await q(`SELECT hungry_create_staff($1,'Ravi','r@x.com','Counter 1','STFZZZ3',$2,$3)`, [owner, SALT, HASH]);
+    const make = (id: string, email: string) => fails(`SELECT hungry_create_staff($1,'Ravi',$4,'Counter 1',$5,$2,$3)`, [owner, SALT, HASH, email, id]);
+    expect(await make("STFZZZ3", "n@x.com")).toContain("code_taken");
+    expect(await make("ABC2346", "n@x.com")).toContain("code_taken");
+    expect(await make("STFZZZ4", "R@x.com")).toContain("email_taken");
+  });
+  it("cannot be changed by another canteen's owner", async () => {
+    const w = await worker();
+    expect(await fails(`SELECT hungry_update_staff($1,$2,'New','n@x.com','Counter 2')`, [otherOwner, w.id])).toContain("not_your_staff");
+    expect(await fails(`SELECT hungry_set_staff_status($1,$2,'revoked')`, [otherOwner, w.id])).toContain("not_your_staff");
+    expect(await fails(`SELECT hungry_reset_staff_code($1,$2,$3,$4)`, [otherOwner, w.id, SALT, HASH])).toContain("not_your_staff");
+  });
+  it("never let a browser read codes or sessions, write anything or call the server's functions", async () => {
+    const w = await worker();
+    for (const who of [w.user, owner, admin]) {
+      for (const sql of [`SELECT * FROM canteen_staff_credentials`, `SELECT * FROM canteen_staff_sessions`, `UPDATE canteen_staff SET counter='Counter 2'`, `DELETE FROM canteen_order_collections`,
+        `SELECT hungry_set_staff_status('${owner}','${w.id}','revoked')`, `SELECT * FROM hz_working_staff('${w.user}','${w.session}')`]) {
+        await expect(as(who, w.session, sql), sql).rejects.toThrow(/permission denied/);
+      }
+    }
+  });
+  it("are visible to their owner and to admins, not to other owners, customers or colleagues", async () => {
+    const w = await worker(), colleague = await worker("Counter 2");
+    const count = async (who: string, session = "") => (await as(who, session, `SELECT id FROM canteen_staff`)).length;
+    expect([await count(owner), await count(admin), await count(otherOwner), await count(customer), await count(w.user, w.session)]).toEqual([2, 2, 0, 0, 1]);
+    expect(await as(colleague.user, colleague.session, `SELECT * FROM canteen_staff_activity`)).toEqual([]);
+    expect((await as(owner, "", `SELECT action FROM canteen_staff_activity WHERE staff_id=$1 ORDER BY created_at`, [w.id])).map((a) => a.action)).toEqual(["created", "signed_in", "code_changed"]);
+  });
+});
+
+describe("what staff can see", () => {
+  it("is only the orders of their own canteen and counter", async () => {
+    const w = await worker("counter 1 ");
+    const mine = await order(), done = await order({ status: "collected" });
+    await order({ counter: "Counter 2" }); await order({ at: otherCanteen });
+    await q(`INSERT INTO orders (order_number,canteen_id,user_id,customer_name,lines,subtotal,total,payment,pickup_code,counter,prep_minutes,status,payment_method,payment_status) VALUES ('HG-PEND',$1,$2,'Asha','[]',1,1,'online','1','Counter 1',5,'pending_payment','razorpay','pending')`, [canteen, customer]);
+    const old = await order({ status: "collected" });
+    await q(`UPDATE orders SET created_at = now() - interval '8 days' WHERE id=$1`, [old]);
+    expect((await seen(w)).sort()).toEqual([mine, done].sort());
+  });
+  it("is nothing else: no payments, refunds, menu, sales, templates or other people", async () => {
+    const w = await worker(); await order();
+    for (const table of ["payments", "refunds", "menu_items", "canteens", "offline_pos_transactions", "canteen_templates", "profiles", "canteen_applications", "admin_activity", "coupons", "subscriptions", "faculty_events", "order_print_events"]) {
+      const rows = await as(w.user, w.session, `SELECT * FROM ${table}`).catch((e: Error) => { expect(e.message).toMatch(/permission denied/); return []; });
+      expect(rows, table).toEqual([]);
+    }
+    const [{ id }] = await q(`SELECT id FROM orders LIMIT 1`);
+    await as(w.user, w.session, `UPDATE orders SET status='collected' WHERE id=$1`, [id]).catch(() => []);
+    expect((await q(`SELECT status FROM orders WHERE id=$1`, [id]))[0].status).toBe("placed");
+  });
+  it("is empty until the temporary code is replaced", async () => {
+    const w = await worker("Counter 1", { ready: false }); const id = await order();
+    expect(await seen(w)).toEqual([]);
+    expect(await collect(w, id)).toContain("not_active");
+    await q(`SELECT hungry_change_staff_code($1,$2,$3,$4)`, [w.user, w.session, SALT, HASH]);
+    expect(await seen(w)).toEqual([id]);
+  });
+  it("follows a counter change at once", async () => {
+    const w = await worker(); await order(); const second = await order({ counter: "Counter 2" });
+    await q(`SELECT hungry_update_staff($1,$2,'Ravi Kumar','r@x.com','Counter 2')`, [owner, w.id]);
+    expect(await seen(w)).toEqual([second]);
+  });
+  it("ends at once after deactivating, revoking, a code reset, logging out, 12 hours or losing approval", async () => {
+    const endings: [string, (w: Worker) => Promise<unknown>][] = [
+      ["deactivate", (w) => q(`SELECT hungry_set_staff_status($1,$2,'inactive')`, [owner, w.id])],
+      ["revoke", (w) => q(`SELECT hungry_set_staff_status($1,$2,'revoked')`, [owner, w.id])],
+      ["reset", (w) => q(`SELECT hungry_reset_staff_code($1,$2,$3,$4)`, [owner, w.id, SALT, HASH])],
+      ["log out", (w) => q(`SELECT hungry_end_staff_session($1,$2)`, [w.user, w.session])],
+      ["expire", (w) => q(`UPDATE canteen_staff_sessions SET expires_at = now() - interval '1 second' WHERE staff_id=$1`, [w.id])],
+      ["canteen switched off", () => q(`UPDATE canteens SET is_active=false WHERE id=$1`, [canteen])],
+    ];
+    const id = await order();
+    for (const [name, end] of endings) {
+      const w = await worker();
+      expect(await seen(w), name).toEqual([id]);
+      await end(w);
+      expect(await seen(w), name).toEqual([]);
+      expect(await collect(w, id), name).toContain("not_active");
+      expect(await as(w.user, "someone-elses-session", `SELECT id FROM orders`), name).toEqual([]);
+    }
+    await q(`UPDATE canteens SET is_active=true WHERE id=$1`, [canteen]);
+  });
+  it("stays closed for a revoked worker, who cannot be switched on again", async () => {
+    const w = await worker();
+    await q(`SELECT hungry_set_staff_status($1,$2,'inactive')`, [owner, w.id]);
+    await q(`SELECT hungry_set_staff_status($1,$2,'active')`, [owner, w.id]);
+    expect(await seen(w)).toEqual([]); // the old session stays ended; a new login is needed
+    await q(`SELECT hungry_set_staff_status($1,$2,'revoked')`, [owner, w.id]);
+    expect(await fails(`SELECT hungry_set_staff_status($1,$2,'active')`, [owner, w.id])).toContain("STAFF:revoked");
+    expect(await fails(`SELECT hungry_reset_staff_code($1,$2,$3,$4)`, [owner, w.id, SALT, HASH])).toContain("STAFF:revoked");
+    expect(await fails(`SELECT hungry_start_staff_session($1,$2,'session-again-1',$3)`, [w.id, w.user, HASH])).toContain("not_active");
+  });
+});
+
+describe("handing over an order", () => {
+  it("records who, where and when, and tells the customer once", async () => {
+    const w = await worker(); const id = await order({ status: "ready" });
+    expect(await collect(w, id)).toBe("");
+    const [c] = await q(`SELECT * FROM canteen_order_collections WHERE order_id=$1`, [id]);
+    expect(c).toMatchObject({ staff_id: w.id, staff_name: "Ravi Kumar", counter: "Counter 1", canteen_id: canteen, payment_taken: false });
+    expect(c.staff_code).toMatch(/^[A-Z2-9]{7}$/);
+    expect(c.collected_at).toBeInstanceOf(Date);
+    expect((await q(`SELECT status, collection_thank_you_seen_at, completion_workflow FROM orders WHERE id=$1`, [id]))[0]).toEqual({ status: "collected", collection_thank_you_seen_at: null, completion_workflow: "manual" });
+    expect(await q(`SELECT id FROM notifications WHERE recipient_user_id=$1 AND notification_type='order_collected'`, [customer])).toHaveLength(1);
+    expect(await q(`SELECT id FROM admin_activity WHERE title='Order collected'`)).toHaveLength(1);
+    expect((await as(owner, "", `SELECT staff_name FROM canteen_order_collections`))).toEqual([{ staff_name: "Ravi Kumar" }]);
+    expect((await as(customer, "", `SELECT * FROM canteen_order_collections`))).toEqual([]);
+  });
+  it("needs the customer's pickup code and can happen only once", async () => {
+    const w = await worker(), colleague = await worker(); const id = await order({ status: "ready" });
+    expect(await collect(w, id, "0000")).toContain("wrong_code");
+    expect(await collect(w, id, "")).toContain("wrong_code");
+    expect(await collect(w, id, " 4185 ")).toBe("");
+    expect(await collect(colleague, id)).toContain("already_collected");
+    expect(await q(`SELECT 1 FROM canteen_order_collections`)).toHaveLength(1);
+  });
+  it("is refused at another counter, another canteen and for ended or unpaid online orders", async () => {
+    const w = await worker();
+    expect(await collect(w, await order({ counter: "Counter 2" }))).toContain("not_your_counter");
+    expect(await collect(w, await order({ at: otherCanteen }))).toContain("not_your_counter");
+    const cancelled = await order({ payment: "unpaid", method: "counter" });
+    await q(`SELECT hungry_release_order($1)`, [cancelled]);
+    expect(await collect(w, cancelled)).toContain("order_closed");
+    expect(await collect(w, await order({ payment: "refund_pending" }))).toContain("order_closed");
+  });
+  it("of an order paid at the counter needs the worker to confirm the money", async () => {
+    const w = await worker(); const id = await order({ payment: "unpaid", method: "counter" });
+    expect(await collect(w, id)).toContain("payment_needed");
+    expect(await collect(w, id, "4185", true)).toBe("");
+    expect((await q(`SELECT payment_status, paid_at IS NOT NULL AS paid FROM orders WHERE id=$1`, [id]))[0]).toEqual({ payment_status: "paid", paid: true });
+    expect((await q(`SELECT payment_taken FROM canteen_order_collections`))[0].payment_taken).toBe(true);
+  });
+  it("keeps its record when the worker is renamed or revoked", async () => {
+    const w = await worker(); await collect(w, await order());
+    await q(`SELECT hungry_update_staff($1,$2,'Someone Else','s@x.com','Counter 9')`, [owner, w.id]);
+    await q(`SELECT hungry_set_staff_status($1,$2,'revoked')`, [owner, w.id]);
+    expect((await q(`SELECT staff_name, counter FROM canteen_order_collections`))[0]).toEqual({ staff_name: "Ravi Kumar", counter: "Counter 1" });
+  });
+});
+
+describe("signing in", () => {
+  it("locks a Staff ID after 5 wrong tries, while colleagues on the same Wi-Fi can still sign in", async () => {
+    const [ip, me, colleague] = ["1", "2", "3"].map((n) => n.repeat(64));
+    const allow = async (key: string) => (await q(`SELECT hungry_allow_staff_login($1,$2) AS ok`, [ip, key]))[0].ok;
+    for (let i = 0; i < 5; i++) expect(await allow(me!)).toBe(true);
+    expect(await allow(me!)).toBe(false);
+    expect(await allow(me!)).toBe(false);
+    expect(await allow(colleague!)).toBe(true);
+  });
+  it("clears the count after a correct login, and a new code signs out other devices", async () => {
+    const w = await worker();
+    await q(`INSERT INTO canteen_owner_login_limits (key_hash, attempts) VALUES ($1, 5)`, ["4".repeat(64)]);
+    await q(`SELECT hungry_start_staff_session($1,$2,'session-second-device',$3)`, [w.id, w.user, "4".repeat(64)]);
+    expect((await q(`SELECT attempts FROM canteen_owner_login_limits WHERE key_hash=$1`, ["4".repeat(64)]))[0].attempts).toBe(0);
+    await q(`SELECT hungry_change_staff_code($1,'session-second-device',$2,$3)`, [w.user, SALT, HASH]);
+    expect((await q(`SELECT session_id FROM canteen_staff_sessions WHERE staff_id=$1`, [w.id])).map((s) => s.session_id)).toEqual(["session-second-device"]);
+  });
+});
+
+it("can be run again without losing anything, and reports READY", async () => {
+  const w = await worker(); await collect(w, await order());
+  const result = await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0045_canteen_staff.sql"), "utf8"));
+  expect(result.at(-1)!.rows.map((r) => (r as { result: string }).result)).toEqual(["READY", "READY", "READY", "READY"]);
+  expect(await q(`SELECT 1 FROM canteen_order_collections`)).toHaveLength(1);
+  expect(await seen(w)).toHaveLength(1);
+});

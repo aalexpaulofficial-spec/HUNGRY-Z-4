@@ -1,0 +1,29 @@
+// Client-safe rules and names for canteen staff, shared by the owner, staff and admin screens and the server.
+export type StaffStatus = "active" | "inactive" | "revoked";
+export type StaffAccount = { id: string; canteen_id: string; staff_code: string; full_name: string; email: string; counter: string; status: StaffStatus; must_change_code: boolean; last_sign_in_at: string | null; created_at: string };
+export type StaffActivity = { id: string; staff_id: string; action: string; detail: string; created_at: string };
+export type StaffCollection = { order_id: string; staff_id: string | null; staff_code: string; staff_name: string; counter: string; order_number: string; payment_taken: boolean; collected_at: string };
+export type StaffAccess = { status: "ok" | "change_code"; staffId: string; staffCode: string; name: string; counter: string; canteenId: string; canteenName: string; universityName: string };
+
+/** Marks a login made by loginCanteenStaff. It only picks the screen; the database decides what the person may see. */
+export const STAFF_LOGIN = "canteen_staff";
+
+export const STAFF_ID = /^[A-Z2-9]{7}$/;
+export const STAFF_CODE = /^[A-Z0-9]{7}$/;
+export const cleanStaffCode = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 7);
+
+/** What is wrong with a new password code, or null when it is good. */
+export function staffCodeProblem(code: string, staffCode = ""): string | null {
+  if (!STAFF_CODE.test(code)) return "Use exactly 7 letters and numbers.";
+  if (!/[A-Z]/.test(code) || !/[0-9]/.test(code)) return "Use both letters and numbers.";
+  if (new Set(code).size < 5) return "Use at least 5 different characters.";
+  if (code === staffCode) return "Your code can't be the same as your Staff ID.";
+  return null;
+}
+
+export const STAFF_STATUS_LABELS: Record<StaffStatus, string> = { active: "Active", inactive: "Deactivated", revoked: "Access revoked" };
+export const STAFF_ACTIONS: Record<string, string> = {
+  created: "Account created", details_changed: "Details changed", code_reset: "Password code reset", code_changed: "Password code changed by staff",
+  activated: "Account activated", deactivated: "Account deactivated", revoked: "Access revoked", signed_in: "Signed in", signed_out: "Logged out", order_collected: "Order collected",
+};
+export const sameCounter = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

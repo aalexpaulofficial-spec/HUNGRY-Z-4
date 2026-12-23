@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
 import { z } from "zod";
-import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText } from "lucide-react";
+import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
 import { createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
@@ -39,11 +39,16 @@ import { BillReceipt, RECEIPT_ID, fitPageToBill, offlineBillNumber, type Offline
 import { CanteenSearch } from "@/components/canteen/CanteenSearch";
 import type { SearchBill, SearchTarget } from "@/lib/canteen-search";
 import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
+import { StaffPanel } from "@/components/canteen/StaffPanel";
+import { StaffDashboard } from "@/components/canteen/StaffDashboard";
+import { StaffCodeForm, StaffLoginForm } from "@/components/canteen/StaffAuth";
+import { STAFF_LOGIN, type StaffAccess } from "@/lib/canteen-staff";
+import { endStaffSession, getStaffAccess } from "@/lib/staff.functions";
 import "@/components/canteen/canteen.css";
 
 export const Route = createFileRoute("/canteen")({
   ssr: false,
-  validateSearch: z.object({ code: z.string().optional(), orderId: z.string().uuid().optional(), eventId: z.string().uuid().optional() }),
+  validateSearch: z.object({ code: z.string().optional(), orderId: z.string().uuid().optional(), eventId: z.string().uuid().optional(), login: z.enum(["owner", "staff"]).optional().catch(undefined) }),
   head: () => ({
     meta: [
       { title: "HUNGRY Z Canteen Dashboard" },
@@ -73,14 +78,42 @@ const isAbandonedCheckout = (order: { status: string; payment_status: string }) 
   order.status === "cancelled" && ["pending", "failed"].includes(order.payment_status);
 
 function CanteenPage() {
-  const { orderId: notificationOrderId, eventId: notificationEventId } = Route.useSearch();
+  const { orderId: notificationOrderId, eventId: notificationEventId, login: askedLogin } = Route.useSearch();
   const ownerAccess = useServerFn(getCanteenOwnerAccess);
+  const staffAccess = useServerFn(getStaffAccess);
+  const endStaff = useServerFn(endStaffSession);
   const siteNavigationEnabled = useBackNavigationEnabled();
-  const [state, setState] = useState<"loading" | "auth" | "ok" | "pending" | "rejected" | "missing" | "error">("loading");
+  const [state, setState] = useState<"loading" | "auth" | "ok" | "pending" | "rejected" | "missing" | "error" | "staff">("loading");
+  const [portal, setPortal] = useState<"owner" | "staff">(askedLogin ?? "owner");
+  const [staff, setStaff] = useState<StaffAccess | null>(null);
+  const [staffMessage, setStaffMessage] = useState("");
+  // The temporary code just typed at login, so it need not be typed again. Kept only in memory.
+  const usedCode = useRef("");
   const [canteen, setCanteen] = useState<Canteen | null>(null);
   const [ownerUserId, setOwnerUserId] = useState<string | null>(null);
   const { language, saveLanguage } = useDashboardLanguage(ownerUserId);
   const [err, setErr] = useState("");
+
+  const endStaffLogin = useCallback(async (message = "Your staff access has ended. Log in again or ask your canteen owner.") => {
+    await supabase.auth.signOut({ scope: "local" });
+    usedCode.current = "";
+    setStaff(null);
+    setOwnerUserId(null);
+    setPortal("staff");
+    setStaffMessage(message);
+    setState("auth");
+  }, []);
+  /** Checks a worker's access again without leaving the page: deactivated staff are logged out at once. */
+  const recheckStaff = useCallback(async () => {
+    let access: StaffAccess | null;
+    try { access = await staffAccess(); } catch { return; /* No connection: try again later. The database refuses anyway. */ }
+    if (access) setStaff((current) => JSON.stringify(current) === JSON.stringify(access) ? current : access);
+    else await endStaffLogin();
+  }, [staffAccess, endStaffLogin]);
+  async function signOutStaff() {
+    await endStaff().catch(() => null);
+    await endStaffLogin("");
+  }
 
   const resolve = useCallback(async () => {
     setErr("");
@@ -96,6 +129,13 @@ function CanteenPage() {
         return;
       }
       setOwnerUserId(sessionUser.id);
+      // This only picks the screen. The server and database decide what a staff member may do.
+      if (sessionUser.app_metadata?.["hungry_login"] === STAFF_LOGIN) {
+        const access = await staffAccess();
+        if (access) { setStaff(access); setState("staff"); return; }
+        await endStaffLogin();
+        return;
+      }
       const cachedOwner = (() => {
         try { return JSON.parse(localStorage.getItem(`hungry:offline-canteen:${sessionUser.id}`) ?? "null") as { ownerUserId: string; canteen: Canteen } | null; }
         catch { return null; }
@@ -151,7 +191,7 @@ function CanteenPage() {
       setErr(e instanceof Error ? e.message : "Could not verify your canteen access. Please try again.");
       setState("error");
     }
-  }, [ownerAccess]);
+  }, [ownerAccess, staffAccess, endStaffLogin]);
 
   useEffect(() => localizeDashboard(document.body, language), [language]);
 
@@ -169,6 +209,8 @@ function CanteenPage() {
   }, [state, resolve]);
 
   async function signOut() {
+    // Ends a worker's session on the server too. For owners this does nothing.
+    if (staff) return signOutStaff();
     if (canteen?.id) clearSessionState(`hungry-canteen-dashboard-tab-v2-${canteen.id}`);
     await supabase.auth.signOut({ scope: "local" });
     setCanteen(null);
@@ -187,14 +229,30 @@ function CanteenPage() {
   );
   if (state === "ok" && canteen) return <Dashboard canteen={canteen} ownerUserId={ownerUserId ?? ""} notificationOrderId={notificationOrderId} notificationEventId={notificationEventId} onSignOut={signOut} language={language} onLanguageChange={saveLanguage} />;
 
+  if (state === "staff" && staff?.status === "ok") return <StaffDashboard staff={staff} language={language} onLanguageChange={saveLanguage} onSignOut={() => void signOutStaff()} onAccessChange={() => void recheckStaff()} />;
+
   return (
     <CanteenAuthShell back={siteNavigationEnabled && (state === "auth" || state === "missing") ? <BackButton /> : null} home={siteNavigationEnabled}>
           {state === "auth" || state === "missing" ? (
             <div className="mt-4 space-y-4">
+              <div className="co-auth-switch" role="group" aria-label="Choose your login">
+                <button type="button" aria-pressed={portal === "owner"} onClick={() => setPortal("owner")}><Store aria-hidden="true" /> Canteen Owner</button>
+                <button type="button" aria-pressed={portal === "staff"} onClick={() => setPortal("staff")}><Users aria-hidden="true" /> Canteen Staff</button>
+              </div>
+              {portal === "staff" ? <>
+                <div><h1 className="display text-2xl">Canteen Staff Login</h1><p className="mt-1 text-sm text-muted-foreground">Sign in with the Staff ID and password code we emailed you.</p></div>
+                <StaffLoginForm key={staffMessage} message={staffMessage} onSignedIn={(code) => { usedCode.current = code; setStaffMessage(""); void resolve(); }} />
+              </> : <>
               <div><h1 className="display text-2xl">Canteen Owner Login</h1><p className="mt-1 text-sm text-muted-foreground">Sign in with the ID and password code we emailed you.</p></div>
               <CanteenOwnerLoginForm initialError={err} onRegister={() => {
                 window.location.href = isStandaloneApp() ? "/register-canteen?hungry_app=canteen" : "/register-canteen";
               }} />
+              </>}
+            </div>
+          ) : state === "staff" && staff ? (
+            <div className="mt-4 space-y-4">
+              <div><h1 className="display text-2xl">Choose your own password code</h1><p className="mt-1 text-sm text-muted-foreground">Your temporary code works only for the first login. Choose a new one to open your dashboard.</p></div>
+              <StaffCodeForm first current={usedCode.current} staffCode={staff.staffCode} onCancel={() => void signOutStaff()} onDone={() => { usedCode.current = ""; void recheckStaff(); }} />
             </div>
           ) : state === "pending" || state === "rejected" ? (
             <div className="mt-4 space-y-4">
@@ -429,7 +487,7 @@ function revealRecord(id: string) {
   window.setTimeout(look, 60);
 }
 
-const CANTEEN_TABS = ["overview", "menu", "orders", "pos", "analytics", "events", "notifications", "settings", "help"] as const;
+const CANTEEN_TABS = ["overview", "menu", "orders", "pos", "analytics", "events", "staff", "notifications", "settings", "help"] as const;
 type CanteenTab = (typeof CANTEEN_TABS)[number];
 /** A page saved on this device may no longer exist; the dashboard then opens on Overview. */
 const isCanteenTab = (value: unknown): value is CanteenTab => CANTEEN_TABS.includes(value as CanteenTab);
@@ -586,6 +644,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     { key: "orders", label: "Online Orders", icon: ShoppingBag, count: activeOrderCount },
     { key: "pos", label: "Offline POS", icon: Receipt },
     { key: "events", label: "Faculty Events", icon: CalendarDays, count: pendingEventRequests },
+    { key: "staff", label: "Staff Management", icon: Users },
     { key: "analytics", label: "Analytics", icon: ChartNoAxesCombined },
     { key: "notifications", label: "Notifications", icon: Bell },
     { key: "settings", label: "Settings", icon: Settings },
@@ -602,6 +661,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const trackedOrder = tab === "orders" ? chosenOrder ?? filteredOrders[0] ?? null : chosenOrder ?? nextOrder;
   const menuCategories = ["All", ...Array.from(new Set(menu.map((item) => item.category)))];
   const shownMenu = menu.filter((item) => (menuCategory === "All" || !menuCategories.includes(menuCategory) || item.category === menuCategory) && `${item.name} ${item.category} ${item.description ?? ""}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  // Every counter that has dishes. Orders go to the counter of their first dish.
+  const staffCounters = [...new Map(menu.map((item) => (item.counter ?? "").trim()).filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const pageTitle = sidebarSections.find((item) => item.key === tab)?.label ?? "Dashboard";
 
   useEffect(() => {
@@ -1470,6 +1531,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           </section>
         ) : tab === "events" ? (
           <div className="co-events-page"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} /></div>
+        ) : tab === "staff" ? (
+          <StaffPanel canteenId={canteen.id} counters={staffCounters} search={search} />
         ) : tab === "menu" ? (
           <div className="co-menu-page">
             <div className="co-menu-bar">

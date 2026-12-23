@@ -125,7 +125,7 @@ export function NewCodeDialog({ made, onClose }: { made: NewCode; onClose: () =>
       <section ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${id}t`} aria-describedby={`${id}d`} className="rd-dialog ad-dialog">
         <span className="ad-key" aria-hidden="true"><KeyRound /></span>
         <h2 id={`${id}t`}>New Owner Password Code</h2>
-        <p id={`${id}d`}>For {made.canteen}. Copy it now: for security it is shown only once and cannot be opened again.</p>
+        <p id={`${id}d`}>For {made.canteen}. Copy it now: for security it cannot be opened again after you leave this page.</p>
         <dl className="ad-new-code">
           <div className="is-main"><dt>Owner Password Code</dt><dd><CopyCode label="new Owner Password Code" value={made.ownerLoginCode} /></dd></div>
           <div><dt>Canteen Owner ID</dt><dd><CopyCode label="Canteen Owner ID" value={made.ownerLoginId} /></dd></div>

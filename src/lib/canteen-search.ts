@@ -5,7 +5,7 @@ import type { Order } from "@/components/canteen/OrderBoard";
 import { ORDER_LABELS } from "@/lib/access";
 
 /** What the dashboard's search can open. */
-export type CanteenPlace = "overview" | "menu" | "orders" | "pos" | "events" | "analytics" | "notifications" | "settings" | "help";
+export type CanteenPlace = "overview" | "menu" | "orders" | "pos" | "events" | "staff" | "analytics" | "notifications" | "settings" | "help";
 export type SearchTarget =
   | { type: "place"; tab: CanteenPlace; anchor?: string }
   | { type: "food"; id: string }
@@ -27,6 +27,7 @@ export const PAGES: Place[] = [
   { title: "Online Orders", detail: "Live orders, bills and collection", words: "live order pickup", target: { type: "place", tab: "orders" } },
   { title: "Offline POS", detail: "Counter bills and held orders", words: "counter bill billing print sale", target: { type: "place", tab: "pos" } },
   { title: "Faculty Events", detail: "Event requests and quotations", words: "event token quotation", target: { type: "place", tab: "events" } },
+  { title: "Staff Management", detail: "Staff logins, counters and collected orders", words: "staff worker employee team counter login password code collected", target: { type: "place", tab: "staff" } },
   { title: "Analytics", detail: "Revenue and reports", words: "report revenue insight chart", target: { type: "place", tab: "analytics" } },
   { title: "Notifications", detail: "Everything HUNGRY Z sent you", words: "alert message", target: { type: "place", tab: "notifications" } },
   { title: "Settings", detail: "Hours, visibility, printer and profile", words: "setup preferences", target: { type: "place", tab: "settings" } },

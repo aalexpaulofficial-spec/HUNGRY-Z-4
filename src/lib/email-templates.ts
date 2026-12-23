@@ -27,7 +27,9 @@ export type EmailKind =
   | "canteen_approved"
   | "canteen_rejected"
   | "account_deleted"
-  | "subscription_paid";
+  | "subscription_paid"
+  | "staff_welcome"
+  | "staff_code_reset";
 
 export type EmailContent = { subject: string; text: string; html: string };
 
@@ -308,5 +310,21 @@ export function canteenDecisionEmail(kind: "approved" | "rejected", d: { canteen
     subject: `Update on your HUNGRY Z canteen application`,
     text: `Thank you for applying to HUNGRY Z with ${d.canteenName} (${d.university}).\n\nAfter review, we're unable to approve your application at this time. You're welcome to re-apply with updated details.\n\n— Team HUNGRY Z`,
     html: canteenWrap("Application update", `<p>Thank you for applying to HUNGRY Z with <b>${name}</b> (${uni}).</p><p>After review, we're unable to approve your application at this time. You're welcome to re-apply with updated details.</p>`),
+  };
+}
+
+/** A new staff login, or a new temporary code. Only ever sent to the worker's own address. */
+export function staffAccountEmail(kind: "welcome" | "reset", d: { staffName: string; canteenName: string; counter: string; staffId: string; code: string }): EmailContent {
+  const login = `${HUNGRY_Z_SITE_URL}/canteen?login=staff`;
+  const first = kind === "welcome";
+  const intro = first ? `${d.canteenName} has added you to its canteen team on HUNGRY Z.` : `Your canteen owner made a new temporary password code for your staff login at ${d.canteenName}. The old code no longer works.`;
+  const steps = ["Open the Staff Login with the button in this email.", "Enter your Staff ID and temporary Staff Password Code.", "Choose your own 7-character Password Code. This is needed before you can see orders.", "Check each customer's pickup code, then mark the order as collected."];
+  const safety = "The temporary code works for 7 days. Keep your code private. HUNGRY Z will never ask you for it.";
+  const row = (label: string, value: string) => `<tr><td style="padding:9px 12px 9px 0;color:#8a8485;font-size:14px;vertical-align:top">${label}</td><td align="right" style="padding:9px 0;color:#1a0f10;font-size:14px;font-weight:600">${esc(value)}</td></tr>`;
+  return {
+    subject: first ? `Your staff login for ${d.canteenName}` : `Your new staff password code for ${d.canteenName}`,
+    text: `Hi ${d.staffName},\n\n${intro}\n\nStaff name: ${d.staffName}\nCanteen: ${d.canteenName}\nAssigned counter: ${d.counter}\n\nStaff ID: ${d.staffId}\nTemporary Staff Password Code: ${d.code}\n\nStaff Login: ${login}\n\n${steps.map((step, index) => `${index + 1}. ${step.replace("the button in this email", "the link above")}`).join("\n")}\n\n${safety}\n\n— Team HUNGRY Z`,
+    html: canteenWrap(first ? "Welcome to the team!" : "Your new password code",
+      `<p>Hi <b>${esc(d.staffName)}</b>,</p><p>${esc(intro)}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0;border-top:1px solid #f2eded;border-bottom:1px solid #f2eded">${row("Staff name", d.staffName)}${row("Canteen", d.canteenName)}${row("Assigned counter", d.counter)}</table><p><b>Staff ID</b></p>${ownerCode(esc(d.staffId))}<p><b>Temporary Staff Password Code</b></p>${ownerCode(esc(d.code))}<p style="margin:26px 0"><a href="${login}" style="display:block;background:#e60012;color:#ffffff;padding:15px 26px;border-radius:6px;text-align:center;text-decoration:none;font-size:16px;font-weight:600">Staff Login</a></p><p><b>How to log in</b></p><ol style="margin:8px 0 18px;padding-left:20px">${steps.map((step) => `<li style="margin:0 0 8px">${esc(step)}</li>`).join("")}</ol><p style="color:#8a8485;font-size:13px">${esc(safety)}</p>`),
   };
 }

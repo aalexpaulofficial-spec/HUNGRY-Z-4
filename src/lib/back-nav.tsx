@@ -1,3 +1,4 @@
+import { STAFF_LOGIN } from "@/lib/canteen-staff";
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, X } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -91,6 +92,7 @@ export async function getAuthenticatedDashboardPath(): Promise<string | null> {
       : { data: { session: null } };
     const user = verifiedUser ?? session?.user ?? null;
     if (!user) return null;
+    if (user.app_metadata?.["hungry_login"] === STAFF_LOGIN) return "/canteen";
 
     const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", {
       _user_id: user.id,

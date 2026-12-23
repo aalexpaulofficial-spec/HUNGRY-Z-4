@@ -66,3 +66,30 @@
 .ad-ledger > div { display: flex; align-items: baseline; justify-content: space-between; gap: 1.25rem; padding: .7rem 0; border-top: 1px solid var(--border); font-size: .92rem; } .ad-ledger > div:first-child { border: 0; } .ad-ledger dt small { display: block; color: var(--muted-foreground); font-size: .78rem; line-height: 1.4; } .ad-ledger dd { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; } .ad-ledger .is-total { align-items: center; margin-top: .4rem; padding: .95rem 1.1rem; border: 0; border-radius: 1.1rem; background: #e4f5ec; color: #14703c; font-size: 1.05rem; font-weight: 700; } .ad-ledger .is-total dd { font-size: 1.35rem; font-weight: 700; } .ad-ledger .is-total.is-loss { background: var(--secondary); color: var(--secondary-foreground); }
 .ad-balances li { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .8rem 0; border-top: 1px solid var(--border); } .ad-balances b { display: block; font-weight: 600; overflow-wrap: anywhere; } .ad-balances span { color: var(--muted-foreground); font-size: .8rem; line-height: 1.45; } .ad-balances strong { flex: none; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; } .ad-balances small { display: block; color: var(--muted-foreground); font-size: .74rem; font-weight: 500; }
 @media (max-width: 420px) { .ad-plans li { grid-template-columns: minmax(0, 1fr) 6.5rem auto; gap: .6rem; } }
+
+/* Owner login details of a canteen: one row each, so the values and buttons line up at every width. */
+.ad-login { display: grid; border-radius: 1.1rem; background: var(--oz-soft); overflow: hidden; }
+.ad-login > div { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr); align-items: center; gap: .15rem 1rem; padding: .7rem 1.1rem; transition: background .2s; }
+.ad-login > div + div { border-top: 1px solid var(--border); }
+.ad-login > div:hover { background: color-mix(in srgb, var(--primary) 4%, var(--oz-soft)); }
+.ad-login dt { color: var(--muted-foreground); font-size: .82rem; line-height: 1.35; }
+.ad-login dd { min-width: 0; font-size: .92rem; font-weight: 500; overflow-wrap: anywhere; }
+.ad-login .ad-copy { flex-wrap: nowrap; justify-content: space-between; gap: .75rem; }
+.ad-login .ad-copy > :first-child { min-width: 0; }
+.ad-login .ad-copy button { flex: none; min-width: 5.4rem; justify-content: center; transition: border-color .2s, color .2s, transform .12s; }
+.ad-login .ad-copy button:active { transform: scale(.96); }
+.ad-login .ad-code { color: var(--primary); font-size: 1rem; font-weight: 700; white-space: nowrap; }
+.ad-login .ad-code.is-hidden { color: var(--muted-foreground); }
+.ad-login-lock { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: .3rem; min-width: 5.4rem; min-height: 2.25rem; color: var(--muted-foreground); font-size: .78rem; font-weight: 600; } .ad-login-lock svg { width: .9rem; height: .9rem; }
+.ad-login-none { display: flex; align-items: center; min-height: 2.25rem; color: var(--muted-foreground); font-size: .86rem; }
+.ad-login-reset { display: flex; flex-wrap: wrap; grid-column: 2; align-items: center; gap: .5rem .9rem; padding-bottom: .2rem; }
+.ad-login-reset button { flex: none; white-space: nowrap; } .ad-login-reset small { flex: 1 1 15rem; min-width: 0; color: var(--muted-foreground); font-size: .76rem; font-weight: 400; line-height: 1.4; }
+.ad-card { container-type: inline-size; }
+@container (max-width: 33rem) { .ad-login > div { grid-template-columns: minmax(0, 1fr); padding-inline: 1rem; } .ad-login-reset { grid-column: 1; } }
+@container (max-width: 18rem) { .ad-login > div { padding-inline: .8rem; } .ad-login .ad-copy { gap: .4rem; } .ad-login .ad-copy a { font-size: .8rem; } .ad-login .ad-copy button, .ad-login-lock { min-width: 4.6rem; padding-inline: .5rem; } .ad-card .rd-segment button { padding-inline: .2rem; font-size: .76rem; } }
+@media (prefers-reduced-motion: no-preference) { .ad-login .ad-code:not(.is-hidden) { animation: ad-code-in .35s ease; } }
+@keyframes ad-code-in { from { opacity: 0; transform: translateY(4px); } }
+
+/* Staff */
+.ad-staff-history { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 1rem 1.5rem; margin-top: .5rem; }
+.ad-staff-history h4 { font-size: .86rem; font-weight: 600; } .ad-staff-history ul { display: grid; gap: .55rem; max-height: 16rem; margin-top: .6rem; overflow-y: auto; } .ad-staff-history li { display: flex; justify-content: space-between; gap: .75rem; font-size: .84rem; line-height: 1.4; } .ad-staff-history li > span:first-child { min-width: 0; overflow-wrap: anywhere; } .ad-staff-history time { flex: none; color: var(--muted-foreground); font-size: .76rem; }
