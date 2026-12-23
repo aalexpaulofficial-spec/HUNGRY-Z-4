@@ -4,6 +4,9 @@ import { Download, FileSpreadsheet, FileText, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { useSessionState } from "@/lib/session-state";
+import { onlineReport } from "@/lib/analytics-report";
+import { loadOnlineReportData } from "@/lib/analytics-report-data";
+import { downloadReportPdf } from "@/lib/analytics-report-pdf";
 import { analyticsDateRange, dateInputLocal, formatAnalyticsDateRange, type AnalyticsPreset } from "@/lib/analytics-date-range";
 
 type OrderLine = { id?: string; name: string; price?: number; qty: number };
@@ -32,11 +35,6 @@ const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var
 const money = (value: number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 const dateInput = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-const escapeHtml = (value: unknown) =>
-  String(value ?? "").replace(
-    /[&<>"']/g,
-    (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
-  );
 type WorkbookSheet = {
   name: string;
   rows: (string | number)[][];
@@ -347,6 +345,7 @@ export function CanteenAnalytics({
   const [itemSearch, setItemSearch] = useSessionState(`hungry-canteen-analytics-${canteenId}-item-search`, "");
   const [reportMenu, setReportMenu] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [makingPdf, setMakingPdf] = useState(false);
 
   useEffect(() => {
     setOrders((current) => Array.from(new Map([...current, ...liveOrders].map((order) => [order.id, order])).values()).sort((a, b) => b.created_at.localeCompare(a.created_at)));
@@ -813,46 +812,19 @@ export function CanteenAnalytics({
     }
   }
 
-  function downloadPdf() {
+  async function downloadPdf() {
+    if (makingPdf) return;
     setReportMenu(false);
     setExportError("");
-    const popup = window.open("", "_blank", "width=1000,height=800");
-    if (!popup) {
-      setExportError("Allow pop-ups to open the printable PDF report, then choose Save as PDF.");
-      return;
+    setMakingPdf(true);
+    try {
+      const data = await loadOnlineReportData(canteenId, start, end);
+      await downloadReportPdf(onlineReport(data.orders, data.refunds, data.menu, { start, end }), canteenName, { start, end });
+    } catch {
+      setExportError("Could not create the PDF report. Check your connection and try again.");
+    } finally {
+      setMakingPdf(false);
     }
-    const period = formatAnalyticsDateRange(start, end);
-    const bars = (rows: { name: string; revenue: number }[]) => {
-      const max = Math.max(1, ...rows.map((row) => row.revenue));
-      return (
-        rows
-          .slice(0, 8)
-          .map(
-            (row) =>
-              `<div class="barrow"><span>${escapeHtml(row.name)}</span><div><i style="width:${Math.max(2, (row.revenue / max) * 100)}%"></i></div><b>${money(row.revenue)}</b></div>`,
-          )
-          .join("") || "<p>No sales data for this period.</p>"
-      );
-    };
-    popup.document
-      .write(`<!doctype html><html><head><meta charset="utf-8"><title>HUNGRY Z Analytics — ${escapeHtml(canteenName)}</title><style>
-      *{box-sizing:border-box}body{font:13px Arial,sans-serif;color:#171717;margin:30px}header{border-bottom:4px solid #ef233c;padding-bottom:16px}h1{font-size:28px;margin:0;color:#ef233c;letter-spacing:3px}h2{font-size:16px;margin:26px 0 12px}.muted{color:#666}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}.card{border:1px solid #ddd;border-radius:9px;padding:12px}.card small{display:block;color:#666}.card strong{display:block;font-size:19px;margin-top:7px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:25px}.barrow{display:grid;grid-template-columns:120px 1fr 75px;gap:8px;align-items:center;margin:8px 0}.barrow div{height:12px;background:#eee;border-radius:9px}.barrow i{height:100%;display:block;background:#ef233c;border-radius:9px}.barrow b{text-align:right}.chart{width:100%;border-collapse:collapse}.chart th,.chart td{border-bottom:1px solid #ddd;text-align:left;padding:7px}.chart th{background:#f7f7f7}footer{margin-top:30px;color:#777;border-top:1px solid #ddd;padding-top:12px}@media print{body{margin:12mm}.cards,.grid{break-inside:avoid}h2{break-after:avoid}}
-      </style></head><body><header><h1>HUNGRY Z</h1><p><b>${escapeHtml(canteenName)}</b> · Analytics Report</p><p class="muted">Report period: ${escapeHtml(period)}</p></header>
-      <section class="cards"><div class="card"><small>ONLINE Total Orders</small><strong>${filteredOrders.length}</strong></div><div class="card"><small>ONLINE Paid Revenue</small><strong>${money(revenue)}</strong></div><div class="card"><small>ONLINE Average Order Value</small><strong>${money(average)}</strong></div><div class="card"><small>ONLINE Completed / Cancelled</small><strong>${completed} / ${cancelled}</strong></div></section>
-      <div class="grid"><section><h2>Food Item Revenue</h2>${bars(
-        itemRows
-          .filter((row) => row.revenue > 0)
-          .sort((a, b) => b.revenue - a.revenue)
-          .map((row) => ({ name: row.name, revenue: row.revenue })),
-      )}</section><section><h2>Category Revenue</h2>${bars(categoryRows)}</section></div>
-      <h2>Daily Performance</h2><table class="chart"><thead><tr><th>Date</th><th>Orders</th><th>Revenue</th></tr></thead><tbody>${dailyRows.map((row) => `<tr><td>${escapeHtml(row.key)}</td><td>${row.orders}</td><td>${money(row.revenue)}</td></tr>`).join("") || '<tr><td colspan="3">No orders in this period.</td></tr>'}</tbody></table>
-      <h2>Monthly Performance</h2><table class="chart"><thead><tr><th>Month</th><th>Orders</th><th>Revenue</th></tr></thead><tbody>${monthlyRows.map((row) => `<tr><td>${escapeHtml(row.key)}</td><td>${row.orders}</td><td>${money(row.revenue)}</td></tr>`).join("") || '<tr><td colspan="3">No orders in this period.</td></tr>'}</tbody></table>
-      <h2>Food Items and Quantities</h2><table class="chart"><thead><tr><th>Item</th><th>Category</th><th>Quantity Sold</th><th>Revenue</th></tr></thead><tbody>${itemRows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.category)}</td><td>${row.quantity}</td><td>${money(row.revenue)}</td></tr>`).join("") || '<tr><td colspan="4">No food items.</td></tr>'}</tbody></table>
-      <h2>Payment and Order Status</h2><table class="chart"><tbody><tr><th>Paid / Pending / Failed payments</th><td>${paymentRows.map((row) => `${row.name}: ${row.value}`).join(" · ") || "No payment data"}</td></tr><tr><th>Completed / Cancelled / Pending orders</th><td>${completed} / ${cancelled} / ${pending}</td></tr></tbody></table>
-      <footer>Generated by HUNGRY Z Canteen Dashboard. Revenue includes paid orders only and excludes cancelled or refunded orders. Choose “Save as PDF” in the print dialog.</footer>
-      <script>window.addEventListener('load',()=>setTimeout(()=>window.print(),250));</script></body></html>`);
-    popup.document.close();
-    popup.focus();
   }
 
   const cardClass = "rounded-3xl border border-border bg-card p-4 sm:p-5";
@@ -898,9 +870,10 @@ export function CanteenAnalytics({
             type="button"
             onClick={() => setReportMenu((open) => !open)}
             aria-expanded={reportMenu}
+            disabled={makingPdf}
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground sm:w-auto"
           >
-            <Download className="h-4 w-4" /> Download Report
+            <Download className="h-4 w-4" /> {makingPdf ? "Preparing PDF…" : "Download Report"}
           </button>
           {reportMenu && (
             <div className="static z-20 mt-2 w-full rounded-2xl border border-border bg-card p-2 shadow-xl sm:absolute sm:right-0 sm:mt-2 sm:w-52">
@@ -913,7 +886,7 @@ export function CanteenAnalytics({
               </button>
               <button
                 type="button"
-                onClick={downloadPdf}
+                onClick={() => void downloadPdf()}
                 className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs hover:bg-muted"
               >
                 <FileText className="h-4 w-4 text-primary-bright" /> Download PDF (.pdf)

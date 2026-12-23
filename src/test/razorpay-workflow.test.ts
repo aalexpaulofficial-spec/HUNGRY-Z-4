@@ -6,7 +6,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fullDatabase } from "./full-database";
 
-const h = vi.hoisted(() => ({ pg: null as unknown as PGlite, emails: [] as string[], auto: true }));
+const h = vi.hoisted(() => ({ pg: null as unknown as PGlite, emails: [] as string[], last: undefined as { html: string; text: string } | undefined, auto: true }));
 // The automatic refunds are kept for later, so both ways stay tested.
 vi.mock("@/lib/refund-mode", () => ({ get AUTOMATIC_REFUNDS() { return h.auto; } }));
 
@@ -64,7 +64,7 @@ vi.mock("@/integrations/supabase/client.server", () => {
 });
 
 vi.mock("@/lib/mailer.server", () => {
-  const send = async (kind: string) => { h.emails.push(kind); return { sent: true }; };
+  const send = async (kind: string, _to: string, content?: { html: string; text: string }) => { h.emails.push(kind); h.last = content; return { sent: true }; };
   return { sendEmail: send, sendEmailOnce: send, routineOrderEmailsEnabled: () => false };
 });
 
@@ -189,6 +189,49 @@ describe("Razorpay payment workflow", () => {
     expect((await webhook("payment.captured", pay, { id: "evt_same" })).status).toBe(200);
     expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
     expect(await (await webhook("payment.captured", pay, { id: "evt_same" })).json()).toEqual({ ok: true, duplicate: true });
+  });
+
+  it("emails the admin once when webhooks keep arriving with another secret, never for unsigned requests", async () => {
+    const alerts = () => h.emails.filter((kind) => kind === "admin_alert").length;
+    const { Route } = await import("@/routes/api/public/razorpay-webhook");
+    const post = (Route.options as unknown as { server: { handlers: { POST: (c: { request: Request }) => Promise<Response> } } }).server.handlers.POST;
+    for (let i = 0; i < 5; i++) expect((await post({ request: new Request("https://example.test/", { method: "POST", body: "{}" }) })).status).toBe(401);
+    expect(alerts()).toBe(0);
+    await q(`DELETE FROM admin_activity WHERE alert_key='webhook-signature'`);
+    for (let i = 0; i < 2; i++) await webhook("payment.captured", { id: "pay_FORGED1", order_id: "order_FORGED1" }, { secret: "old" });
+    expect(alerts()).toBe(0);
+    for (let i = 0; i < 4; i++) await webhook("payment.captured", { id: "pay_FORGED1", order_id: "order_FORGED1" }, { secret: "old" });
+    expect(alerts()).toBe(1);
+    expect(await q(`SELECT event_id FROM payment_events WHERE razorpay_payment_id='pay_FORGED1'`)).toHaveLength(0);
+  });
+
+  it("emails the admin at once when Razorpay refuses the API keys", async () => {
+    const { createRazorpayOrder } = await import("@/lib/razorpay.server");
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 401 }));
+    try {
+      for (let i = 0; i < 3; i++) await expect(createRazorpayOrder({ amountPaise: 100, receipt: "r", notes: {} })).rejects.toThrow("[401]");
+    } finally { vi.stubGlobal("fetch", real); }
+    expect(h.emails).toEqual(["admin_alert"]);
+    expect(h.last?.text).toContain("refuses the API keys");
+  });
+
+  it("follows new API keys and a new webhook secret, and refuses the old ones", async () => {
+    const { id, checkout } = await newOrder();
+    const pay = pays(checkout.razorpayOrderId, "captured");
+    const { razorpayKeys } = await import("@/lib/razorpay.server");
+    vi.stubEnv("RAZORPAY_KEY_ID", " rzp_test_rotated ");
+    vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", "rotated-webhook-secret");
+    try {
+      expect(razorpayKeys().keyId).toBe("rzp_test_rotated");
+      expect((await webhook("payment.captured", pay)).status).toBe(401);
+      expect((await orderState(id))?.["payment_status"]).toBe("pending");
+      expect((await webhook("payment.captured", pay, { secret: "rotated-webhook-secret" })).status).toBe(200);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+    } finally {
+      vi.stubEnv("RAZORPAY_KEY_ID", "rzp_test_workflow");
+      vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", WEBHOOK_SECRET);
+    }
   });
 
   it("records a failed payment, then lets the customer retry successfully", async () => {
@@ -372,7 +415,10 @@ describe("Razorpay payment workflow", () => {
       const pay = pays(checkout.razorpayOrderId, "captured");
       await webhook("payment.captured", pay);
       await expect(ask(adminId)).rejects.toThrow("Order not found");
+      h.emails.length = 0;
       const request = await ask(userId);
+      expect(h.emails).toEqual(["refund_requested", "admin_alert"]);
+      expect(h.last?.text).toContain("Reason: The food was never made");
       expect(await q(`SELECT status, amount, from_app, payment_reference FROM refunds WHERE id=$1`, [request])).toEqual([{ status: "requested", amount: 120, from_app: true, payment_reference: pay.id }]);
       expect(sentRefunds()).toHaveLength(0);
       await expect(ask(userId)).rejects.toThrow("already a refund");
@@ -492,6 +538,9 @@ describe("Razorpay payment workflow", () => {
         expect((await orderState(id))?.["payment_status"]).toBe("refund_pending");
         for (let i = 0; i < 2; i++) expect((await webhook("refund.processed", { ...byHand("rfnd_M1", pay), acquirer_data: { arn: "ARN9" } })).status).toBe(200);
         expect(await stage()).toBe("processed");
+        // The confirmation email links to this customer's own refund.
+        expect(h.last?.html).toContain("#refund/rfnd_M1\"");
+        expect(h.last?.text).toContain("Razorpay Refund ID: rfnd_M1");
         await webhook("refund.created", byHand("rfnd_M1", pay));
         expect(await amounts(id)).toEqual([{ amount: 120, status: "processed", razorpay_refund_id: "rfnd_M1" }]);
         expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });

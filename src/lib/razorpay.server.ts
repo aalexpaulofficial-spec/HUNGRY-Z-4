@@ -67,8 +67,16 @@ export type RzpRefund = {
   receipt?: string | null;
 };
 
-export function createRazorpayOrder(p: { amountPaise: number; receipt: string; notes: Record<string, string> }) {
-  return call<RzpOrder>("POST", "/orders", { amount: p.amountPaise, currency: "INR", receipt: p.receipt.slice(0, 40), notes: p.notes });
+export async function createRazorpayOrder(p: { amountPaise: number; receipt: string; notes: Record<string, string> }) {
+  try {
+    return await call<RzpOrder>("POST", "/orders", { amount: p.amountPaise, currency: "INR", receipt: p.receipt.slice(0, 40), notes: p.notes });
+  } catch (e) {
+    const { raiseAlert } = await import("@/lib/alerts.server");
+    // Refused keys never fix themselves. Anything else may be a short network problem.
+    const refused = e instanceof RazorpayError && e.status === 401;
+    await raiseAlert({ key: "razorpay-create-order", category: "payments", title: "Customers can't start online payments", detail: refused ? "Razorpay refuses the API keys. Check RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in Vercel, then redeploy." : e instanceof Error ? e.message.slice(0, 300) : "Unknown error", emailAfter: refused ? 1 : 3 });
+    throw e;
+  }
 }
 
 export function fetchRazorpayPayment(paymentId: string) {

@@ -2,13 +2,13 @@
 // SMTP credentials live only in server-side environment variables.
 // Email failures never undo a confirmed order, payment or refund — they are logged for the admin.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { ADMIN_ALERT_EMAIL as CONTACT_EMAIL, withEmailTextFooter, type EmailContent, type EmailKind } from "@/lib/email-templates";
+import { SUPPORT_EMAIL, withEmailTextFooter, type EmailContent, type EmailKind } from "@/lib/email-templates";
 
 export type SendResult = { sent: boolean; reason?: string };
 
 const DEFAULT_FROM = "HUNGRY Z <no-reply@hungryz.in>";
 /** Replies to any automated email reach the official inbox. The sender stays on the verified hungryz.in domain. */
-const REPLY_TO = CONTACT_EMAIL;
+const REPLY_TO = SUPPORT_EMAIL;
 
 type SmtpConfig = { host: string; port: number; secure: boolean; user: string; pass: string; from: string; fromName: string; fromEmail: string };
 

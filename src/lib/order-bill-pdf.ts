@@ -266,8 +266,8 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   return pages;
 }
 
-function jpegBytes(canvas: HTMLCanvasElement) {
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.94);
+export function jpegBytes(canvas: HTMLCanvasElement, quality = 0.94) {
+  const dataUrl = canvas.toDataURL("image/jpeg", quality);
   const base64 = dataUrl.split(",")[1];
   if (!base64) throw new Error("Could not render the order bill.");
   const binary = atob(base64);
@@ -284,6 +284,11 @@ export function generateOrderBillPdf(order: OrderBill, canvasFactory: () => HTML
 }
 
 export function pagesToPdf(pages: HTMLCanvasElement[]) {
+  return imagesToPdf(pages.map((page) => ({ image: jpegBytes(page), width: PAGE_WIDTH, height: PAGE_HEIGHT })));
+}
+
+/** One A4 page for each finished JPEG picture. */
+export function imagesToPdf(pages: { image: Uint8Array; width: number; height: number }[]) {
   const objects: { id: number; body: Uint8Array }[] = [];
   const kids: string[] = [];
   objects.push({ id: 1, body: bytes("<< /Type /Catalog /Pages 2 0 R >>") });
@@ -292,9 +297,9 @@ export function pagesToPdf(pages: HTMLCanvasElement[]) {
     const imageId = pageId + 1;
     const contentId = pageId + 2;
     kids.push(`${pageId} 0 R`);
-    const image = jpegBytes(pages[index]!);
+    const { image, width, height } = pages[index]!;
     objects.push({ id: pageId, body: bytes(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`) });
-    objects.push({ id: imageId, body: joinBytes([bytes(`<< /Type /XObject /Subtype /Image /Width ${PAGE_WIDTH} /Height ${PAGE_HEIGHT} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length} >>\nstream\n`), image, bytes("\nendstream")]) });
+    objects.push({ id: imageId, body: joinBytes([bytes(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.length} >>\nstream\n`), image, bytes("\nendstream")]) });
     const content = bytes("q 595 0 0 842 0 0 cm /Im0 Do Q");
     objects.push({ id: contentId, body: bytes(`<< /Length ${content.length} >>\nstream\n${new TextDecoder().decode(content)}\nendstream`) });
   }

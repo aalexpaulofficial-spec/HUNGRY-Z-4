@@ -1,7 +1,10 @@
 // Email content for every HUNGRY Z notification. Pure functions: all dynamic values are HTML-escaped.
 import { HUNGRY_SOCIAL_LINKS } from "@/lib/social-links";
 
-export const ADMIN_ALERT_EMAIL = "official@flamesone.com";
+/** Customers write to this address, and replies to every email arrive here. */
+export const SUPPORT_EMAIL = "official@flamesone.com";
+/** Only urgent alerts and new refund requests go here. */
+export const ADMIN_ALERT_EMAIL = "aalexpaulofficial@gmail.com";
 
 export type EmailKind =
   | "registration_confirmation"
@@ -189,10 +192,10 @@ export function supportRequestEmail(d: { senderName: string; senderEmail: string
 export function accountDeletedEmail(d: { name: string }): EmailContent {
   return {
     subject: "Your HUNGRY Z account has been deleted",
-    text: `Hi ${d.name},\n\nYour HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.\n\nOrder, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our Privacy Policy.\n\nIf you did not request this, contact ${ADMIN_ALERT_EMAIL} immediately.\n\n— Team HUNGRY Z`,
+    text: `Hi ${d.name},\n\nYour HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.\n\nOrder, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our Privacy Policy.\n\nIf you did not request this, contact ${SUPPORT_EMAIL} immediately.\n\n— Team HUNGRY Z`,
     html: userWrap(
       "Your account has been deleted",
-      `<p>Hi ${esc(d.name)}, your HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.</p><p>Order, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our <a href="${HUNGRY_Z_SITE_URL}/privacy">Privacy Policy</a>.</p><p>If you did not request this, contact <a href="mailto:${ADMIN_ALERT_EMAIL}">${ADMIN_ALERT_EMAIL}</a> immediately.</p>`,
+      `<p>Hi ${esc(d.name)}, your HUNGRY Z account and its personal details have been deleted as you requested. You have been signed out on all devices.</p><p>Order, payment and refund records that we must keep for accounting and disputes are retained without your name, as described in our <a href="${HUNGRY_Z_SITE_URL}/privacy">Privacy Policy</a>.</p><p>If you did not request this, contact <a href="mailto:${SUPPORT_EMAIL}">${SUPPORT_EMAIL}</a> immediately.</p>`,
     ),
   };
 }
@@ -218,16 +221,21 @@ export type RefundData = {
   about: string;
   /** Order ID or invoice number. */
   reference: string;
-  source?: string; note?: string; refundReference?: string | null;
+  source?: string; note?: string; refundReference?: string | null; refundId?: string | null;
 };
 const REFUND_HELP = "Need help? Reply to this email with your Order ID or invoice number.";
 const REFUND_TIME = "We aim to complete approved refunds within 1–5 business days. Your bank and Razorpay can take longer.";
-const refundRows = (d: RefundData) => detailRows([[d.reference.startsWith("HZS") ? "Invoice" : "Order ID", d.reference], ...(d.refundReference ? [["Bank reference (RRN/ARN/UTR)", d.refundReference] as [string, string]] : []), ["Refund amount", rupee(d.amount), true]]);
+const refundRows = (d: RefundData) => detailRows([[d.reference.startsWith("HZS") ? "Invoice" : "Order ID", d.reference], ...(d.refundId ? [["Razorpay Refund ID", d.refundId] as [string, string]] : []), ...(d.refundReference ? [["Bank reference (RRN/ARN/UTR)", d.refundReference] as [string, string]] : []), ["Refund amount", rupee(d.amount), true]]);
+const TRACK_NOTE = "You can track your refund status directly through Razorpay using the link above.";
+/** Razorpay's own page for this one refund. Null when there is no real refund ID, so no email ever has a broken link. */
+export const refundTrackingUrl = (refundId?: string | null) => refundId && /^rfnd_[A-Za-z0-9]+$/.test(refundId)
+  ? `https://razorpay.com/support/?utm_source=customer_mailer&utm_medium=email&utm_campaign=payment_refund#refund/${refundId}` : null;
+const trackRefund = (url: string) => `<p style="margin:28px 0 12px"><b>Track Your Refund</b></p><p style="margin:0"><a href="${esc(url)}" style="display:block;background:#d92400;color:#ffffff;padding:17px 24px;border-radius:999px;text-align:center;text-decoration:none;font-size:16px;font-weight:600">Track Refund Status</a></p><p style="margin:12px 0 24px;font-size:14px">${TRACK_NOTE}</p>`;
 /** Every refund email has the same parts: one paragraph, the amount, what happens next. */
-const refundEmail = (d: RefundData, subject: string, title: string, message: string, next: string): EmailContent => ({
+const refundEmail = (d: RefundData, subject: string, title: string, message: string, next: string, trackUrl: string | null = null): EmailContent => ({
   subject,
-  text: `Hi ${d.customerName},\n\n${message}\n${d.refundReference ? `\nBank reference (RRN/ARN/UTR): ${d.refundReference}\n` : ""}${next ? `\n${next}\n` : ""}\n${REFUND_HELP}\n\n— Team HUNGRY Z`,
-  html: userWrap(title, `<p>Hi ${esc(d.customerName)},</p><p>${esc(message)}</p>${refundRows(d)}${next ? `<p>${esc(next)}</p>` : ""}<p>${REFUND_HELP}</p>`),
+  text: `Hi ${d.customerName},\n\n${message}\n${d.refundId ? `\nRazorpay Refund ID: ${d.refundId}\n` : ""}${d.refundReference ? `\nBank reference (RRN/ARN/UTR): ${d.refundReference}\n` : ""}${trackUrl ? `\nTrack Refund Status: ${trackUrl}\n${TRACK_NOTE}\n` : ""}${next ? `\n${next}\n` : ""}\n${REFUND_HELP}\n\n— Team HUNGRY Z`,
+  html: userWrap(title, `<p>Hi ${esc(d.customerName)},</p><p>${esc(message)}</p>${refundRows(d)}${trackUrl ? trackRefund(trackUrl) : ""}${next ? `<p>${esc(next)}</p>` : ""}<p>${REFUND_HELP}</p>`),
 });
 
 export function refundRequestedEmail(d: RefundData): EmailContent {
@@ -247,7 +255,7 @@ export function refundInitiatedEmail(d: RefundData): EmailContent {
 }
 
 export function refundProcessedEmail(d: RefundData): EmailContent {
-  return refundEmail(d, `Refund completed — ${d.reference}`, "Refund completed", `Razorpay has confirmed your refund of ${rupee(d.amount)} for ${d.about} to the payment method you used.`, `Your bank may take a little longer to show it.${d.refundReference ? " You can use the bank reference to track it." : ""}`);
+  return refundEmail(d, `Refund completed — ${d.reference}`, "Refund completed", `Razorpay has confirmed your refund of ${rupee(d.amount)} for ${d.about} to the payment method you used.`, `Your bank may take a little longer to show it.${d.refundReference ? " You can use the bank reference to track it." : ""}`, refundTrackingUrl(d.refundId));
 }
 
 export function refundFailedEmail(d: RefundData): EmailContent {
@@ -269,8 +277,8 @@ export function subscriptionPaidEmail(d: { customerName: string; plan: string; a
 }
 
 /** One short email per serious problem. The dashboard keeps the count and the latest detail. */
-export function systemAlertEmail(d: { title: string; detail: string }): EmailContent {
-  const more = "If it happens again in the next 12 hours, it is counted in the Admin Dashboard instead of sending another email.";
+export function systemAlertEmail(d: { title: string; detail: string; once?: boolean }): EmailContent {
+  const more = d.once ? "You get one email for each request." : "If it happens again in the next 12 hours, it is counted in the Admin Dashboard instead of sending another email.";
   return {
     subject: `[HUNGRY Z alert] ${d.title}`,
     text: `${d.title}\n\n${d.detail}\n\nOpen the Admin Dashboard: ${HUNGRY_Z_SITE_URL}/admin\n${more}`,

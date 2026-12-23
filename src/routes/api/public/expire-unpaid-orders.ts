@@ -13,6 +13,8 @@ export const Route = createFileRoute("/api/public/expire-unpaid-orders")({
           return Response.json({ ok: true, checked: await expireDueOrders() });
         } catch (e) {
           console.error("[expire-unpaid-orders]", e instanceof Error ? e.message : e);
+          const { raiseAlert } = await import("@/lib/alerts.server");
+          await raiseAlert({ key: "unpaid-orders-check", category: "system", title: "Unpaid orders are not being checked", detail: e instanceof Error ? e.message.slice(0, 300) : "Unknown error", emailAfter: 5 });
           return new Response("Could not check unpaid orders", { status: 503 });
         }
       },

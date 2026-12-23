@@ -1,5 +1,5 @@
-// Serious problems that need a person now. Every problem appears in Admin > Activity straight away; the official
-// inbox gets at most one email per problem in 12 hours. Never put webhook contents or secrets in a detail.
+// Serious problems that need a person now. Every problem appears in Admin > Activity straight away; the admin
+// alert inbox gets at most one email per problem in 12 hours. Never put webhook contents or secrets in a detail.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { ADMIN_ALERT_EMAIL, systemAlertEmail } from "@/lib/email-templates";
 import { sendEmail, sendEmailOnce } from "@/lib/mailer.server";
@@ -31,4 +31,10 @@ export async function raiseAlert({ key, category, title, detail, emailAfter = 1 
   } catch (e) {
     console.error("[alerts]", e instanceof Error ? e.message : e);
   }
+}
+
+/** One email for one event that an admin has to decide on, such as a refund request. Admin > Activity lists it by itself. */
+export async function emailAdminOnce(key: string, title: string, detail: string) {
+  try { await sendEmailOnce("admin_alert", ADMIN_ALERT_EMAIL, systemAlertEmail({ title, detail, once: true }), key); }
+  catch (e) { console.error("[alerts]", e instanceof Error ? e.message : e); }
 }

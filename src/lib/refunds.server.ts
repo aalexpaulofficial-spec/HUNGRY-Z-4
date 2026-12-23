@@ -2,7 +2,7 @@
 // is the money sent, by an admin in the Razorpay Dashboard or by this file (see refund-mode.ts), and only Razorpay's own
 // confirmation completes it. The database enforces the same rules, and every step can safely run again.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { raiseAlert } from "@/lib/alerts.server";
+import { emailAdminOnce, raiseAlert } from "@/lib/alerts.server";
 import * as T from "@/lib/email-templates";
 import { sendEmailOnce } from "@/lib/mailer.server";
 import { canOpenRefund, rupeesToPaise } from "@/lib/order-rules";
@@ -55,7 +55,7 @@ async function describe(r: RefundRecord) {
     data: {
       customerName: (order?.customer_name ?? profile?.full_name ?? "there") as string, amount: r.amount, reference, source: r.source,
       about: order ? `order ${reference}` : `your ${sub?.plan_name ?? ""} subscription (${reference})`,
-      refundReference: r.refund_reference, note: r.admin_note ?? "",
+      refundReference: r.refund_reference, refundId: r.razorpay_refund_id, note: r.admin_note ?? "",
     } satisfies T.RefundData,
   };
 }
@@ -99,6 +99,10 @@ export async function openRefund(p: { orderId?: string; subscriptionId?: string;
       key: `refund-owed:${refund.id}`, category: "refunds", title: "A payment is waiting for your refund approval",
       detail: `${reference}, ₹${refund.amount}. ${p.source === "late_payment" ? "It was paid after the order was cancelled." : "The same subscription was paid twice."} Approve it in Admin > Refunds.`,
     });
+  } else if (p.fromApp) {
+    // A request that an admin typed in is already known to the admins.
+    const { reference } = await describe(refund).catch(() => ({ reference: refund.id }));
+    await emailAdminOnce(`refund-request:${refund.id}`, `New refund request: ${reference}`, `₹${refund.amount} for ${reference}. Reason: ${p.reason.slice(0, 300)}. Approve or decline it in Admin > Refunds.`);
   }
   return { refund, emailed };
 }

@@ -27,11 +27,18 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
         if (raw.length > 512_000) return new Response("Payload too large", { status: 413 });
 
         const { verifyWebhookSignature } = await import("@/lib/razorpay-signature");
-        if (!(await verifyWebhookSignature(raw, request.headers.get("x-razorpay-signature"), secret))) {
-          // Anyone can send a forged request, so this is counted in the dashboard once a day and never emailed.
+        const signature = request.headers.get("x-razorpay-signature");
+        if (!(await verifyWebhookSignature(raw, signature, secret))) {
+          if (signature) {
+            // Signed with another secret: Razorpay and Vercel do not match, or someone is forging payments.
+            const { raiseAlert } = await import("@/lib/alerts.server");
+            await raiseAlert({ key: "webhook-signature", category: "system", title: "Razorpay webhooks with a wrong signature refused", detail: "Check that the webhook secret in Razorpay and RAZORPAY_WEBHOOK_SECRET in Vercel are the same. If they are, someone is sending forged requests; they were refused.", emailAfter: 3 });
+            return new Response("Invalid signature", { status: 401 });
+          }
+          // Any scanner can post without a signature, so this is only counted in the dashboard.
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
           const db = supabaseAdmin as unknown as { rpc: (name: string, args: object) => PromiseLike<unknown> };
-          await db.rpc("hz_log_activity", { p_category: "system", p_severity: "attention", p_title: "Webhook with a wrong signature refused", p_detail: "If payments are not confirming, check that the webhook secret in Razorpay and Vercel is the same.", p_key: `webhook-signature:${new Date().toISOString().slice(0, 10)}` });
+          await db.rpc("hz_log_activity", { p_category: "system", p_severity: "attention", p_title: "Webhook without a signature refused", p_detail: "Not from Razorpay. Nothing was changed.", p_key: `webhook-signature:${new Date().toISOString().slice(0, 10)}` });
           return new Response("Invalid signature", { status: 401 });
         }
 
@@ -89,10 +96,10 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
           const msg = e instanceof Error ? e.message : String(e);
           console.error(`[razorpay-webhook] ${parsed.event} failed: ${msg}`);
           await db.from("payment_events").update({ error: msg.slice(0, 500) }).eq("event_id", eventId.slice(0, 120));
-          // The error is already in Admin > Activity. Razorpay retries by itself, so email only if it keeps failing.
+          // The error is already in Admin > Activity. Razorpay retries by itself, so email only if it fails again.
           const { raiseAlert } = await import("@/lib/alerts.server");
           // A wrong amount has already sent its own alert.
-          if (!msg.startsWith("Payment amount didn't match")) await raiseAlert({ key: `webhook-failing:${parsed.event}`, category: "payments", title: `Razorpay ${parsed.event} webhooks keep failing`, detail: msg.slice(0, 300), emailAfter: 3 });
+          if (!msg.startsWith("Payment amount didn't match")) await raiseAlert({ key: `webhook-failing:${parsed.event}`, category: "payments", title: `Razorpay ${parsed.event} webhooks keep failing`, detail: msg.slice(0, 300), emailAfter: 2 });
           // Non-2xx makes Razorpay retry later; handlers are idempotent.
           return new Response("Processing failed", { status: 500 });
         }

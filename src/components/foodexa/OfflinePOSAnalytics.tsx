@@ -1,6 +1,9 @@
 import { dashboardDate } from "@/lib/dashboard-language";
 import { useMemo, useState } from "react";
 import { Download, ReceiptText } from "lucide-react";
+import { offlineReport } from "@/lib/analytics-report";
+import { loadOfflineReportBills } from "@/lib/analytics-report-data";
+import { downloadReportPdf } from "@/lib/analytics-report-pdf";
 import { analyticsDateRange, dateInputLocal, formatAnalyticsDateRange, type AnalyticsPreset } from "@/lib/analytics-date-range";
 
 type Sale = {
@@ -15,7 +18,9 @@ type Sale = {
 
 const money = (value: number) => `₹${Math.round(value).toLocaleString("en-IN")}`;
 
-export function OfflinePOSAnalytics({ sales }: { sales: Sale[] }) {
+export function OfflinePOSAnalytics({ sales, canteenId, canteenName }: { sales: Sale[]; canteenId: string; canteenName: string }) {
+  const [makingPdf, setMakingPdf] = useState(false);
+  const [message, setMessage] = useState("");
   const [preset, setPreset] = useState<AnalyticsPreset>("today");
   const [customFrom, setCustomFrom] = useState(() => dateInputLocal(new Date()));
   const [customTo, setCustomTo] = useState(() => dateInputLocal(new Date()));
@@ -34,6 +39,21 @@ export function OfflinePOSAnalytics({ sales }: { sales: Sale[] }) {
     const rows = paidSales.filter((sale) => sale.paymentMethod === method);
     return { method, count: rows.length, amount: rows.reduce((sum, sale) => sum + sale.total, 0) };
   });
+
+  async function downloadPdf() {
+    if (makingPdf) return;
+    setMessage("");
+    setMakingPdf(true);
+    try {
+      const { bills: all, source } = await loadOfflineReportBills(canteenId, start, end, sales);
+      const report = offlineReport(all, { start, end }, source);
+      await downloadReportPdf(report, canteenName, { start, end });
+    } catch {
+      setMessage("Could not create the PDF report. Check your connection and try again.");
+    } finally {
+      setMakingPdf(false);
+    }
+  }
 
   function downloadReport() {
     const quote = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
@@ -78,7 +98,11 @@ export function OfflinePOSAnalytics({ sales }: { sales: Sale[] }) {
           <h2 className="display mt-1 text-2xl">Counter analytics</h2>
           <p className="mt-1 max-w-2xl text-xs text-muted-foreground">Confirmed OFFLINE POS bills from this browser for {formatAnalyticsDateRange(start, end, dashboardDate)}. Paid bills count as collected revenue; unpaid bills remain outstanding.</p>
         </div>
-        <button type="button" onClick={downloadReport} disabled={!filteredSales.length} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-40 sm:w-auto"><Download className="h-4 w-4" /> Download OFFLINE report (.csv)</button>
+        <div className="flex w-full flex-col gap-2 sm:w-auto">
+          <button type="button" onClick={() => void downloadPdf()} disabled={makingPdf} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground disabled:opacity-60"><Download className="h-4 w-4" /> {makingPdf ? "Preparing PDF…" : "Download PDF (.pdf)"}</button>
+          <button type="button" onClick={downloadReport} disabled={!filteredSales.length} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-bold disabled:opacity-40"><Download className="h-4 w-4" /> Download OFFLINE report (.csv)</button>
+        </div>
+        {message && <p role="status" className="w-full text-xs text-primary-bright">{message}</p>}
       </header>
 
       <section className="flex flex-wrap items-center gap-2 rounded-3xl border border-border bg-card p-3 sm:p-4" aria-label="OFFLINE analytics date filters">

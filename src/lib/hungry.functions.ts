@@ -607,7 +607,11 @@ export const loginCanteenOwner = createServerFn({ method: "POST" })
       p_owner_key: ownerKey,
     });
     if (limitError) throw new Error("Owner login is temporarily unavailable. Please try again later.");
-    if (!allowed) throw new Error("Too many login attempts. Wait 15 minutes and try again.");
+    if (!allowed) {
+      const { raiseAlert } = await import("@/lib/alerts.server");
+      await raiseAlert({ key: "owner-login-blocked", category: "system", title: "Canteen owner logins are being blocked", detail: "Someone keeps trying after 5 wrong attempts. Each address and Owner ID is locked for 15 minutes at a time.", emailAfter: 5 });
+      throw new Error("Too many login attempts. Wait 15 minutes and try again.");
+    }
 
     const { data: credential, error: credentialError } = await db
       .from("canteen_owner_credentials")
@@ -828,8 +832,13 @@ export const createCanteenMenuImageUpload = createServerFn({ method: "POST" })
 
 /* ---------------- Admin actions ---------------- */
 async function assertAdmin(ctx: { supabase: SupabaseClient; userId: string }) {
-  const { data } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });
-  if (!data) throw new Error("Forbidden");
+  const { data, error } = await ctx.supabase.rpc("has_role", { _user_id: ctx.userId, _role: "admin" });
+  if (data) return;
+  if (!error) {
+    const { raiseAlert } = await import("@/lib/alerts.server");
+    await raiseAlert({ key: "admin-forbidden", category: "system", title: "Someone without admin access tried admin actions", detail: `They were refused. Account: ${ctx.userId}`, emailAfter: 3 });
+  }
+  throw new Error("Forbidden");
 }
 
 export const approveApplication = createServerFn({ method: "POST" })
@@ -1430,7 +1439,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     const { sendEmailOnce } = await import("@/lib/mailer.server");
     const support = await sendEmailOnce(
       "support_request",
-      templates.ADMIN_ALERT_EMAIL,
+      templates.SUPPORT_EMAIL,
       templates.supportRequestEmail({ senderName, senderEmail, role, canteen: canteen?.name ?? "", category: data.category, orderId: data.orderId, description: data.description, submittedAt, ...(data.rating === undefined ? {} : { rating: data.rating }) }),
       `support:${data.submissionId}`,
     );
@@ -1528,6 +1537,13 @@ export const checkSubscriptionPayment = createServerFn({ method: "POST" })
     return syncSubscription(await ownSubscription(context.userId, { id: data.id }));
   });
 
+/** A wrong checkout signature is either a forged payment or a wrong RAZORPAY_KEY_SECRET. */
+async function refuseCheckoutSignature(): Promise<never> {
+  const { raiseAlert } = await import("@/lib/alerts.server");
+  await raiseAlert({ key: "checkout-signature", category: "payments", title: "Payments with a wrong signature refused", detail: "Someone may be trying to fake a payment, or RAZORPAY_KEY_SECRET in Vercel does not belong to RAZORPAY_KEY_ID.", emailAfter: 2 });
+  throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically, or our team will refund it.");
+}
+
 export const verifySubscriptionPayment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
@@ -1538,7 +1554,7 @@ export const verifySubscriptionPayment = createServerFn({ method: "POST" })
     await ownSubscription(context.userId, { razorpayOrderId: data.razorpayOrderId });
     const { verifyCheckoutSignature } = await import("@/lib/razorpay-signature");
     const valid = await verifyCheckoutSignature({ orderId: data.razorpayOrderId, paymentId: data.razorpayPaymentId, signature: data.signature, secret: (process.env["RAZORPAY_KEY_SECRET"] ?? "").trim() });
-    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically, or our team will refund it.");
+    if (!valid) return refuseCheckoutSignature();
     const outcome = await confirmSubscriptionPayment(data.razorpayOrderId, data.razorpayPaymentId);
     if (!outcome) throw new Error("Subscription not found");
     return outcome;
@@ -1751,8 +1767,6 @@ export const placeOrder = createServerFn({ method: "POST" })
         return { orderId: order.id, payment, emailSent: "skipped" in email ? undefined : email.sent, eventToken };
       } catch (e) {
         console.error("[placeOrder] could not create Razorpay order", e instanceof Error ? e.message : e);
-        const { raiseAlert } = await import("@/lib/alerts.server");
-        await raiseAlert({ key: "razorpay-create-order", category: "payments", title: "Customers can't start online payments", detail: e instanceof Error ? e.message.slice(0, 300) : "Unknown error", emailAfter: 3 });
         if (created) await db.rpc("hungry_release_order", { p_order: order.id, p_payment_status: "failed" });
         throw new Error("We couldn't start the payment and nothing was charged. Please try again or choose Pay at counter.");
       }
@@ -1830,7 +1844,7 @@ export const verifyRazorpayPayment = createServerFn({ method: "POST" })
       signature: data.signature,
       secret: (process.env["RAZORPAY_KEY_SECRET"] ?? "").trim(),
     });
-    if (!valid) throw new Error("We couldn't verify this payment. If money was debited, it will be confirmed automatically, or our team will refund it.");
+    if (!valid) return refuseCheckoutSignature();
     const { confirmOnlinePayment } = await import("@/lib/orders.server");
     return confirmOnlinePayment({ razorpayOrderId: data.razorpayOrderId, razorpayPaymentId: data.razorpayPaymentId, signatureVerified: true });
   });
