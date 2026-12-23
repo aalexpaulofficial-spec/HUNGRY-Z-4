@@ -223,3 +223,16 @@ describe("the repair for the Subscriptions page (0044)", () => {
     for (const sql of [`SELECT hungry_business_report(now(),now())`, `SELECT * FROM business_settings`, `UPDATE subscription_plans SET price = 1`]) expect(await fails(sql), sql).toContain("permission denied");
   });
 });
+
+describe("the security log for owner codes", () => {
+  it("is written by the server, read by admins only and changed by nobody else", async () => {
+    await db.exec(`SET ROLE service_role`);
+    expect(await fails(`INSERT INTO admin_activity (category,severity,title,detail) VALUES ('canteens','attention','Owner Password Code reset','Main, Uni. By admin@x.com')`)).toBe("");
+    const as = async (user: string) => { await db.exec(`RESET ROLE; SET ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${user}',false);`); return (await q(`SELECT id FROM admin_activity WHERE title='Owner Password Code reset'`)).length; };
+    expect(await as(admin)).toBe(1);
+    expect(await as(owner)).toBe(0);
+    expect(await as(asha)).toBe(0);
+    await as(admin);
+    for (const sql of [`DELETE FROM admin_activity`, `UPDATE admin_activity SET title='x'`, `SELECT * FROM canteen_owner_credentials`]) expect(await fails(sql), sql).toContain("permission denied");
+  });
+});

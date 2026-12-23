@@ -15,11 +15,20 @@ describe("admin canteen credentials", () => {
     expect(list).not.toMatch(/code_hash|code_salt/);
   });
 
-  it("offers a reset instead of showing the password code", () => {
-    expect(body("issueCanteenOwnerCredentials")).toContain("assertAdmin(context)");
-    expect(panel).toContain("Reset Owner Password Code");
-    expect(panel).toContain("Hidden for security");
-    expect(panel).not.toMatch(/code_hash|code_salt/);
+  it("checks the admin role first and writes the security log before a code changes", () => {
+    const issue = body("issueCanteenOwnerCredentials");
+    const order = ["requireSupabaseAuth", "assertAdmin(context)", "await recordAdminAction(", ".upsert(", "ownerLoginCode: loginCode, emailSent"].map((part) => issue.lastIndexOf(part));
+    expect(order.every((at) => at > -1)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(issue).toContain("await record.failed()");
+    // The code itself is never logged.
+    const logged = issue.slice(issue.indexOf("await recordAdminAction("), issue.indexOf(".upsert("));
+    expect(logged).not.toMatch(/loginCode|hashed\.(?!salt)/);
+    expect(issue).not.toMatch(/console\./);
+  });
+
+  it("never reads the stored hash in the admin page", () => {
+    expect(panel).not.toMatch(/code_hash|code_salt|Hidden for security/);
   });
 
   it("lets an owner change only their own canteen's visibility", () => {

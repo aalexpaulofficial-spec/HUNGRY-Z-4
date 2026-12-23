@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Banknote, Check, Copy, CreditCard, ImageIcon, KeyRound, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
+import { Banknote, Check, ChevronDown, CreditCard, ImageIcon, KeyRound, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { refundStage } from "@/lib/order-rules";
@@ -8,10 +8,10 @@ import { AUTOMATIC_REFUNDS } from "@/lib/refund-mode";
 import { cn } from "@/lib/utils";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
-import { AskDialog, EmailLink, Empty, Facts, Loading, Notice, SearchBox, Status, useSearch, when, type Ask } from "@/components/admin/AdminKit";
+import { AskDialog, CopyCode, NewCodeDialog, type NewCode, EmailLink, Empty, Facts, Loading, Notice, SearchBox, Status, useSearch, when, type Ask } from "@/components/admin/AdminKit";
 
 export type Application = { id: string; owner_name: string; owner_phone: string; canteen_name: string; university_name: string; campus_location: string; address?: string | null; latitude?: number | null; longitude?: number | null; contact_email: string; photo_path: string | null; notes: string | null; status: string; created_at: string };
-export type Canteen = { id: string; code: string; name: string; university_name: string; contact_email: string; visibility: string; owner_user_id: string | null };
+export type Canteen = { id: string; code: string; name: string; university_name: string; contact_email: string; visibility: string; owner_user_id: string | null; application_id?: string | null; campus_location?: string; address?: string | null; created_at?: string };
 
 /** Runs one action at a time per row, shows its result, then refreshes. */
 function useActions(reload: () => Promise<void>) {
@@ -40,6 +40,7 @@ export function ApplicationsPanel({ rows, pending, reload }: { rows: Application
   const approve = useServerFn(approveApplication);
   const reject = useServerFn(rejectApplication);
   const { busy, msg, setMsg, act, setAsk, dialog } = useActions(reload);
+  const [made, setMade] = useState<NewCode | null>(null);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [opening, setOpening] = useState<string | null>(null);
@@ -88,9 +89,10 @@ export function ApplicationsPanel({ rows, pending, reload }: { rows: Application
                   <div className="ad-actions">
                     <button type="button" className="rd-btn" disabled={busy === a.id || (a.latitude != null && !checked[a.id])} onClick={() => void act(a.id, async () => {
                       const r = await approve({ data: { id: a.id, locationVerified: !!checked[a.id] } });
+                      setMade({ canteen: a.canteen_name, email: a.contact_email, emailSent: r.emailSent, ownerLoginId: r.ownerLoginId, ownerLoginCode: r.ownerLoginCode, canteenCode: r.code });
                       return r.emailSent
                         ? `Approved ${a.canteen_name}. Canteen Owner ID, Owner Password Code, and Student/Faculty/Guest Canteen Code were emailed to ${a.contact_email}.`
-                        : `Approved ${a.canteen_name}, but the email could not be sent. Share these privately with ${a.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}, customer canteen code ${r.code}.`;
+                        : `Approved ${a.canteen_name}, but the email could not be sent.`;
                     })}><Check aria-hidden="true" />{busy === a.id ? "Working…" : "Approve"}</button>
                     <button type="button" className="rd-btn-outline" disabled={busy === a.id} onClick={() => setAsk({
                       title: `Reject ${a.canteen_name}?`, text: "This application will be marked as rejected.", confirm: "Reject",
@@ -103,25 +105,14 @@ export function ApplicationsPanel({ rows, pending, reload }: { rows: Application
           })}
         </div>
       )}
+      {made && <NewCodeDialog made={made} onClose={() => setMade(null)} />}
       {dialog}
     </>
   );
 }
 
 /* ---------------- Canteens ---------------- */
-function CopyCode({ label, value, plain = false }: { label: string; value: string; plain?: boolean }) {
-  const [state, setState] = useState<"" | "Copied" | "Couldn't copy">("");
-  return (
-    <span className="ad-copy">
-      <span className={plain ? "ad-id" : "ad-code"} data-no-translate>{value}</span>
-      <button type="button" aria-label={`Copy ${label}`} onClick={() => {
-        void navigator.clipboard.writeText(value).then(() => setState("Copied"), () => setState("Couldn't copy")).finally(() => window.setTimeout(() => setState(""), 1800));
-      }}>{state === "Copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span role="status">{state || "Copy"}</span></button>
-    </span>
-  );
-}
-
-export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload: () => Promise<void> }) {
+export function CanteensPanel({ rows, applications, reload }: { rows: Canteen[] | null; applications: Application[] | null; reload: () => Promise<void> }) {
   const issue = useServerFn(issueCanteenOwnerCredentials);
   const setVisibility = useServerFn(setCanteenVisibility);
   const listIds = useServerFn(listCanteenOwnerIds);
@@ -131,9 +122,25 @@ export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload
     catch { setOwnerIds("failed"); }
   }, [listIds]);
   useEffect(() => { void loadIds(); }, [loadIds]);
+  const [made, setMade] = useState<NewCode | null>(null);
+  const applicant = (c: Canteen) => applications?.find((a) => a.id === c.application_id);
   const ownerId = (id: string) => ownerIds && ownerIds !== "failed" ? ownerIds[id] ?? "" : "";
   const { busy, msg, act, setAsk, dialog } = useActions(async () => { await Promise.all([reload(), loadIds()]); });
-  const { query, setQuery, found } = useSearch(rows ?? [], (c) => `${c.name} ${c.university_name} ${c.code} ${ownerId(c.id)} ${c.contact_email}`);
+  const askForCode = (c: Canteen) => {
+    const first = !ownerId(c.id);
+    setAsk({
+      title: first ? "Generate the owner's login?" : "Reset the Owner Password Code?",
+      text: first ? `A Canteen Owner ID and Owner Password Code for ${c.name} will be created, emailed to ${c.contact_email} and shown to you once.`
+        : `A new Owner Password Code for ${c.name} will be emailed to ${c.contact_email} and shown to you once. The current code stops working. The Canteen Owner ID stays the same. This is recorded in the activity log.`,
+      confirm: first ? "Generate code" : "Reset code",
+      run: () => act(c.id, async () => {
+        const r = await issue({ data: { canteenId: c.id } });
+        setMade({ canteen: c.name, email: c.contact_email, ...r });
+        return r.emailSent ? `New Owner Password Code emailed to ${c.contact_email}.` : `A new Owner Password Code was made for ${c.name}, but the email could not be sent.`;
+      }),
+    });
+  };
+  const { query, setQuery, found } = useSearch(rows ?? [], (c) => `${c.name} ${c.university_name} ${c.code} ${ownerId(c.id)} ${c.contact_email} ${applicant(c)?.owner_name ?? ""}`);
   return (
     <>
       <Notice>{msg}</Notice>
@@ -147,22 +154,25 @@ export function CanteensPanel({ rows, reload }: { rows: Canteen[] | null; reload
               <Facts items={[
                 ["Canteen Owner ID", ownerId(c.id) ? <CopyCode label={`Canteen Owner ID for ${c.name}`} value={ownerId(c.id)} /> : ownerIds === null ? "Loading…" : ownerIds === "failed" ? "Couldn't load" : "Not issued yet"],
                 ["Canteen code", <CopyCode label={`canteen code for ${c.name}`} value={c.code} />],
-                ["Owner Password Code", <span className="ad-secret">Hidden for security</span>],
-                ["Email", <EmailLink email={c.contact_email} />, "wide"]]} />
+                ["Owner Password Code", <span className="ad-copy"><button type="button" disabled={busy === c.id || ownerIds === null || ownerIds === "failed"} aria-label={`${ownerId(c.id) || ownerIds === "failed" ? "Reset" : "Generate"} Owner Password Code for ${c.name}`} onClick={() => askForCode(c)}><KeyRound aria-hidden="true" /><span>{busy === c.id ? "Working…" : ownerId(c.id) ? "Reset code" : "Generate code"}</span></button></span>],
+                ["Email", <CopyCode label={`email of ${c.name}`} value={c.contact_email}><EmailLink email={c.contact_email} /></CopyCode>, "wide"]]} />
               <div className="rd-segment" role="group" aria-label={`Who can see ${c.name}`}>
                 {visibilities.map((v) => <button key={v} type="button" disabled={busy === c.id} aria-pressed={c.visibility === v} onClick={() => void act(c.id, async () => { await setVisibility({ data: { id: c.id, visibility: v } }); return `${c.name} set to ${v}.`; })}>{v}</button>)}
               </div>
-              <button type="button" className="rd-btn-outline ad-small" disabled={busy === c.id} onClick={() => setAsk({
-                title: "Reset the Owner Password Code?", text: `A new Owner Password Code for ${c.name} will be emailed to ${c.contact_email}. The current code stops working. The Canteen Owner ID stays the same.`, confirm: "Reset and email",
-                run: () => act(c.id, async () => {
-                  const r = await issue({ data: { canteenId: c.id } });
-                  return r.emailSent ? `New Owner Password Code emailed to ${c.contact_email}.` : `Email failed. Share privately with ${c.contact_email}: Owner ID ${r.ownerLoginId}, Owner Password Code ${r.ownerLoginCode}.`;
-                }),
-              })}><KeyRound aria-hidden="true" />Reset Owner Password Code</button>
+              <details className="ad-more">
+                <summary>More account details<ChevronDown aria-hidden="true" /></summary>
+                <Facts items={[
+                  ["Owner", applicant(c)?.owner_name ?? "Not available"],
+                  ["Phone", applicant(c) ? <CopyCode label={`phone of ${c.name}`} value={applicant(c)!.owner_phone}><a href={`tel:${applicant(c)!.owner_phone}`}>{applicant(c)!.owner_phone}</a></CopyCode> : "Not available"],
+                  ["Campus location", c.campus_location || "Not set"],
+                  ["Approved on", c.created_at ? when(c.created_at) : "Not available"],
+                  ["Address", c.address || "No map address yet", "wide"]]} />
+              </details>
             </article>
           ))}
         </div>
       </>}
+      {made && <NewCodeDialog made={made} onClose={() => setMade(null)} />}
       {dialog}
     </>
   );

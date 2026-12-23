@@ -841,6 +841,21 @@ async function assertAdmin(ctx: { supabase: SupabaseClient; userId: string }) {
   throw new Error("Forbidden");
 }
 
+/**
+ * Writes who did a sensitive thing before it happens. If it cannot be recorded, the action does not go ahead.
+ * Never pass a password code, hash or token here.
+ */
+async function recordAdminAction(db: Awaited<ReturnType<typeof admin>>, context: { userId: string; claims?: unknown }, title: string, detail: string) {
+  const email = (context.claims as { email?: string } | undefined)?.email;
+  const log = (db as unknown as SupabaseClient).from("admin_activity");
+  const { data, error } = await log.insert({ category: "canteens", severity: "attention", title, detail: `${detail} By ${email || "admin"} (${context.userId}).`.slice(0, 500) }).select("id").single();
+  if (error || !data) {
+    console.error("[admin] action not recorded:", error?.message);
+    throw new Error("This could not be written to the security log, so nothing was changed. Please try again.");
+  }
+  return { failed: async () => { await (db as unknown as SupabaseClient).from("admin_activity").update({ title: `${title}: failed, nothing changed` }).eq("id", data.id); } };
+}
+
 export const approveApplication = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), locationVerified: z.boolean().optional() }).parse(input))
@@ -936,7 +951,10 @@ export const listCanteenOwnerIds = createServerFn({ method: "GET" })
     return data;
   });
 
-/** Emails a new Owner Password Code. The Owner ID stays the same; a canteen without one gets its first ID. */
+/**
+ * Makes a new Owner Password Code, emails it to the owner and returns it once to the admin who asked.
+ * Only its hash is stored, so it can never be read again. The Owner ID stays the same; a canteen without one gets its first ID.
+ */
 export const issueCanteenOwnerCredentials = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ canteenId: z.string().uuid() }).parse(input))
@@ -969,13 +987,17 @@ export const issueCanteenOwnerCredentials = createServerFn({ method: "POST" })
     }
     if (!loginId) throw new Error("Could not generate a unique owner ID, try again");
     const hashed = await hashOwnerLoginCode(loginCode);
+    const record = await recordAdminAction(db, context, current ? "Owner Password Code reset" : "Owner ID and Password Code generated", `${canteen.name}, ${canteen.university_name}. The new code was shown once to the admin.`);
     const { error: saveError } = await db.from("canteen_owner_credentials").upsert({
       canteen_id: canteen.id,
       login_id: loginId,
       code_salt: hashed.salt,
       code_hash: hashed.hash,
     }, { onConflict: "canteen_id" });
-    if (saveError) throw new Error("Could not save owner credentials. Please try again.");
+    if (saveError) {
+      await record.failed();
+      throw new Error("Could not save owner credentials. Please try again.");
+    }
     const { sendCanteenEmail } = await import("@/lib/canteen-email.server");
     const email = await sendCanteenEmail("approved", canteen.contact_email, {
       canteenName: canteen.name,

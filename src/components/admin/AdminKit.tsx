@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Search, X, type LucideIcon } from "lucide-react";
+import { Check, Copy, KeyRound, Search, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const when = (value: string) => new Date(value).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -83,6 +83,56 @@ export function AskDialog({ ask, onClose }: { ask: Ask; onClose: () => void }) {
           <button ref={cancel} type="button" className="rd-btn-outline" onClick={onClose}>Cancel</button>
           <button type="button" className="rd-btn" disabled={!!ask.noteNeeded && note.trim().length < 3} onClick={() => { onClose(); void ask.run(note.trim()); }}>{ask.confirm}</button>
         </div>
+      </section>
+    </div>,
+    document.body,
+  );
+}
+
+/** A value with a copy button. `children` can show it in another way, such as a link. */
+export function CopyCode({ label, value, plain = false, children }: { label: string; value: string; plain?: boolean; children?: ReactNode }) {
+  const [state, setState] = useState<"" | "Copied" | "Couldn't copy">("");
+  return (
+    <span className="ad-copy">
+      {children ?? <span className={plain ? "ad-id" : "ad-code"} data-no-translate>{value}</span>}
+      <button type="button" aria-label={`Copy ${label}`} onClick={() => {
+        void navigator.clipboard.writeText(value).then(() => setState("Copied"), () => setState("Couldn't copy")).finally(() => window.setTimeout(() => setState(""), 1800));
+      }}>{state === "Copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span role="status">{state || "Copy"}</span></button>
+    </span>
+  );
+}
+
+export type NewCode = { canteen: string; email: string; emailSent: boolean; ownerLoginId: string; ownerLoginCode: string; canteenCode?: string };
+/** Shows a new Owner Password Code once. It lives only in this window's memory and is gone when the window closes. */
+export function NewCodeDialog({ made, onClose }: { made: NewCode; onClose: () => void }) {
+  const id = useId();
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    box.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !box.current) return;
+      const stops = [...box.current.querySelectorAll<HTMLElement>("button")], first = stops[0], last = stops[stops.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === box.current)) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); before?.focus?.({ preventScroll: true }); };
+  }, []);
+  // Tapping outside or pressing Escape does not close it, because the code cannot be shown a second time.
+  return createPortal(
+    <div className="hz-rd-portal oz-modal ad-modal">
+      <section ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-labelledby={`${id}t`} aria-describedby={`${id}d`} className="rd-dialog ad-dialog">
+        <span className="ad-key" aria-hidden="true"><KeyRound /></span>
+        <h2 id={`${id}t`}>New Owner Password Code</h2>
+        <p id={`${id}d`}>For {made.canteen}. Copy it now: for security it is shown only once and cannot be opened again.</p>
+        <dl className="ad-new-code">
+          <div className="is-main"><dt>Owner Password Code</dt><dd><CopyCode label="new Owner Password Code" value={made.ownerLoginCode} /></dd></div>
+          <div><dt>Canteen Owner ID</dt><dd><CopyCode label="Canteen Owner ID" value={made.ownerLoginId} /></dd></div>
+          {made.canteenCode && <div><dt>Canteen code</dt><dd><CopyCode label="canteen code" value={made.canteenCode} /></dd></div>}
+        </dl>
+        <p className={cn(!made.emailSent && "is-warning")}>{made.emailSent ? `Also emailed to ${made.email}.` : `The email to ${made.email} could not be sent. Share these with the owner privately.`}</p>
+        <div className="ad-dialog-actions is-one"><button type="button" className="rd-btn" onClick={onClose}>I have saved it</button></div>
       </section>
     </div>,
     document.body,

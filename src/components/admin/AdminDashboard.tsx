@@ -51,7 +51,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   const load = useCallback(async () => {
     const [a, c, locations, refunds] = await Promise.all([
       supabase.from("canteen_applications").select("*").order("created_at", { ascending: false }),
-      supabase.from("canteens").select("id, code, name, university_name, contact_email, visibility, owner_user_id").order("created_at", { ascending: false }),
+      supabase.from("canteens").select("id, code, name, university_name, contact_email, visibility, owner_user_id, application_id, campus_location, address, created_at").order("created_at", { ascending: false }),
       supabase.from("canteen_location_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
       supabase.from("refunds").select("id", { count: "exact", head: true }).eq("status", "requested"),
     ]);
@@ -132,7 +132,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
             : tab === "accounts" ? <AccountsPanel version={version} />
             : tab === "activity" ? <ActivityPanel version={version} />
             : tab === "emails" ? <EmailLogPanel />
-            : tab === "canteens" ? <CanteensPanel rows={canteens} reload={load} />
+            : tab === "canteens" ? <CanteensPanel applications={apps} rows={canteens} reload={load} />
             : <ApplicationsPanel rows={apps} pending={tab === "pending"} reload={load} />}
         </main>
       </div>
