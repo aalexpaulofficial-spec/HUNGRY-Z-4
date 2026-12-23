@@ -5,6 +5,13 @@ export class RazorpayError extends Error {
   constructor(public status: number, public body: string) {
     super(`Razorpay request failed [${status}]: ${body.slice(0, 300)}`);
   }
+  /** Razorpay's own code and sentence, exactly as sent. */
+  get answer() {
+    try {
+      const { error } = JSON.parse(this.body) as { error?: { code?: string; description?: string } };
+      return { code: error?.code ?? "", description: error?.description ?? "" };
+    } catch { return { code: "", description: this.body.slice(0, 200) }; }
+  }
 }
 
 export function razorpayKeys() {
@@ -80,8 +87,8 @@ export function captureRazorpayPayment(paymentId: string, amountPaise: number) {
 
 /**
  * `receipt` makes this safe to repeat: Razorpay refuses a second refund with the same receipt on a payment.
- * The X-Refund-Idempotency header is deliberately not sent. Razorpay answers it with 403 "Access is forbidden" on
- * accounts where that feature is off, even though the same refund works without it.
+ * A 403 "Access is forbidden" here is not about this request: Razorpay gives the same answer to a plain read of the
+ * payment's refunds when the account or key has no access to refunds. A wrong key gets 401 instead.
  */
 export function createRazorpayRefund(paymentId: string, amountPaise: number, notes: Record<string, string>, receipt: string) {
   return call<RzpRefund>("POST", `/payments/${encodeURIComponent(paymentId)}/refund`, { amount: amountPaise, speed: "normal", notes, receipt: receipt.slice(0, 40) });
@@ -93,4 +100,10 @@ export function fetchRazorpayRefund(refundId: string) {
 
 export async function fetchRazorpayPaymentRefunds(paymentId: string) {
   return (await call<{ items?: RzpRefund[] }>("GET", `/payments/${encodeURIComponent(paymentId)}/refunds?count=100`)).items ?? [];
+}
+
+/** Not in Razorpay's public documentation, so it may be missing. Null then. */
+export async function fetchRazorpayBalance() {
+  const answer = await call<{ balance?: unknown }>("GET", "/balance").catch(() => null);
+  return typeof answer?.balance === "number" ? answer.balance : null;
 }

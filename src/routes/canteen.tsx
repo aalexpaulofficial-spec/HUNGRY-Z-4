@@ -1319,6 +1319,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <CanteenSearch canteenId={canteen.id} language={language} query={search} onQuery={changeSearch} menu={menu} orders={orders} bills={posState.completed} held={posState.held} orderFilter={NOT_ABANDONED_CHECKOUT} onOpen={openSearchResult} {...(tab === "orders" ? { keyboard: { open: orderKeyboardOpen, toggle: () => setOrderKeyboardOpen((value) => !value) } } : {})} />
           <div className="co-header-actions">
             <LanguageMenu language={language} onChange={onLanguageChange} />
+            <ThemeToggle scope="canteen" className="co-round" />
             <button type="button" className="co-round co-mail" aria-label="Feedback & Report" title="Feedback & Report" onClick={() => setOwnerFeedbackOpen(true)}><Mail aria-hidden="true" /></button>
             <div className="co-bell"><NotificationBell userId={ownerUserId} language={language} pageHost={tab === "notifications" ? notificationHost : null} /></div>
             <div className="co-profile" ref={profileRef}>
@@ -1326,7 +1327,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               {profileOpen && <div className="co-profile-card">
                 <div><strong data-no-translate>{canteen.name}</strong><small data-no-translate>{canteen.university_name}</small><small className="capitalize">{availability.visibility}</small></div>
                 <button type="button" className="co-code" onClick={() => { void navigator.clipboard.writeText(canteen.code).then(() => { setCanteenCodeCopied(true); window.setTimeout(() => setCanteenCodeCopied(false), 1800); }).catch(() => setCanteenCodeCopied(false)); }} aria-label="Copy HUNGRY Z Canteen Code"><span><small>CANTEEN CODE</small><b data-no-translate>{canteen.code}</b></span><em>{canteenCodeCopied ? "COPIED" : "COPY"}</em></button>
-                <div className="co-profile-row"><ThemeToggle scope="canteen" /></div>
                 <button type="button" className="co-secondary" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
               </div>}
             </div>

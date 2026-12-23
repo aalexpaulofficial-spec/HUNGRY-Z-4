@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Banknote, Check, Copy, CreditCard, ImageIcon, KeyRound, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, createCoupon, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
+import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { refundStage } from "@/lib/order-rules";
+import { AUTOMATIC_REFUNDS } from "@/lib/refund-mode";
 import { cn } from "@/lib/utils";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
@@ -108,11 +109,11 @@ export function ApplicationsPanel({ rows, pending, reload }: { rows: Application
 }
 
 /* ---------------- Canteens ---------------- */
-function CopyCode({ label, value }: { label: string; value: string }) {
+function CopyCode({ label, value, plain = false }: { label: string; value: string; plain?: boolean }) {
   const [state, setState] = useState<"" | "Copied" | "Couldn't copy">("");
   return (
     <span className="ad-copy">
-      <span className="ad-code" data-no-translate>{value}</span>
+      <span className={plain ? "ad-id" : "ad-code"} data-no-translate>{value}</span>
       <button type="button" aria-label={`Copy ${label}`} onClick={() => {
         void navigator.clipboard.writeText(value).then(() => setState("Copied"), () => setState("Couldn't copy")).finally(() => window.setTimeout(() => setState(""), 1800));
       }}>{state === "Copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}<span role="status">{state || "Copy"}</span></button>
@@ -228,6 +229,7 @@ const REFUND_FILTERS = [
 ] as const;
 const REFUND_STAGES = { requested: "Requested", approved: "Approved", initiated: "Initiated", processing: "Processing", processed: "Completed", failed: "Failed", rejected: "Rejected" } as const;
 const REFUND_SOURCES: Record<string, string> = { request: "Customer's email", late_payment: "Paid after the order was cancelled", duplicate_payment: "Same subscription paid twice", razorpay: "Made directly in Razorpay" };
+const RAZORPAY_PAYMENTS = "https://dashboard.razorpay.com/app/payments";
 const dayOf = (date: string) => new Date(`${date}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 /** The refund desk: record a customer's email, decide, then follow Razorpay's answer. */
@@ -237,6 +239,8 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
   const open = useServerFn(openRefundRequest);
   const check = useServerFn(checkRefundStatus);
   const catchUp = useServerFn(checkOpenRefunds);
+  const inspect = useServerFn(inspectRefund);
+  const [inspected, setInspected] = useState<Record<string, { facts: [string, string][]; verdict: string }>>({});
   const [rows, setRows] = useState<RefundRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<(typeof REFUND_FILTERS)[number]["id"]>("requested");
@@ -304,7 +308,9 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
             const reference = r.orders?.order_number ?? r.subscriptions?.invoice_number ?? "–";
             const purchase = r.orders ? `order ${reference}` : `the ${r.subscriptions?.plan_name ?? ""} subscription ${reference}`;
             const retry = r.status === "failed" && !retried.has(r.id);
-            const unclear = r.status === "processing" && !r.razorpay_refund_id;
+            const unclear = AUTOMATIC_REFUNDS && r.status === "processing" && !r.razorpay_refund_id;
+            // Approved, but nobody has refunded it in Razorpay yet.
+            const byHand = !AUTOMATIC_REFUNDS && refundStage(r) === "approved";
             const late = r.status === "processing" && !!r.due_on && r.due_on < new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
             const owed = r.source === "late_payment" || r.source === "duplicate_payment";
             return (
@@ -318,7 +324,8 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                   ["From", r.from_app ? "Customer, in the app" : REFUND_SOURCES[r.source ?? "request"] ?? "–"],
                   ["Opened", when(r.created_at)],
                   ...(r.orders ? [["Order status", <span className="capitalize">{r.orders.status.replaceAll("_", " ")}</span>] as const] : []),
-                  ...(r.payment_reference || r.razorpay_payment_id ? [["Payment reference", <span className="ad-id">{r.payment_reference ?? r.razorpay_payment_id}</span>] as const] : []),
+                  ...(r.razorpay_payment_id ? [["Razorpay payment ID", <CopyCode label="Razorpay payment ID" value={r.razorpay_payment_id} plain />] as const] : []),
+                  ...(r.payment_reference && r.payment_reference !== r.razorpay_payment_id ? [["Payment reference", <span className="ad-id">{r.payment_reference}</span>] as const] : []),
                   ...(r.source === "request" && !r.from_app && r.status === "requested" ? [["Invoice", r.invoice_received ? "Received" : "Not recorded"] as const] : []),
                   ...(r.decided_at ? [[r.status === "rejected" ? "Rejected" : "Approved", when(r.decided_at)] as const] : []),
                   ...(r.initiated_at ? [["Initiated", when(r.initiated_at)] as const] : []),
@@ -328,27 +335,37 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                   ...(r.refund_reference ? [["Bank reference (RRN/ARN/UTR)", <span className="ad-id">{r.refund_reference}</span>] as const] : []),
                   ...(r.admin_note ? [["Note", r.admin_note] as const] : []),
                 ]} />
-                {r.status === "failed" && r.failure_reason && <p className="rd-form-error">{r.failure_reason}</p>}
+                {(r.status === "requested" || retry) && r.failure_reason && <p className="rd-form-error">{r.failure_reason}</p>}
+                {inspected[r.id] && <div role="status"><Facts items={inspected[r.id]!.facts} /><p className="fx-note mt-3">{inspected[r.id]!.verdict}</p></div>}
                 {(r.status === "requested" || retry) && (
                   <div className="ad-actions">
                     <button type="button" className="rd-btn" disabled={busy !== null} onClick={() => setAsk({
-                      title: `Refund ₹${r.amount}?`,
-                      text: `₹${r.amount} for ${purchase} goes back to ${r.customer} through Razorpay.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} This cannot be undone.`,
-                      confirm: retry ? "Retry refund" : "Approve and refund",
+                      title: AUTOMATIC_REFUNDS ? `Refund ₹${r.amount}?` : `Approve ₹${r.amount} refund?`,
+                      text: !AUTOMATIC_REFUNDS ? `The customer will be told that ₹${r.amount} for ${purchase} is approved.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} HUNGRY Z sends no money: you then refund it yourself in the Razorpay Dashboard. An approval cannot be undone.` : `₹${r.amount} for ${purchase} goes back to ${r.customer} through Razorpay.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} This cannot be undone.`,
+                      confirm: !AUTOMATIC_REFUNDS ? "Approve" : retry ? "Retry refund" : "Approve and refund",
                       run: () => act(r.id, async () => {
                         const result = await approve({ data: { id: r.id } });
                         if (result.status !== "failed") setFilter("processing");
+                        if (result.status === "approved") return `Approved. Now refund ₹${r.amount} in the Razorpay Dashboard.`;
                         return result.status === "failed" ? "Razorpay marked this refund as failed. The customer has been told. You can retry it." : "Approved and sent to Razorpay. It shows as completed when Razorpay confirms it.";
                       }),
-                    })}><Check aria-hidden="true" />{busy === r.id ? "Working…" : retry ? "Retry refund" : "Approve"}</button>
+                    })}><Check aria-hidden="true" />{busy === r.id ? "Working…" : !retry ? "Approve" : AUTOMATIC_REFUNDS ? "Retry refund" : "Approve again"}</button>
                     {!retry && !owed && <button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => setAsk({ title: "Reject this refund?", text: "The customer will be told, with your reason.", note: "Reason (sent to the customer)", noteNeeded: true, confirm: "Reject", run: (note) => act(r.id, async () => { await reject({ data: { id: r.id, note } }); return "Refund rejected. The customer has been told."; }) })}><X aria-hidden="true" />Reject</button>}
                   </div>
                 )}
+                {AUTOMATIC_REFUNDS && (retry || (r.status === "requested" && r.failure_reason)) && (
+                  <div className="ad-actions">
+                    <button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => void act(`inspect:${r.id}`, async () => { const result = await inspect({ data: { id: r.id } }); setInspected((all) => ({ ...all, [r.id]: result })); return ""; })}><RefreshCw aria-hidden="true" />{busy === `inspect:${r.id}` ? "Checking…" : "Check now"}</button>
+                    <a className="rd-btn-outline" href={RAZORPAY_PAYMENTS} target="_blank" rel="noreferrer" aria-label="Open the Razorpay Dashboard">Razorpay</a>
+                  </div>
+                )}
                 {r.status === "requested" && owed && <p className="fx-note">This money is owed to the customer, so it can only be approved.</p>}
+                {byHand && <p className="fx-note">Copy the payment ID, open it in Razorpay and refund the full ₹{r.amount} once. This page updates when Razorpay confirms it.</p>}
                 {r.status === "processing" && (
-                  <div className="ad-actions"><button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => void act(r.id, async () => {
+                  <div className="ad-actions">{byHand && <a className="rd-btn" style={{ flexBasis: "16rem" }} href={RAZORPAY_PAYMENTS} target="_blank" rel="noreferrer">Open Razorpay Dashboard</a>}<button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => void act(r.id, async () => {
                     const { status } = await check({ data: { id: r.id } });
-                    return status === "processed" ? "Razorpay has completed this refund." : status === "failed" ? "Razorpay says this refund failed. You can retry it." : "Razorpay is still working on this refund.";
+                    if (status === "approved") return "Razorpay shows no refund for this payment yet. Refund it in the Razorpay Dashboard.";
+                    return status === "processed" ? "Razorpay has completed this refund." : status === "failed" ? "Razorpay says this refund failed. It is back under Needs a decision." : "Razorpay is still working on this refund.";
                   })}><RefreshCw aria-hidden="true" />{busy === r.id ? "Checking…" : "Check with Razorpay"}</button></div>
                 )}
               </article>

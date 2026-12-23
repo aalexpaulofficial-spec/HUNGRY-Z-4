@@ -1169,6 +1169,16 @@ export const checkRefundStatus = createServerFn({ method: "POST" })
     return refunds.checkRefund(data.id);
   });
 
+/** Shows an admin what Razorpay says about this payment and our access to refunds. Never sends money. */
+export const inspectRefund = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(refundId)
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const refunds = await import("@/lib/refunds.server");
+    return refunds.inspectRefund(data.id);
+  });
+
 /** Runs when an admin opens Refunds, in case a webhook was lost. Never sends money. */
 export const checkOpenRefunds = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

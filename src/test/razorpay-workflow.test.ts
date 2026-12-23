@@ -6,7 +6,9 @@ import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fullDatabase } from "./full-database";
 
-const h = vi.hoisted(() => ({ pg: null as unknown as PGlite, emails: [] as string[] }));
+const h = vi.hoisted(() => ({ pg: null as unknown as PGlite, emails: [] as string[], auto: true }));
+// The automatic refunds are kept for later, so both ways stay tested.
+vi.mock("@/lib/refund-mode", () => ({ get AUTOMATIC_REFUNDS() { return h.auto; } }));
 
 /** The few Supabase query-builder calls used by the payment code, as SQL. */
 vi.mock("@/integrations/supabase/client.server", () => {
@@ -133,12 +135,13 @@ beforeAll(async () => {
     if (listed) return rzp.down ? new Response("busy", { status: 502 }) : Response.json({ items: [...rzp.payments.values()].filter((p) => p.order_id === listed).reverse() });
     if (!pay) return new Response("not found", { status: 404 });
     if (route.endsWith("/capture")) pay.status = "captured";
+    if (route.endsWith("/refunds?count=100") && rzp.refundStatus === "no-access") return Response.json({ error: { code: "BAD_REQUEST_ERROR", description: "Access is forbidden" } }, { status: 403 });
     if (route.endsWith("/refunds?count=100")) return Response.json({ items: [...rzp.refunds.values()].filter((r) => r.payment_id === pay.id) });
     if (route.endsWith("/refund")) {
       if (rzp.refundStatus === "refused") return new Response("Your account does not have enough balance", { status: 400 });
       if (rzp.refundStatus === "lost") throw new Error("socket closed");
-      // Like the live account: the idempotency header is refused, and a receipt can be used once per payment.
-      if ("X-Refund-Idempotency" in (init.headers as object) || rzp.refundStatus === "forbidden") return Response.json({ error: { code: "BAD_REQUEST_ERROR", description: "Access is forbidden" } }, { status: 403 });
+      // A receipt can be used once per payment.
+      if (rzp.refundStatus === "forbidden" || rzp.refundStatus === "no-access") return Response.json({ error: { code: "BAD_REQUEST_ERROR", description: "Access is forbidden" } }, { status: 403 });
       if ([...rzp.refunds.values()].some((r) => r.payment_id === pay.id && r.receipt === body.receipt)) return Response.json({ error: { description: "Receipt already used" } }, { status: 400 });
       const made = { id: `rfnd_TEST${rzp.refunds.size + 1}`, payment_id: pay.id, amount: body.amount, status: rzp.refundStatus, notes: body.notes ?? {}, receipt: body.receipt ?? "" };
       if (rzp.refundStatus === "arrived") made.status = "pending";
@@ -152,6 +155,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   h.emails.length = 0;
+  h.auto = true;
   rzp.calls.length = 0;
   rzp.refundStatus = "pending";
   rzp.down = false;
@@ -267,7 +271,7 @@ describe("Razorpay payment workflow", () => {
       expect(h.emails).toEqual(["refund_processing", "refund_processed"]);
       expect((await due()).due).toBe(before?.due ?? 0);
       const told = await q(`SELECT title FROM notifications WHERE href = $1 AND notification_type='refund_update' ORDER BY created_at`, [`/app?orderId=${id}`]);
-      expect(told.map((n) => n["title"])).toEqual(["Refund request received", "Refund approved", "Refund completed"]);
+      expect(told.map((n) => n["title"])).toEqual(["Refund request received", "Refund approved", "Refund initiated", "Refund completed"]);
       // A payment webhook repeated afterwards must not bring the order back.
       expect((await webhook("payment.captured", pay)).status).toBe(200);
       expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });
@@ -347,10 +351,11 @@ describe("Razorpay payment workflow", () => {
       const { id, pay, refund } = await paidOrder();
       const { approveRefund } = await refunds();
       rzp.refundStatus = "forbidden";
-      await expect(approveRefund(refund, adminId)).rejects.toThrow("Refund this payment in the Razorpay Dashboard");
+      await expect(approveRefund(refund, adminId)).rejects.toThrow("refund the payment in the Razorpay Dashboard");
       const [failed] = await q(`SELECT status, failure_reason FROM refunds WHERE id=$1`, [refund]);
       expect(failed!["status"]).toBe("failed");
-      expect(failed!["failure_reason"]).toContain("ask Razorpay Support");
+      expect(failed!["failure_reason"]).toContain("403, BAD_REQUEST_ERROR, Access is forbidden");
+      expect(h.emails).toEqual(["refund_failed", "admin_alert"]);
       expect((await orderState(id))).toEqual({ status: "placed", payment_status: "paid" });
       expect(await q(`SELECT title FROM notifications WHERE recipient_user_id=$1 AND dedupe_key LIKE $2`, [adminId, `refund:${refund}:failed%`])).toEqual([{ title: "Refund failed" }]);
       expect((await webhook("refund.processed", { id: "rfnd_BYHAND", payment_id: pay.id, amount: 12000, notes: [] })).status).toBe(200);
@@ -402,6 +407,33 @@ describe("Razorpay payment workflow", () => {
       expect(await stage()).toBe("processed");
     });
 
+    it("approves nothing while Razorpay gives no access to refunds, as on the live account", async () => {
+      const { id, pay, refund } = await paidOrder();
+      const { approveRefund, inspectRefund } = await refunds();
+      rzp.refundStatus = "no-access";
+      for (let i = 0; i < 2; i++) await expect(approveRefund(refund, adminId)).rejects.toThrow("Nothing was approved and no money was sent");
+      expect(sentRefunds()).toHaveLength(0);
+      expect(h.emails).toEqual([]);
+      expect(await refundRow(refund)).toMatchObject({ status: "requested", decided_by: null });
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      expect(await q(`SELECT title FROM notifications WHERE href=$1 AND notification_type='refund_update'`, [`/app?orderId=${id}`])).toEqual([{ title: "Refund request received" }]);
+      const found = await inspectRefund(refund);
+      expect(Object.fromEntries(found.facts)).toMatchObject({ Payment: "captured, ₹120.00", "Already refunded": "₹0.00", "Access to refunds": "Refused: 403, BAD_REQUEST_ERROR, Access is forbidden" });
+      expect(found.verdict).toContain("restriction at Razorpay");
+      expect(JSON.stringify(found)).not.toMatch(/rzp_|key-secret/);
+      expect(sentRefunds()).toHaveLength(0);
+      // Made by hand in the Razorpay Dashboard: the webhook completes this same request, once, and it can't be paid again.
+      const event = { id: "rfnd_HAND2", payment_id: pay.id, amount: 12000, notes: [] };
+      for (let i = 0; i < 2; i++) expect((await webhook("refund.processed", event)).status).toBe(200);
+      expect(await q(`SELECT status, razorpay_refund_id, failure_reason FROM refunds WHERE order_id=$1`, [id])).toEqual([{ status: "processed", razorpay_refund_id: "rfnd_HAND2", failure_reason: null }]);
+      expect(h.emails).toEqual(["refund_processed"]);
+      rzp.refundStatus = "pending";
+      await expect(approveRefund(refund, adminId)).rejects.toThrow("isn't waiting");
+      expect(sentRefunds()).toHaveLength(0);
+      const other = await paidOrder();
+      expect((await inspectRefund(other.refund)).verdict).toContain("You can send this refund");
+    });
+
     it("matches a webhook that arrives before the refund ID was saved", async () => {
       const { refund, pay } = await paidOrder();
       rzp.refundStatus = "lost";
@@ -430,6 +462,111 @@ describe("Razorpay payment workflow", () => {
       expect((await orderState(id))?.["payment_status"]).toBe("refunded");
       expect((await webhook("refund.processed", rzp.refunds.get("rfnd_DIRECT")!)).status).toBe(200);
       expect(await q(`SELECT id FROM refunds WHERE order_id=$1`, [id])).toHaveLength(1);
+    });
+
+    describe("made by hand in the Razorpay Dashboard", () => {
+      beforeEach(() => { h.auto = false; rzp.refundStatus = "no-access"; });
+      const byHand = (id: string, pay: { id: string }, amount = 12000) => ({ id, payment_id: pay.id, amount, notes: [] });
+      const amounts = (id: string) => q(`SELECT amount, status, razorpay_refund_id FROM refunds WHERE order_id=$1 ORDER BY created_at, id`, [id]);
+      const titles = async (id: string) => (await q(`SELECT title FROM notifications WHERE href=$1 AND notification_type='refund_update' ORDER BY created_at`, [`/app?orderId=${id}`])).map((n) => n["title"]);
+
+      it("is switched off in the real settings", async () => {
+        expect((await vi.importActual<typeof import("@/lib/refund-mode")>("@/lib/refund-mode")).AUTOMATIC_REFUNDS).toBe(false);
+      });
+
+      it("goes from approval to completion without sending money, telling the customer each step once", async () => {
+        const { refundStage } = await import("@/lib/order-rules");
+        const before = (await due()).due;
+        const { id, pay, refund } = await paidOrder();
+        const { approveRefund, checkRefund } = await refunds();
+        const stage = async () => refundStage((await q(`SELECT * FROM refunds WHERE id=$1`, [refund]))[0] as never);
+        await expect(approveRefund(refund, userId)).rejects.toThrow("Only a HUNGRY Z admin");
+        const both = await Promise.allSettled([approveRefund(refund, adminId), approveRefund(refund, adminId)]);
+        expect(both.filter((r) => r.status === "fulfilled")).toEqual([{ status: "fulfilled", value: { status: "approved" } }]);
+        expect(await stage()).toBe("approved");
+        expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refund_pending" });
+        expect(await checkRefund(refund)).toEqual({ status: "approved" });
+        expect(await stage()).toBe("approved");
+        for (let i = 0; i < 2; i++) expect((await webhook("refund.created", byHand("rfnd_M1", pay))).status).toBe(200);
+        expect(await stage()).toBe("initiated");
+        expect((await orderState(id))?.["payment_status"]).toBe("refund_pending");
+        for (let i = 0; i < 2; i++) expect((await webhook("refund.processed", { ...byHand("rfnd_M1", pay), acquirer_data: { arn: "ARN9" } })).status).toBe(200);
+        expect(await stage()).toBe("processed");
+        await webhook("refund.created", byHand("rfnd_M1", pay));
+        expect(await amounts(id)).toEqual([{ amount: 120, status: "processed", razorpay_refund_id: "rfnd_M1" }]);
+        expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });
+        expect(h.emails).toEqual(["refund_processing", "refund_initiated", "refund_processed"]);
+        expect(await titles(id)).toEqual(["Refund request received", "Refund approved", "Refund initiated", "Refund completed"]);
+        expect((await due()).due).toBe(before);
+        expect(sentRefunds()).toHaveLength(0);
+      });
+
+      it("leaves a request waiting when only refund.created arrives, and completes it when Razorpay confirms", async () => {
+        const { id, pay, refund } = await paidOrder();
+        await webhook("refund.created", byHand("rfnd_M2", pay));
+        expect(await refundRow(refund)).toMatchObject({ status: "requested", razorpay_refund_id: null });
+        await webhook("refund.processed", byHand("rfnd_M2", pay));
+        expect(await amounts(id)).toEqual([{ amount: 120, status: "processed", razorpay_refund_id: "rfnd_M2" }]);
+      });
+
+      it("records what Razorpay really refunded, in one part or two, and warns the admin", async () => {
+        const start = await due();
+        const { id, pay, refund } = await paidOrder();
+        await (await refunds()).approveRefund(refund, adminId);
+        await webhook("refund.created", byHand("rfnd_P1", pay, 5000));
+        await webhook("refund.processed", byHand("rfnd_P1", pay, 5000));
+        expect(await amounts(id)).toEqual([{ amount: 50, status: "processed", razorpay_refund_id: "rfnd_P1" }]);
+        expect(h.emails).toEqual(["refund_processing", "refund_initiated", "admin_alert", "refund_processed"]);
+        expect((await paymentState(pay.id))?.["status"]).toBe("partially_refunded");
+        expect((await due()).refunded).toBe(start.refunded + 5000);
+        await webhook("refund.processed", byHand("rfnd_P2", pay, 7000));
+        expect(await amounts(id)).toEqual([{ amount: 50, status: "processed", razorpay_refund_id: "rfnd_P1" }, { amount: 70, status: "processed", razorpay_refund_id: "rfnd_P2" }]);
+        expect((await orderState(id))?.["payment_status"]).toBe("refunded");
+        expect((await due()).refunded).toBe(start.refunded + 12000);
+      });
+
+      it("reports a failed Dashboard refund and lets an admin approve it again", async () => {
+        const { id, pay, refund } = await paidOrder();
+        const { approveRefund } = await refunds();
+        await approveRefund(refund, adminId);
+        // refund.created was lost, so only the failure tells us about this attempt.
+        await webhook("refund.failed", byHand("rfnd_F1", pay));
+        expect(await refundRow(refund)).toMatchObject({ status: "failed", razorpay_refund_id: "rfnd_F1" });
+        expect(await approveRefund(refund, adminId)).toEqual({ status: "approved" });
+        await webhook("refund.created", byHand("rfnd_F2", pay));
+        await webhook("refund.processed", byHand("rfnd_F2", pay));
+        expect((await amounts(id)).map((r) => r["status"])).toEqual(["failed", "processed"]);
+        expect(h.emails).toEqual(["refund_processing", "refund_failed", "admin_alert", "refund_initiated", "refund_processed"]);
+      });
+
+      it("never approves a payment that Razorpay already refunded, and sees a refund whose webhook is late", async () => {
+        const { refund, pay } = await paidOrder();
+        const { approveRefund, checkRefund } = await refunds();
+        pay.amount_refunded = 12000;
+        await expect(approveRefund(refund, adminId)).rejects.toThrow("already been refunded");
+        pay.amount_refunded = 0;
+        await approveRefund(refund, adminId);
+        pay.amount_refunded = 12000;
+        for (let i = 0; i < 2; i++) expect(await checkRefund(refund)).toEqual({ status: "processing" });
+        expect((await q(`SELECT initiated_at FROM refunds WHERE id=$1`, [refund]))[0]!["initiated_at"]).toBeTruthy();
+        // It isn't called complete until Razorpay confirms it.
+        expect((await refundRow(refund))["status"]).toBe("processing");
+        expect(h.emails).toEqual(["refund_processing", "refund_initiated"]);
+        await webhook("refund.processed", byHand("rfnd_L1", pay));
+        expect((await refundRow(refund))["status"]).toBe("processed");
+      });
+
+      it("finds the Dashboard refund by itself once Razorpay lets the key read refunds", async () => {
+        const { refund, pay } = await paidOrder();
+        const { approveRefund, checkRefund } = await refunds();
+        await approveRefund(refund, adminId);
+        rzp.refundStatus = "pending";
+        pay.amount_refunded = 12000;
+        rzp.refunds.set("rfnd_R1", { id: "rfnd_R1", payment_id: pay.id, amount: 12000, status: "processed", notes: {}, receipt: "" });
+        expect(await checkRefund(refund)).toEqual({ status: "processed" });
+        expect(await refundRow(refund)).toMatchObject({ status: "processed", razorpay_refund_id: "rfnd_R1" });
+        expect(sentRefunds()).toHaveLength(0);
+      });
     });
   });
 

@@ -16,6 +16,7 @@ export type EmailKind =
   | "payment_failed"
   | "refund_requested"
   | "refund_processing"
+  | "refund_initiated"
   | "refund_processed"
   | "refund_failed"
   | "refund_rejected"
@@ -238,7 +239,11 @@ export function refundRequestedEmail(d: RefundData): EmailContent {
 }
 
 export function refundApprovedEmail(d: RefundData): EmailContent {
-  return refundEmail(d, `Refund approved — ${d.reference}`, "Refund approved", `Your refund of ${rupee(d.amount)} for ${d.about} has been approved and sent to Razorpay. It goes back to the payment method you used.`, `${REFUND_TIME} We will email you when Razorpay confirms it.`);
+  return refundEmail(d, `Refund approved — ${d.reference}`, "Refund approved", `Your refund of ${rupee(d.amount)} for ${d.about} has been approved. Our team is processing it through Razorpay. It goes back to the payment method you used.`, `${REFUND_TIME} We will email you when Razorpay confirms it.`);
+}
+
+export function refundInitiatedEmail(d: RefundData): EmailContent {
+  return refundEmail(d, `Refund initiated — ${d.reference}`, "Refund initiated", `Your refund of ${rupee(d.amount)} for ${d.about} has been started in Razorpay. It is on its way to the payment method you used.`, `${REFUND_TIME} We will email you when Razorpay confirms it.`);
 }
 
 export function refundProcessedEmail(d: RefundData): EmailContent {

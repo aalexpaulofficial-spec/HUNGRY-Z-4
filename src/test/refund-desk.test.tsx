@@ -2,12 +2,13 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-const h = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], calls: [] as [string, unknown][] }));
+const h = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], calls: [] as [string, unknown][], auto: false }));
+vi.mock("@/lib/refund-mode", () => ({ get AUTOMATIC_REFUNDS() { return h.auto; } }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/hungry.functions", () => {
   const fn = (name: string, result: unknown) => (input?: { data: unknown }) => { h.calls.push([name, input?.data]); return Promise.resolve(result); };
   return new Proxy({
-    approveRefund: fn("approve", { status: "processing" }), rejectRefund: fn("reject", { emailed: true }), checkRefundStatus: fn("check", { status: "processed" }),
+    approveRefund: (input: { data: unknown }) => { h.calls.push(["approve", input.data]); return Promise.resolve({ status: h.auto ? "processing" : "approved" }); }, rejectRefund: fn("reject", { emailed: true }), checkRefundStatus: fn("check", { status: "processed" }), inspectRefund: fn("inspect", { facts: [["Access to refunds", "Refused: 403"]], verdict: "Razorpay refuses" }),
     checkOpenRefunds: fn("catchUp", { changed: 0 }), openRefundRequest: fn("open", { ok: true, orderNumber: "HZ-1", emailed: true }),
   } as Record<string, unknown>, { get: (t, k: string) => t[k] ?? (k === "then" ? undefined : fn(k, {})), has: () => true });
 });
@@ -23,10 +24,30 @@ import { RefundsPanel } from "@/components/admin/AdminPanels";
 const row = (id: string, status: string, more: object = {}) => ({ id, order_id: "o", subscription_id: null, user_id: "u1", amount: 120, reason: "Unsafe food", status, source: "request", razorpay_refund_id: null, refund_reference: null, admin_note: null, retry_of: null, created_at: "2026-12-01T10:00:00Z", orders: { order_number: `HZ-${id}`, customer_name: "Asha", status: "placed" }, subscriptions: null, ...more });
 const show = async (rows: Record<string, unknown>[], invoice?: string) => { h.rows = rows; render(<RefundsPanel onChanged={async () => undefined} {...(invoice ? { invoice } : {})} />); await waitFor(() => expect(screen.queryByLabelText("Loading")).not.toBeInTheDocument()); };
 const called = (name: string) => h.calls.filter(([n]) => n === name).map(([, data]) => data);
-beforeEach(() => { h.calls.length = 0; });
+beforeEach(() => { h.calls.length = 0; h.auto = false; });
 
 describe("the refund desk", () => {
-  it("asks before sending money, then sends one approval", async () => {
+  it("approves without sending money, then points to the Razorpay Dashboard", async () => {
+    const copy = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: copy }, configurable: true });
+    await show([row("a", "requested", { razorpay_payment_id: "pay_ABC", payment_reference: "pay_ABC" }), row("b", "processing", { razorpay_payment_id: "pay_DEF" }), row("c", "processing", { razorpay_refund_id: "rfnd_1" })]);
+    expect(screen.queryByText("Payment reference", { selector: "dt" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy Razorpay payment ID" }));
+    expect(copy).toHaveBeenCalledWith("pay_ABC");
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(screen.getByText(/HUNGRY Z sends no money/)).toBeInTheDocument();
+    expect(called("approve")).toHaveLength(0);
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    expect(await screen.findByText("Approved. Now refund ₹120 in the Razorpay Dashboard.")).toBeInTheDocument();
+    expect(called("approve")).toEqual([{ id: "a" }]);
+    // Only the refund nobody has made yet offers the way to make it.
+    const links = screen.getAllByRole("link", { name: "Open Razorpay Dashboard" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://dashboard.razorpay.com/app/payments");
+    expect(screen.getByText("Initiated")).toBeInTheDocument();
+  });
+  it("asks before sending money automatically, then sends one approval", async () => {
+    h.auto = true;
     await show([row("a", "requested")]);
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     expect(called("approve")).toHaveLength(0);
@@ -42,6 +63,16 @@ describe("the refund desk", () => {
     fireEvent.change(screen.getByLabelText(/Reason \(sent/), { target: { value: "Food was collected" } });
     fireEvent.click(confirm);
     await waitFor(() => expect(called("reject")).toEqual([{ id: "a", note: "Food was collected" }]));
+  });
+  it("shows why Razorpay refused, and what it says now", async () => {
+    h.auto = true;
+    await show([row("a", "requested", { failure_reason: "Razorpay does not let this account's API key use refunds." })]);
+    expect(screen.getByText("Requested")).toBeInTheDocument();
+    expect(screen.getByText(/does not let this account/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+    expect(await screen.findByText("Refused: 403")).toBeInTheDocument();
+    expect(screen.getByText("Razorpay refuses")).toBeInTheDocument();
+    expect(called("approve")).toHaveLength(0);
   });
   it("offers no rejection for money that is owed", async () => {
     await show([row("a", "requested", { source: "late_payment" })]);

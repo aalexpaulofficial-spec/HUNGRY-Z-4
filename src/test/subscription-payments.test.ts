@@ -7,6 +7,9 @@ import { fullDatabase } from "./full-database";
 type Pay = { id: string; order_id: string; amount: number; currency: string; status: string; method?: string; fee?: number; tax?: number; error_description?: string };
 const h = vi.hoisted(() => ({ db: null as unknown as PGlite, payments: new Map<string, unknown>(), refunds: [] as { id: string; key: string; amount: number; status: string; payment_id: string; notes: Record<string, string> }[], refund: "processed" as "processed" | "pending" | "refuse" | "timeout", orders: 0, emails: [] as string[], alerts: [] as string[] }));
 
+// Subscriptions follow the same two ways as food orders. The automatic one is tested here.
+vi.mock("@/lib/refund-mode", () => ({ AUTOMATIC_REFUNDS: true }));
+
 // Just enough of the Supabase client to run our queries on Postgres.
 vi.mock("@/integrations/supabase/client.server", () => {
   const run = async (sql: string, args: unknown[]) => { try { return { data: (await h.db.query<Record<string, unknown>>(sql, args)).rows, error: null }; } catch (e) { return { data: null, error: { message: (e as Error).message, code: (e as { code?: string }).code } }; } };
@@ -38,7 +41,7 @@ vi.mock("@/integrations/supabase/client.server", () => {
 vi.mock("@/lib/mailer.server", () => ({ sendEmailOnce: async (kind: string, _to: string, _m: unknown, ref: string) => { if (!h.emails.includes(`${kind} ${ref}`)) h.emails.push(`${kind} ${ref}`); return { sent: true }; }, sendEmail: vi.fn() }));
 vi.mock("@/lib/alerts.server", () => ({ raiseAlert: async (a: { title: string }) => { h.alerts.push(a.title); } }));
 vi.mock("@/lib/razorpay.server", () => {
-  class RazorpayError extends Error { constructor(public status: number, public body: string) { super(body); } }
+  class RazorpayError extends Error { constructor(public status: number, public body: string) { super(body); } get answer() { return { code: "", description: this.body }; } }
   return {
     RazorpayError, razorpayKeys: () => ({ keyId: "rzp_test_x", keySecret: "x", configured: true, testMode: true }),
     createRazorpayOrder: async () => ({ id: `order_${++h.orders}` }),

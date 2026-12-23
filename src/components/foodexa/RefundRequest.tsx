@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { requestRefund } from "@/lib/hungry.functions";
 import { REFUND_STATUS_LABELS, refundEmail, refundMessage, refundStage } from "@/lib/order-rules";
 
-export type Refund = { id: string; order_id: string | null; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; processing_at?: string | null; admin_note: string | null; refund_reference: string | null; source?: string; created_at: string };
+export type Refund = { id: string; order_id: string | null; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; initiated_at?: string | null; processing_at?: string | null; admin_note: string | null; refund_reference: string | null; source?: string; created_at: string };
 
 const Email = ({ number, reference }: { number: string; reference: string }) => <a className="font-semibold text-primary-bright underline" href={refundEmail(number, reference)}>official@flamesone.com</a>;
 
