@@ -7,19 +7,17 @@ import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { StaffCodeForm } from "@/components/canteen/StaffAuth";
 import { orderTime } from "@/components/canteen/OrderBoard";
-import { sameCounter, type StaffAccess, type StaffCollection } from "@/lib/canteen-staff";
+import { sameCounter, type StaffAccess, type StaffCollection, type StaffOrder } from "@/lib/canteen-staff";
 import { LanguageMenu, type DashboardLanguage } from "@/lib/dashboard-language";
 import { syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_LABELS } from "@/lib/access";
 import { orderCountdownEnd, orderLane } from "@/lib/order-rules";
 import { useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
-import { staffCollectOrder } from "@/lib/staff.functions";
+import { getStaffOrders, staffCollectOrder } from "@/lib/staff.functions";
 import { cn } from "@/lib/utils";
 import "@/components/canteen/canteen.css";
 
-type StaffOrder = { id: string; order_number: string; customer_name: string; lines: { name: string; qty: number; price: number }[]; total: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; preparing_started_at: string | null; prep_minutes: number; prep_delay_minutes: number | null; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null };
-const COLUMNS = "id,order_number,customer_name,lines,total,pickup_code,counter,status,created_at,order_type,payment_method,payment_status,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
 type Lane = "live" | "awaiting" | "done";
 const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint: string }[] = [
   { id: "live", label: "Live Online Orders", icon: ChefHat, empty: "No orders are being prepared.", hint: "New orders for your counter appear here by themselves." },
@@ -49,7 +47,9 @@ function clockOf(order: StaffOrder, now: number) {
 /** What canteen staff see: the online orders of their own counter, and nothing else. */
 export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, onAccessChange }: { staff: StaffAccess; language: DashboardLanguage; onLanguageChange: (language: DashboardLanguage) => void; onSignOut: () => void; onAccessChange: () => void }) {
   const syncDue = useServerFn(syncDueOrders);
+  const fetchOrders = useServerFn(getStaffOrders);
   const [orders, setOrders] = useState<StaffOrder[] | null>(null);
+  const [elsewhere, setElsewhere] = useState<{ counter: string; count: number }[]>([]);
   const [mine, setMine] = useState<Record<string, StaffCollection>>({});
   const [failed, setFailed] = useState(false);
   const [lane, setLane] = useSessionState<Lane>("hungry-staff-lane", "live", (value): value is Lane => LANES.some((item) => item.id === value));
@@ -86,16 +86,18 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const changes = useRef(0);
   const load = useCallback(async (): Promise<void> => {
     const before = changes.current;
-    // Row security decides which orders come back: this canteen and this counter only.
+    // The server finds the worker's counter again on every request: this canteen and this counter only.
     const [result, collected] = await Promise.all([
-      supabase.from("orders").select(COLUMNS).eq("canteen_id", staff.canteenId).order("created_at", { ascending: false }).limit(200),
+      fetchOrders().catch(() => "failed" as const),
       supabase.from("canteen_order_collections" as never).select("*").order("collected_at", { ascending: false }).limit(200),
     ]);
     if (changes.current !== before) return load();
-    setFailed(!!result.error);
-    if (!result.error) setOrders((result.data as unknown as StaffOrder[]).filter(isPaid));
+    setFailed(result === "failed");
+    // The access has ended: the page asks the server and goes back to the login.
+    if (result === null) accessChange.current();
+    else if (result !== "failed") { setOrders(result.orders.filter(isPaid)); setElsewhere(result.elsewhere); }
     if (!collected.error) setMine(Object.fromEntries((collected.data as unknown as StaffCollection[]).map((row) => [row.order_id, row])));
-  }, [staff.canteenId]);
+  }, [fetchOrders]);
 
   useEffect(() => {
     void load();
@@ -114,13 +116,15 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         if (row.status !== "active" || row.must_change_code || row.counter !== staff.counter || row.full_name !== staff.name) accessChange.current();
       })
       .subscribe((status) => { live = status === "SUBSCRIBED"; if (live) void load(); });
-    const refresh = () => { if (document.visibilityState === "visible") { accessChange.current(); void load(); } };
+    const seen = () => document.visibilityState === "visible";
+    const refresh = () => { if (seen()) { accessChange.current(); void load(); } };
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
     // Catches anything a dropped connection missed, and ends the page when the login is over or the owner ended it.
     const timer = window.setInterval(refresh, 45_000);
-    // While the live connection is down, orders are fetched often instead.
-    const backup = window.setInterval(() => { if (!live && document.visibilityState === "visible") void load(); }, 8_000);
+    // Orders are also fetched regularly, and often while the live connection is down.
+    let tick = 0;
+    const backup = window.setInterval(() => { tick += 1; if (seen() && (!live || tick % 2 === 0)) void load(); }, 8_000);
     return () => {
       window.clearInterval(timer);
       window.clearInterval(backup);
@@ -183,6 +187,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         <label className="co-search co-staff-search"><Search aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by Order ID or pickup code" aria-label="Search by Order ID or pickup code" autoComplete="off" data-no-draft />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>
         {notice && <p className="co-notice" role="status">{notice}</p>}
         {failed && <p className="co-notice" role="alert">Orders could not be loaded. <button type="button" className="co-link" onClick={() => void load()}>Try again</button></p>}
+        {elsewhere.length > 0 && <p className="co-notice" role="status"><b data-no-translate>{elsewhere.map((row) => `${row.counter} (${row.count})`).join(", ")}</b>{": "}<span>Paid orders are waiting at another counter. To hand them over, ask your canteen owner to change your assigned counter.</span></p>}
         <h2 className="co-staff-heading">{q ? "Search results" : current.label}</h2>
         {!orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>

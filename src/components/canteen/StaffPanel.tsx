@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { useServerFn } from "@tanstack/react-start";
 import { Ban, Check, ChevronDown, Copy, History, KeyRound, Mail, Pencil, Power, Store, UserPlus, Users, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { STAFF_ACTIONS, STAFF_STATUS_LABELS, sameCounter, type StaffAccount, type StaffActivity, type StaffCollection, type StaffStatus } from "@/lib/canteen-staff";
+import { STAFF_ACTIONS, STAFF_STATUS_LABELS, counterKey, sameCounter, type StaffAccount, type StaffActivity, type StaffCollection, type StaffStatus } from "@/lib/canteen-staff";
 import { confirmInLanguage } from "@/lib/dashboard-language";
 import { createStaff, resetStaffCode, setStaffStatus, updateStaff } from "@/lib/staff.functions";
 import { orderTime } from "@/components/canteen/OrderBoard";
@@ -19,6 +19,24 @@ export function CopyValue({ label, value }: { label: string; value: string }) {
       <span className="sr-only" role="status">{copied ? "Copied" : ""}</span>
     </span>
   );
+}
+
+/** On Online Orders: paid orders whose counter has no active staff. Canteens that have no staff at all are not told anything. */
+export function UnstaffedCounters({ canteenId, counters, onManage }: { canteenId: string; counters: string[]; onManage: () => void }) {
+  const [staffed, setStaffed] = useState<string[]>([]);
+  const wanted = counters.map(counterKey).sort().join();
+  useEffect(() => {
+    let active = true;
+    const load = () => void supabase.from("canteen_staff" as never).select("counter").eq("canteen_id", canteenId).eq("status", "active")
+      .then(({ data, error }) => { if (active && !error) setStaffed((data as unknown as { counter: string }[]).map((row) => row.counter)); });
+    load();
+    const channel = supabase.channel(`unstaffed-${canteenId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "canteen_staff", filter: `canteen_id=eq.${canteenId}` }, load).subscribe();
+    return () => { active = false; void supabase.removeChannel(channel); };
+  }, [canteenId, wanted]);
+  const missing = !staffed.length ? [] : counters.filter((name, index) => !staffed.some((other) => sameCounter(other, name)) && counters.findIndex((other) => sameCounter(other, name)) === index);
+  if (!missing.length) return null;
+  return <p className="co-notice" role="status"><b data-no-translate>{missing.join(", ")}</b>{": "}<span>No active staff here, so only you see these orders. Choose Edit on a staff member to change their counter.</span>{" "}<button type="button" className="co-link" onClick={onManage}>Staff Management</button></p>;
 }
 
 /** Staff Management in the Canteen Owner Dashboard. */

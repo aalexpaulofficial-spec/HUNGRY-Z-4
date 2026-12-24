@@ -40,7 +40,7 @@ import { CanteenSearch } from "@/components/canteen/CanteenSearch";
 import type { SearchBill, SearchTarget } from "@/lib/canteen-search";
 import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
 import { ParcelChargePanel } from "@/components/canteen/ParcelChargePanel";
-import { StaffPanel } from "@/components/canteen/StaffPanel";
+import { StaffPanel, UnstaffedCounters } from "@/components/canteen/StaffPanel";
 import { StaffDashboard } from "@/components/canteen/StaffDashboard";
 import { StaffCodeForm, StaffLoginForm } from "@/components/canteen/StaffAuth";
 import { STAFF_LOGIN, counterKey, type StaffAccess } from "@/lib/canteen-staff";
@@ -677,7 +677,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const trackedOrder = tab === "orders" ? chosenOrder ?? filteredOrders[0] ?? null : chosenOrder ?? nextOrder;
   const menuCategories = ["All", ...Array.from(new Set(menu.map((item) => item.category)))];
   const shownMenu = menu.filter((item) => (menuCategory === "All" || !menuCategories.includes(menuCategory) || item.category === menuCategory) && `${item.name} ${item.category} ${item.description ?? ""}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  // Every counter that has dishes. Orders go to the counter of their first dish.
+  // Every counter that has dishes. An order goes to the counter that serves most of it.
   const staffCounters = [...new Map(menu.map((item) => (item.counter ?? "").trim()).filter(Boolean).map((name) => [counterKey(name), name])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const pageTitle = sidebarSections.find((item) => item.key === tab)?.label ?? "Dashboard";
 
@@ -1506,6 +1506,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               </div>
             </div>}
             {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
+            <UnstaffedCounters canteenId={canteen.id} counters={orders.filter((order) => ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid").map((order) => order.counter || "Counter 1")} onManage={() => selectSection("staff")} />
             {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>Paid orders and orders to be paid at the counter appear here at once.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{search ? "No matching orders." : EMPTY_LANES[orderStatusFilter]}</p><span>{search ? "Try another search term." : "Orders move here automatically."}</span></div> : (
               <div className="co-grid" aria-label="Online orders">
                 {filteredOrders.map((order) => <OrderCard key={order.id} order={order} photoOf={photoOf} selected={trackedOrder?.id === order.id} highlighted={notificationOrderId === order.id} onSelect={() => { setSelectedOrderId(order.id); setTrackOpen(true); }} actions={orderActions(order)} />)}

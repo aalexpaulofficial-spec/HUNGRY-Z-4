@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, staffCodeProblem, type StaffAccess } from "@/lib/canteen-staff";
+import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, sameCounter, staffCodeProblem, type StaffAccess, type StaffOrder } from "@/lib/canteen-staff";
 import { generateOwnerLoginCode, generateOwnerLoginId, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerLoginCode } from "@/lib/owner-credentials";
 
 type Failure = { message: string } | null;
@@ -204,6 +204,38 @@ export const endStaffSession = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { error } = await (await staffDb()).rpc("hungry_end_staff_session", { p_user: context.userId, p_session: sessionId(context.claims) });
     return { ok: !error };
+  });
+
+/* ---------------- Orders of the worker's counter ---------------- */
+const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,pickup_code,counter,status,created_at,order_type,payment_method,payment_status,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
+/**
+ * The paid orders of the signed-in worker's own canteen and counter from the last 7 days. The same rule as the database's
+ * "Staff read their counter orders". `elsewhere` names other counters with paid orders waiting right now, without any order
+ * details, so a worker at the wrong counter sees why their list is empty.
+ */
+export const getStaffOrders = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<{ orders: StaffOrder[]; elsewhere: { counter: string; count: number }[] } | null> => {
+    const { data, error } = await (await staffDb()).rpc("hz_working_staff", { p_user: context.userId, p_session: sessionId(context.claims) });
+    if (error) throw new Error("Orders could not be loaded.");
+    const staff = (data as Row[] | null)?.[0];
+    if (!staff || staff["must_change_code"]) return null;
+    const { data: rows, error: ordersError } = await (await admin()).from("orders").select(STAFF_ORDER_COLUMNS)
+      .eq("canteen_id", String(staff["canteen_id"])).neq("status", "pending_payment").in("payment_status", ["paid", "refund_pending", "refunded"])
+      .gt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(1000);
+    if (ordersError) { console.error("[staff] orders not loaded:", ordersError.message); throw new Error("Orders could not be loaded."); }
+    const all = rows as unknown as StaffOrder[], counter = String(staff["counter"]);
+    const orders = all.filter((order) => sameCounter(order.counter, counter)).slice(0, 200);
+    const elsewhere: { counter: string; count: number }[] = [];
+    for (const order of all) {
+      const waiting = ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid" && !order.food_received_confirmed_at && Date.parse(order.created_at) > Date.now() - 12 * 3_600_000;
+      if (!waiting || sameCounter(order.counter, counter)) continue;
+      const known = elsewhere.find((row) => sameCounter(row.counter, order.counter));
+      if (known) known.count += 1; else elsewhere.push({ counter: order.counter || "Counter 1", count: 1 });
+    }
+    // Support can see in the server log why a list is empty. No customer or staff details.
+    if (elsewhere.length && !orders.some((order) => ["placed", "preparing", "ready"].includes(order.status))) console.info(`[staff] nothing waiting at ${counter}; waiting at ${elsewhere.map((row) => `${row.counter}: ${row.count}`).join(", ")}`);
+    return { orders, elsewhere };
   });
 
 /* ---------------- Order hand-over ---------------- */

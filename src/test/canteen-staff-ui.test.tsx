@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   login: vi.fn(), change: vi.fn(), collect: vi.fn(), create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), setSession: vi.fn(),
+  elsewhere: [] as { counter: string; count: number }[],
   tables: {} as Record<string, unknown[]>, handlers: [] as { table: string; run: (payload: unknown) => void }[],
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
   loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect,
+  getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
   createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset,
 }));
 vi.mock("@/lib/hungry.functions", () => new Proxy({ syncDueOrders: vi.fn(async () => ({})) } as Record<string, unknown>, {
@@ -26,7 +28,7 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 import { StaffCodeForm, StaffLoginForm } from "@/components/canteen/StaffAuth";
 import { StaffDashboard } from "@/components/canteen/StaffDashboard";
-import { StaffPanel } from "@/components/canteen/StaffPanel";
+import { StaffPanel, UnstaffedCounters } from "@/components/canteen/StaffPanel";
 import { staffCodeProblem, type StaffAccess } from "@/lib/canteen-staff";
 
 const staff: StaffAccess = { status: "ok", staffId: "s1", staffCode: "KP4RW7T", name: "Ravi", counter: "Counter 1", canteenId: "c1", canteenName: "South Canteen", universityName: "Uni" };
@@ -40,6 +42,7 @@ beforeEach(() => {
   m.setSession.mockResolvedValue({ error: null });
   m.tables = { orders: [order] };
   m.handlers = [];
+  m.elsewhere = [];
   sessionStorage.clear();
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -175,6 +178,13 @@ describe("staff dashboard", () => {
     expect(screen.getByText("HG-AB5")).toBeInTheDocument();
   });
 
+  it("says which counter has paid orders waiting instead of only being empty", async () => {
+    m.tables = { orders: [] };
+    m.elsewhere = [{ counter: "Counter 3", count: 2 }];
+    board();
+    expect((await screen.findByText(/waiting at another counter/)).parentElement).toHaveTextContent("Counter 3 (2)");
+  });
+
   it("checks access again at once when the owner deactivates the account", async () => {
     board();
     await waitFor(() => expect(m.handlers.some((h) => h.table === "canteen_staff")).toBe(true));
@@ -202,6 +212,14 @@ describe("staff management for owners", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(document.body.textContent).not.toContain("TESTPW9"));
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("TESTPW9");
+  });
+
+  it("warns on Online Orders when a paid order's counter has no staff", async () => {
+    const manage = vi.fn();
+    render(<UnstaffedCounters canteenId="c1" counters={["Counter 1", "Counter 3", "counter3"]} onManage={manage} />);
+    expect((await screen.findByText(/No active staff here/)).parentElement).toHaveTextContent(/^Counter 3:/);
+    fireEvent.click(screen.getByRole("button", { name: "Staff Management" }));
+    expect(manage).toHaveBeenCalled();
   });
 
   it("tells the owner which counter has no staff, and moves a worker there", async () => {
