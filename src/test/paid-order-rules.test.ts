@@ -115,6 +115,50 @@ describe("uncollected orders", () => {
   });
 });
 
+describe("uncollected by itself after closing time", () => {
+  const end = async () => (await q(`SELECT hungry_end_uncollected_orders() n`))[0].n;
+  const hours = (open: string, close: string) => q(`UPDATE canteens SET availability_mode='schedule', operating_hours=(SELECT jsonb_object_agg(d, jsonb_build_object('open',$1::text,'close',$2::text)) FROM unnest(ARRAY['mon','tue','wed','thu','fri','sat','sun']) d)`, [open, close]);
+  const readyFor = (id: string, minutes: number) => q(`UPDATE orders SET ready_at = now() - make_interval(mins => $2) WHERE id=$1`, [id, minutes]);
+  // The rest of the day after now is "still open", so the test works at any hour.
+  const stillOpen = () => hours("00:00", "24:00");
+  const closedNow = () => hours("00:00", "00:01");
+  beforeEach(async () => { await q(`UPDATE orders SET status='collected' WHERE status='ready' AND payment_status='paid'`); await q(`DELETE FROM notifications`); });
+  it("waits while the canteen is open, however late the customer is", async () => {
+    const id = await order("ready"); await readyFor(id, 200); await stillOpen();
+    expect(await end()).toBe(0);
+    expect(await status(id)).toBe("ready");
+  });
+  it("ends it after closing time, tells the customer once and starts no refund", async () => {
+    const id = await order("ready"); await readyFor(id, 45); await closedNow();
+    expect([await end(), await end()]).toEqual([1, 0]);
+    expect(await status(id)).toBe("uncollected");
+    expect((await notices("order_uncollected"))).toHaveLength(1);
+    expect(await q(`SELECT 1 FROM refunds WHERE order_id=$1`, [id])).toHaveLength(0);
+  });
+  it("gives food that has just become ready 30 minutes, and leaves other orders alone", async () => {
+    const fresh = await order("ready"), cooking = await order("preparing"), unpaid = await order("ready", "unpaid", "counter");
+    await readyFor(fresh, 20); await readyFor(unpaid, 90); await closedNow();
+    expect(await end()).toBe(0);
+    expect([await status(fresh), await status(cooking), await status(unpaid)]).toEqual(["ready", "preparing", "ready"]);
+  });
+  it("does not end orders when the owner only switches the canteen to Closed during the day", async () => {
+    const id = await order("ready"); await readyFor(id, 90); await stillOpen(); await mode("closed");
+    expect(await end()).toBe(0);
+    expect(await status(id)).toBe("ready");
+  });
+  it("ends yesterday's orders even when the canteen never closes", async () => {
+    const id = await order("ready"); await readyFor(id, 90); await mode("open");
+    expect(await end()).toBe(0);
+    await q(`UPDATE orders SET created_at = now() - interval '1 day' WHERE id=$1`, [id]);
+    expect(await end()).toBe(1);
+  });
+  it("tells the customer to collect within 10 minutes, and runs every minute", async () => {
+    await order("ready");
+    expect((await notices("order_ready"))[0].body).toContain("within 10 minutes from Counter 1 at Main and show your pickup code");
+    expect((await q(`SELECT schedule FROM cron.job WHERE jobname='hungry-uncollected-orders'`))[0].schedule).toBe("* * * * *");
+  });
+});
+
 describe("pickup notifications", () => {
   const remind = async () => (await q(`SELECT hungry_send_pickup_reminders() n`))[0].n;
   const readyFor = (id: string, minutes: number) => q(`UPDATE orders SET ready_at = now() - make_interval(mins => $2) WHERE id=$1`, [id, minutes]);

@@ -11,7 +11,7 @@ import { sameCounter, type StaffAccess, type StaffCollection, type StaffOrder } 
 import { LanguageMenu, type DashboardLanguage } from "@/lib/dashboard-language";
 import { syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_LABELS } from "@/lib/access";
-import { orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { clockText, collectSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 import { useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
 import { getStaffOrders, staffCollectOrder } from "@/lib/staff.functions";
@@ -43,6 +43,9 @@ function clockOf(order: StaffOrder, now: number) {
   const seconds = Math.max(0, Math.ceil((end - now) / 1000));
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
+
+/** Empty once the customer is late. */
+const collectClock = (order: StaffOrder, now: number) => { const left = collectSecondsLeft(order, now); return left ? clockText(left) : ""; };
 
 /** What canteen staff see: the online orders of their own counter, and nothing else. */
 export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, onAccessChange }: { staff: StaffAccess; language: DashboardLanguage; onLanguageChange: (language: DashboardLanguage) => void; onSignOut: () => void; onAccessChange: () => void }) {
@@ -191,7 +194,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         <h2 className="co-staff-heading">{q ? "Search results" : current.label}</h2>
         {!orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>
-          : <div className="co-staff-orders" key={q ? "search" : lane}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} clock={place === "live" ? clockOf(order, now) : ""} collection={mine[order.id]} onCollect={openCollect} />)}</div>}
+          : <div className="co-staff-orders" key={q ? "search" : lane}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} clock={place === "live" ? clockOf(order, now) : place === "awaiting" ? collectClock(order, now) : ""} collection={mine[order.id]} onCollect={openCollect} />)}</div>}
         <p className="co-staff-foot"><FlamesoneLine /></p>
       </main>
 
@@ -223,7 +226,7 @@ const StaffOrderCard = memo(function StaffOrderCard({ order, lane, clock, collec
         <div><dt>Payment</dt><dd className={cn(order.payment_status === "paid" ? "is-ok" : "is-due")}>{paymentText(order)}</dd></div>
         <div><dt>Counter</dt><dd data-no-translate>{order.counter}</dd></div>
         {lane === "live" ? <div className="is-clock"><dt>Ready in</dt><dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
-          : lane === "awaiting" ? <div className="is-clock"><dt>Status</dt><dd>Time to collect</dd></div>
+          : lane === "awaiting" ? <div className="is-clock"><dt>{clock ? "Collect within" : "Status"}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Late</dd>}</div>
           : <div><dt>Status</dt><dd className="is-ok">{ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
       </dl>
       {lane === "done"

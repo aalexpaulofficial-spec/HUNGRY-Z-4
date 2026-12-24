@@ -207,7 +207,7 @@ export const endStaffSession = createServerFn({ method: "POST" })
   });
 
 /* ---------------- Orders of the worker's counter ---------------- */
-const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,pickup_code,counter,status,created_at,order_type,payment_method,payment_status,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
+const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,pickup_code,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
 /**
  * The paid orders of the signed-in worker's own canteen and counter from the last 7 days. The same rule as the database's
  * "Staff read their counter orders". `elsewhere` names other counters with paid orders waiting right now, without any order

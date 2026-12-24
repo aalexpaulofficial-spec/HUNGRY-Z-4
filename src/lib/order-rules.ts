@@ -109,7 +109,8 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
  * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
  * starts when an order is paid, and the database switches it to "ready" (time to collect) when the countdown ends.
  * The canteen only ever confirms a counter payment, marks an order collected, cancels one that is not paid yet, or
- * marks a ready order uncollected after closing time. Printing never changes status.
+ * marks a ready order uncollected after closing time. The database does the last one by itself if the canteen forgets.
+ * Printing never changes status.
  */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
   pending_payment: ["cancelled"],
@@ -147,6 +148,18 @@ export function orderCountdownEnd(o: { status: string; preparing_started_at?: st
   if (!Number.isFinite(start)) return null;
   return start + (Math.max(1, Number(o.prep_minutes) || 0) + Math.max(0, Number(o.prep_delay_minutes) || 0)) * 60_000;
 }
+
+/** The customer is asked to collect within this time. Later the order still waits, marked late, until the canteen closes. */
+export const COLLECT_SECONDS = 600;
+/** Seconds left to collect food that is ready, 0 when the customer is late, or null while it is not ready. */
+export function collectSecondsLeft(o: { status: string; ready_at?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null }, now = Date.now()): number | null {
+  const end = orderCountdownEnd(o);
+  if (o.status !== "ready" && !(["placed", "preparing"].includes(o.status) && end !== null && end <= now)) return null;
+  const ready = o.status === "ready" && o.ready_at ? Date.parse(o.ready_at) : end;
+  return ready === null || !Number.isFinite(ready) ? 0 : Math.min(COLLECT_SECONDS, Math.max(0, Math.ceil(COLLECT_SECONDS - (now - ready) / 1000)));
+}
+/** Minutes and seconds, as shown on every countdown. */
+export const clockText = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 export function canOwnerMove(from: string, to: string): boolean {
   return (OWNER_TRANSITIONS[from] ?? []).includes(to);

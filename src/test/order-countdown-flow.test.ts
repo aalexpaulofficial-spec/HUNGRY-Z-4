@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ORDER_LANES, canOwnerMove, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { ORDER_LANES, canOwnerMove, clockText, collectSecondsLeft, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 
 describe("automatic countdown → time to collect → mark collected flow", () => {
   it("only lets the canteen mark collected or cancel; there is no approve, preparing or ready button", () => {
@@ -36,6 +36,20 @@ describe("automatic countdown → time to collect → mark collected flow", () =
     expect(counterSecondsLeft({ created_at, payment_due_at: "2026-12-23T10:10:00.000Z" }, now)).toBe(360);
     expect(counterSecondsLeft({ created_at }, now)).toBe(360);
     expect(counterSecondsLeft({ created_at }, now + 60 * 60_000)).toBe(0);
+  });
+
+  it("gives 10 minutes to collect from the moment the food is ready, then says late", () => {
+    const start = "2026-12-18T10:00:00.000Z", at = (minutes: number) => Date.parse(start) + minutes * 60_000;
+    const cooking = { status: "preparing", preparing_started_at: start, prep_minutes: 10 }, ready = { ...cooking, status: "ready", ready_at: "2026-12-18T10:10:05.000Z" };
+    expect(collectSecondsLeft(cooking, at(9))).toBeNull();
+    // The countdown ended on this phone a moment before the server said so.
+    expect(collectSecondsLeft(cooking, at(10))).toBe(600);
+    expect(collectSecondsLeft(ready, at(11))).toBe(545);
+    expect(collectSecondsLeft(ready, at(21))).toBe(0);
+    // A phone whose clock runs behind never shows more than 10 minutes.
+    expect(collectSecondsLeft(ready, at(5))).toBe(600);
+    for (const status of ["collected", "uncollected", "cancelled", "pending_payment"]) expect(collectSecondsLeft({ ...ready, status }, at(11))).toBeNull();
+    expect(clockText(545)).toBe("09:05");
   });
 
   it("times the countdown from the server start time and includes any delay minutes", () => {
