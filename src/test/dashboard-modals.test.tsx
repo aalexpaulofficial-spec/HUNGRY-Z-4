@@ -48,7 +48,7 @@ describe("dashboard support and legal dialogs", () => {
     render(<FeedbackDialog mode="rate" onClose={() => undefined} />);
 
     fireEvent.click(screen.getByRole("button", { name: "4 stars" }));
-    fireEvent.change(screen.getByLabelText("Comments"), { target: { value: "Fast and easy ordering." } });
+    fireEvent.change(screen.getByLabelText("Comments (optional)"), { target: { value: "Fast and easy ordering." } });
     fireEvent.click(screen.getByRole("button", { name: "Send to HUNGRY Z Support" }));
 
     await waitFor(() => expect(support.send).toHaveBeenCalledWith({ data: expect.objectContaining({

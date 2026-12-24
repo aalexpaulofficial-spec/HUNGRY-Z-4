@@ -14,7 +14,7 @@ vi.mock("@tanstack/react-start", async (original) => {
     const b = {
       middleware: () => b,
       inputValidator: (v: (x: unknown) => unknown) => { validate = v; return b; },
-      handler: (run: (o: object) => unknown) => async (o: { data?: unknown } = {}) => run({ data: validate(o.data), context: { userId: h.user, claims: {} } }),
+      handler: (run: (o: object) => unknown) => async (o: { data?: unknown } = {}) => run({ data: validate(o.data), context: { userId: h.user, claims: {}, supabase: { rpc: async (name: string, args: object) => ({ data: (await h.pg.query<{ r: boolean }>(`SELECT ${name}($1, $2) AS r`, Object.values(args))).rows[0]!.r, error: null }) } } }),
     };
     return b;
   };
@@ -58,7 +58,7 @@ vi.mock("@/integrations/supabase/client.server", () => {
 const ADMIN = "aalexpaulofficial@gmail.com";
 const q = async (sql: string, args: unknown[] = []) => (await h.pg.query<Record<string, any>>(sql, args)).rows; // eslint-disable-line @typescript-eslint/no-explicit-any
 const toAdmin = () => (h.inbox as Mail[]).filter((m) => m.to === ADMIN);
-let customer = "", owner = "", canteen = "", other = "", order = "";
+let adminId = "", staffId = "", customer = "", owner = "", canteen = "", other = "", order = "";
 const submit = async (data: object) => {
   const { submitSupportRequest } = await import("@/lib/hungry.functions");
   return (submitSupportRequest as unknown as (o: object) => Promise<unknown>)({ data: { submissionId: crypto.randomUUID(), description: "The dosa was cold", ...data } });
@@ -75,7 +75,8 @@ beforeAll(async () => {
   h.pg = await fullDatabase();
   const user = async (email: string, meta: object) => (await q(`INSERT INTO auth.users (email, raw_user_meta_data) VALUES ($1,$2) RETURNING id`, [email, JSON.stringify(meta)]))[0]!["id"] as string;
   customer = await user("asha@x.com", { role: "guest", full_name: "Asha", accepted_terms: true, terms_version: "2026-11-19-ai-15-order" });
-  owner = await user("o@x.com", {});
+  owner = await user("o@x.com", {}); adminId = await user("admin@x.com", {}); staffId = await user("s0@x.com", {});
+  await q(`INSERT INTO user_roles(user_id,role) VALUES ($1,'admin')`, [adminId]);
   const place = async (code: string, name: string, who: string | null) => (await q(`INSERT INTO canteens (code,name,university_name,campus_location,contact_email,owner_user_id) VALUES ($1,$2,'Uni','A','o@x.com',$3) RETURNING id`, [code, name, who]))[0]!["id"] as string;
   canteen = await place("ABC1234", "Main", owner);
   other = await place("XYZ1234", "Second", null);
@@ -88,7 +89,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   Object.assign(h, { user: customer, staff: null, down: false, rpcDown: false, inbox: [] });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  await h.pg.exec(`DELETE FROM support_requests; DELETE FROM refunds; DELETE FROM admin_mail_queue; DELETE FROM email_logs;`);
+  await h.pg.exec(`DELETE FROM support_requests; DELETE FROM refunds; DELETE FROM admin_mail_queue; DELETE FROM email_logs; DELETE FROM notifications; UPDATE profiles SET role = 'guest';`);
 });
 
 describe("the admin inbox", () => {
@@ -130,6 +131,53 @@ describe("the admin inbox", () => {
     for (const part of ["Asha", "asha@x.com", "2 × Dosa", "Main (ABC1234)", "The food was not cooked"]) expect(toAdmin()[0]!.text).toContain(part);
     await makeDue(); await runSchedule();
     expect(toAdmin()).toHaveLength(1);
+  });
+});
+
+describe("every role", () => {
+  const listed = async () => (await q(`SELECT s.sender_name, s.sender_role, c.name AS canteen, s.created_at, s.seen_at, s.email_status FROM support_requests s LEFT JOIN canteens c ON c.id = s.canteen_id`))[0]!;
+  const bell = async () => (await q(`SELECT title, read_at FROM notifications WHERE recipient_user_id=$1`, [adminId]));
+  it.each(["student", "faculty", "guest", "owner", "staff"])("%s: saved with name, role, canteen and time, unread in Admin, one alert, one email", async (role) => {
+    if (role === "owner") h.user = owner;
+    else if (role === "staff") Object.assign(h, { user: staffId, staff: { name: "Ravi", email: "", canteenId: canteen } });
+    else await h.pg.query(`UPDATE profiles SET role=$1 WHERE id=$2`, [role, customer]);
+    await submit({ category: "Feedback" });
+    expect(await listed()).toMatchObject({ sender_name: { owner: "Main", staff: "Ravi" }[role] ?? "Asha", sender_role: { owner: "Canteen owner", staff: "Canteen staff" }[role] ?? role, canteen: ["owner", "staff"].includes(role) ? "Main" : "Second", created_at: expect.any(Date), seen_at: null, email_status: "sent" });
+    expect(await bell()).toEqual([{ title: "New message: Feedback", read_at: null }]);
+    expect(toAdmin()).toHaveLength(1);
+  });
+  it("an owner with two canteens can write too", async () => {
+    h.user = owner;
+    await q(`UPDATE canteens SET owner_user_id=$1 WHERE id=$2`, [owner, other]);
+    try { await submit({ category: "Enquiry" }); } finally { await q(`UPDATE canteens SET owner_user_id=NULL WHERE id=$1`, [other]); }
+    expect(toAdmin()).toHaveLength(1);
+  });
+  it("stars alone are enough, but other messages need words", async () => {
+    await submit({ category: "Rate Us", rating: 2, description: "" });
+    expect(toAdmin()[0]!.text).toContain("2-star rating, without a comment.");
+    await expect(submit({ category: "Feedback", description: " " })).rejects.toThrow(/a few details/);
+  });
+  it("a mistyped Order ID never stops a message, and never shows someone else's order", async () => {
+    await submit({ category: "Order issue", orderId: "#hg-r1" });
+    expect(toAdmin()[0]!.text).toContain("2 × Dosa");
+    await h.pg.exec(`DELETE FROM support_requests`); h.inbox = [];
+    await submit({ category: "Order issue", orderId: "HG-WRONG" });
+    expect(toAdmin()[0]!.text).toContain("Order ID: HG-WRONG (not found for this account)");
+    Object.assign(h, { inbox: [], user: staffId, staff: { name: "Ravi", email: "", canteenId: other } });
+    await submit({ category: "Order issue", orderId: "HG-R1" });
+    expect(toAdmin()[0]!.text).not.toContain("Dosa");
+  });
+  it("reading a message clears its alert, and only an admin can", async () => {
+    await submit({ category: "Suggestion" });
+    const { markSupportRequestsSeen } = await import("@/lib/hungry.functions");
+    const ids = (await q(`SELECT id FROM support_requests`)).map((r) => r["id"]);
+    const mark = markSupportRequestsSeen as unknown as (o: object) => Promise<unknown>;
+    await expect(mark({ data: { ids } })).rejects.toThrow();
+    expect((await listed())["seen_at"]).toBeNull();
+    h.user = adminId;
+    await mark({ data: { ids } });
+    expect((await listed())["seen_at"]).toEqual(expect.any(Date));
+    expect((await bell())[0]!["read_at"]).toEqual(expect.any(Date));
   });
 });
 

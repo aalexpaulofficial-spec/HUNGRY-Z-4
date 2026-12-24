@@ -1087,6 +1087,7 @@ export type Database = {
           created_at: string
           description: string
           email_sent_at: string | null
+          seen_at: string | null
           email_status: string
           id: string
           order_number: string
@@ -1107,6 +1108,7 @@ export type Database = {
           created_at?: string
           description: string
           email_sent_at?: string | null
+          seen_at?: string | null
           email_status?: string
           id?: string
           order_number?: string
@@ -1127,6 +1129,7 @@ export type Database = {
           created_at?: string
           description?: string
           email_sent_at?: string | null
+          seen_at?: string | null
           email_status?: string
           id?: string
           order_number?: string

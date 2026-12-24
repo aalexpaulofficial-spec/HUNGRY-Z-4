@@ -1473,7 +1473,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({
     submissionId: z.string().uuid(),
     category: z.enum(["Rate Us", "Feedback", "Suggestion", "Enquiry", "Complaint", "Report an issue", "Order issue", "Payment issue", "Operational issue", "Other"]),
-    description: z.string().trim().min(3).max(2000),
+    description: z.string().trim().max(2000),
     orderId: z.string().trim().max(80).optional().default(""),
     rating: z.number().int().min(1).max(5).optional(),
   }).parse(input))
@@ -1481,27 +1481,33 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     const db = await admin();
     const [{ data: profile }, { data: canteen }] = await Promise.all([
       db.from("profiles").select("full_name,email,role,current_canteen_id").eq("id", context.userId).maybeSingle(),
-      db.from("canteens").select("id,name,contact_email").eq("owner_user_id", context.userId).maybeSingle(),
+      // An owner can have more than one canteen.
+      db.from("canteens").select("id,name,contact_email").eq("owner_user_id", context.userId).order("created_at").limit(1).maybeSingle(),
     ]);
     const staff = profile || canteen ? null : await (await import("@/lib/staff.server")).workingStaff(context.userId, context.claims);
     if (!profile && !canteen && !staff) throw new Error("Your HUNGRY Z account could not be verified. Please sign in again.");
     const isOwner = !!canteen;
-    const senderName = canteen ? canteen.name : staff ? staff.name : profile!.full_name;
+    const senderName = canteen ? canteen.name : staff ? staff.name : profile!.full_name || profile!.email || "Customer";
     const senderEmail = canteen ? canteen.contact_email : staff ? staff.email : profile!.email;
-    const role = canteen ? "Canteen owner" : staff ? "Canteen staff" : profile!.role;
+    const role = canteen ? "Canteen owner" : staff ? "Canteen staff" : profile!.role || "customer";
     let canteenId = canteen?.id ?? staff?.canteenId ?? profile?.current_canteen_id ?? null;
 
     if (data.category === "Rate Us" && !data.rating) throw new Error("Choose a star rating before sending.");
     if (data.category !== "Rate Us" && data.rating !== undefined) throw new Error("A star rating is only accepted with Rate Us feedback.");
+    // Stars say enough on their own. Everything else needs a few words.
+    const description = data.description.length >= 3 ? data.description : data.rating ? `${data.rating}-star rating${data.description ? `: ${data.description}` : ", without a comment"}.` : "";
+    if (!description) throw new Error("Please add a few details before sending.");
     let orderNumber = "";
     if (data.orderId) {
-      const { data: order } = await db.from("orders").select("id,user_id,canteen_id,order_number").eq("order_number", data.orderId).maybeSingle();
-      if (!order || (isOwner || staff ? order.canteen_id !== canteenId : order.user_id !== context.userId)) {
-        throw new Error("That Order ID could not be found for your account. Check it and try again.");
+      const { data: order } = await db.from("orders").select("id,user_id,canteen_id,order_number").eq("order_number", data.orderId.replace(/^#/, "").toUpperCase()).maybeSingle();
+      if (order && (isOwner || staff ? order.canteen_id === canteenId : order.user_id === context.userId)) {
+        orderNumber = order.order_number;
+        // The canteen that served the order, even if the customer has switched to another one since.
+        canteenId = order.canteen_id;
+      } else {
+        // A mistyped Order ID must not stop the message. The support team sees that it was not checked.
+        orderNumber = `${data.orderId.slice(0, 40)} (not found for this account)`;
       }
-      orderNumber = order.order_number;
-      // The canteen that served the order, even if the customer has switched to another one since.
-      canteenId = order.canteen_id;
     }
 
     const submittedAt = new Date().toISOString();
@@ -1516,7 +1522,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     if (supportRequestId) {
       const { error } = await db.from("support_requests").update({
         category: data.category,
-        description: data.description,
+        description,
         order_number: orderNumber,
         rating: data.rating ?? null,
       }).eq("id", supportRequestId);
@@ -1530,7 +1536,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
         sender_email: senderEmail ?? "",
         sender_role: role,
         category: data.category,
-        description: data.description,
+        description,
         order_number: orderNumber,
         rating: data.rating ?? null,
       }).select("id").single();
@@ -1551,6 +1557,22 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     return { sent: true, confirmationSent: confirmation.sent };
   });
 
+/** Marks messages as read for every admin, together with their alerts in the bell. */
+async function markSupportSeen(db: Awaited<ReturnType<typeof admin>>, ids: string[]) {
+  const { error } = await (db as unknown as { rpc: (name: string, args: object) => PromiseLike<{ error: { message: string } | null }> }).rpc("hungry_mark_support_seen", { p_ids: ids });
+  if (error) console.error("[support] could not mark as read", error.message);
+  return !error;
+}
+
+export const markSupportRequestsSeen = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ ids: z.array(z.string().uuid()).min(1).max(1000) }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    if (!(await markSupportSeen(await admin(), data.ids))) throw new Error("Could not mark this as read. Please try again.");
+    return { ok: true };
+  });
+
 /** An admin answers a message. The answer is emailed and shown in the sender's notifications. */
 export const replySupportRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -1567,6 +1589,7 @@ export const replySupportRequest = createServerFn({ method: "POST" })
     update = request.replied_at ? update.eq("replied_at", request.replied_at) : update.is("replied_at", null);
     const { data: saved, error: saveError } = await update.select("id").maybeSingle();
     if (saveError || !saved) throw new Error("Another admin has just answered this message. Refresh to see it.");
+    await markSupportSeen(db, [request.id]);
     if (!request.sender_email) return { emailed: false };
     const { supportReplyEmail } = await import("@/lib/email-templates");
     const { sendEmailOnce } = await import("@/lib/mailer.server");
@@ -1583,6 +1606,7 @@ export const setSupportRequestClosed = createServerFn({ method: "POST" })
     const { data: request } = await db.from("support_requests").select("replied_at").eq("id", data.id).maybeSingle();
     const { data: saved, error } = await db.from("support_requests").update({ status: data.closed ? "closed" : request?.replied_at ? "answered" : "open" }).eq("id", data.id).select("id").maybeSingle();
     if (error || !saved) throw new Error("Could not update this message. Please try again.");
+    if (data.closed) await markSupportSeen(db, [data.id]);
     return { ok: true };
   });
 

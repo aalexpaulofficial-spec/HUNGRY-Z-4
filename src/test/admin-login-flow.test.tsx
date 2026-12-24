@@ -65,7 +65,8 @@ describe("admin login flow", () => {
     mocks.from.mockImplementation(() => {
       const query = {
         select: () => query,
-        eq: () => Object.assign(Promise.resolve({ count: 0, data: null, error: null }), { not: async () => ({ count: 0, data: null, error: null }) }),
+        eq: async () => ({ count: 0, data: null, error: null }),
+        is: async () => ({ count: 0, data: null, error: null }),
         order: async () => ({ data: [], error: null }),
       };
       return query;

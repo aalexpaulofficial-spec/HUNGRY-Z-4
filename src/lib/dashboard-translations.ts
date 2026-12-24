@@ -449,6 +449,7 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["Could not send this request. Please try again.", "अनुरोध नहीं भेजा जा सका। फिर से कोशिश करें।", "ವಿನಂತಿ ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],
   ["{} star", "{} स्टार", "{} ಸ್ಟಾರ್"],
   ["{} stars", "{} स्टार", "{} ಸ್ಟಾರ್"],
+  ["Comments (optional)", "टिप्पणी (वैकल्पिक)", "ಟಿಪ್ಪಣಿಗಳು (ಐಚ್ಛಿಕ)"],
   ["Comments", "टिप्पणी", "ಟಿಪ್ಪಣಿಗಳು"],
   ["What worked well? What could be better?", "क्या अच्छा रहा? क्या बेहतर हो सकता है?", "ಯಾವುದು ಚೆನ್ನಾಗಿತ್ತು? ಏನು ಉತ್ತಮವಾಗಬಹುದು?"],
   ["Describe what happened. For payment issues, include your payment reference.", "क्या हुआ, लिखें। भुगतान की समस्या हो तो भुगतान संदर्भ भी दें।", "ಏನಾಯಿತು ಎಂದು ವಿವರಿಸಿ. ಪಾವತಿ ಸಮಸ್ಯೆಗೆ ಪಾವತಿ ಉಲ್ಲೇಖವನ್ನೂ ಸೇರಿಸಿ."],

@@ -58,7 +58,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
       supabase.from("canteens").select("id, code, name, university_name, visibility, owner_user_id, application_id, campus_location, address, created_at").order("created_at", { ascending: false }),
       supabase.from("canteen_location_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
       supabase.from("refunds").select("id", { count: "exact", head: true }).eq("status", "requested"),
-      supabase.from("support_requests").select("id", { count: "exact", head: true }).eq("status", "open").not("category", "in", '("Rate Us","Feedback")'),
+      supabase.from("support_requests").select("id", { count: "exact", head: true }).is("seen_at", null),
     ]);
     setLoadError(!!(a.error || c.error));
     const applications = (a.data as Application[] | null) ?? [];
@@ -94,7 +94,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
         <li key={id}>
           <button type="button" aria-current={tab === id ? "page" : undefined} onClick={() => open(id)}>
             {tab === id && <motion.span layoutId={layout} className="ad-link-pill" transition={{ type: "spring", stiffness: 420, damping: 36 }} />}
-            <Icon aria-hidden="true" /><span>{label}</span>{!!counts[id] && <i>{counts[id]}</i>}
+            <Icon aria-hidden="true" /><span>{label}</span>{!!counts[id] && <i aria-label={id === "support" ? `${counts[id]} unread` : undefined}>{counts[id]}</i>}
           </button>
         </li>
       ))}
@@ -133,7 +133,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
           {loadError && <p role="alert" className="rd-notice ad-notice">Some admin data could not be loaded. <button type="button" onClick={() => void load()}>Try again</button></p>}
           {tab === "locations" ? <LocationRequestsPanel onReviewed={load} />
             : tab === "refunds" ? <RefundsPanel onChanged={load} invoice={refundFor} />
-            : tab === "support" ? <SupportPanel onChanged={load} />
+            : tab === "support" ? <SupportPanel version={version} onChanged={load} />
             : tab === "coupons" ? <CouponsPanel canteens={canteens ?? []} />
             : tab === "payments" ? <PaymentsPanel version={version} />
             : tab === "subscriptions" ? <SubscriptionsPanel version={version} onRefund={(invoice) => { open("refunds"); setRefundFor(invoice); }} />

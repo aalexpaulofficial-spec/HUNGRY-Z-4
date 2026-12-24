@@ -204,9 +204,10 @@ describe("a counter refund", () => {
 
 describe("support messages", () => {
   const send = (category: string, rating: number | null = null) => q(`INSERT INTO support_requests (submission_id,user_id,sender_name,sender_role,category,description,rating) VALUES (gen_random_uuid(),$1,'Asha','student',$2,'The app did not load',$3) RETURNING id, status`, [customer, category, rating]);
-  it("reach every admin at once, except ratings and feedback, and a reply reaches the sender once", async () => {
+  it("reach every admin at once, ratings and feedback too, and a reply reaches the sender once", async () => {
     await send("Rate Us", 5); await send("Feedback");
-    expect(await notices(admin)).toEqual([]);
+    expect((await notices(admin)).map((n) => n.title)).toEqual(["New rating: 5 out of 5", "New message: Feedback"]);
+    await q(`DELETE FROM notifications`);
     const [m] = await send("Payment issue");
     expect(m.status).toBe("open");
     expect((await notices(admin))[0]).toMatchObject({ title: "New message: Payment issue", href: "/admin?tab=support" });
