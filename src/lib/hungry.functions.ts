@@ -1035,6 +1035,20 @@ async function assertAdmin(ctx: { supabase: SupabaseClient; userId: string }) {
   throw new Error("Forbidden");
 }
 
+export type AdminEvent = {
+  id: string; name: string; organizer: string; organizer_name: string; status: string; archived: boolean; event_date: string | null; event_time: string | null; venue: string;
+  canteen_name: string; university_name: string; places: number; given: number; served: number; served_by_staff: number; created_at: string; completed_at: string | null;
+};
+/** The latest 300 events for admins. The database leaves out access codes, quotations, budgets and notes. */
+export const listAdminEvents = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<AdminEvent[]> => {
+    await assertAdmin(context);
+    const { data, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_admin_events");
+    if (error) { console.error("[admin] events not loaded:", error.message); throw new Error("Events could not be loaded."); }
+    return (data ?? []) as AdminEvent[];
+  });
+
 /**
  * Writes who did a sensitive thing before it happens. If it cannot be recorded, the action does not go ahead.
  * Never pass a password code, hash or token here.

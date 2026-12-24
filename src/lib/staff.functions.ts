@@ -4,7 +4,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, sameCounter, staffCodeProblem, type StaffAccess, type StaffOrder } from "@/lib/canteen-staff";
+import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, sameCounter, staffCodeProblem, type StaffAccess, type StaffEvent, type StaffOrder } from "@/lib/canteen-staff";
 import { generateOwnerLoginCode, generateOwnerLoginId, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerLoginCode } from "@/lib/owner-credentials";
 
 type Failure = { message: string } | null;
@@ -31,6 +31,10 @@ const PROBLEMS: Record<string, string> = {
   already_collected: "This order was already collected.",
   order_closed: "This order can't be collected any more.",
   wrong_code: "That pickup code doesn't match this order. Ask the customer to show it again.",
+  event_closed: "This event is no longer open.",
+  token_unknown: "No token of this event has this number.",
+  token_served: "Already served. Do not serve it again.",
+  token_cancelled: "This token was cancelled.",
   payment_needed: "The canteen owner has not confirmed this payment yet.",
 };
 const problemOf = (error: Failure) => /STAFF:([a-z_]+)/.exec(error?.message ?? "")?.[1] ?? "";
@@ -236,6 +240,43 @@ export const getStaffOrders = createServerFn({ method: "POST" })
     // Support can see in the server log why a list is empty. No customer or staff details.
     if (elsewhere.length && !orders.some((order) => ["placed", "preparing", "ready"].includes(order.status))) console.info(`[staff] nothing waiting at ${counter}; waiting at ${elsewhere.map((row) => `${row.counter}: ${row.count}`).join(", ")}`);
     return { orders, elsewhere };
+  });
+
+/* ---------------- Event tokens ---------------- */
+type EventRow = Pick<StaffEvent, "id" | "name" | "event_date" | "event_time" | "venue"> & { food_requirements: Record<string, number> | null; food_confirmation: { quantities?: Record<string, number> } | null };
+/** The published events of the worker's own canteen: what to serve and how many tokens. No code, price, budget or names of people. */
+export const getStaffEvents = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<StaffEvent[] | null> => {
+    const { data, error } = await (await staffDb()).rpc("hz_working_staff", { p_user: context.userId, p_session: sessionId(context.claims) });
+    if (error) throw new Error("Events could not be loaded.");
+    const staff = (data as Row[] | null)?.[0];
+    if (!staff || staff["must_change_code"]) return null;
+    const db = await admin();
+    const { data: rows, error: eventsError } = await db.from("faculty_events").select("id,name,event_date,event_time,venue,food_requirements,food_confirmation")
+      .eq("canteen_id", String(staff["canteen_id"])).eq("status", "published").is("archived_at", null).order("event_date").limit(50);
+    if (eventsError) { console.error("[staff] events not loaded:", eventsError.message); throw new Error("Events could not be loaded."); }
+    const count = async (eventId: string, served: boolean) => {
+      const tokens = db.from("faculty_event_tokens").select("id", { count: "exact", head: true }).eq("event_id", eventId);
+      const { count: total, error: countError } = await (served ? tokens.eq("status", "collected") : tokens.neq("status", "cancelled"));
+      if (countError) throw new Error("Events could not be loaded.");
+      return total ?? 0;
+    };
+    return Promise.all((rows as unknown as EventRow[]).map(async ({ id, name, event_date, event_time, venue, food_requirements, food_confirmation }) => {
+      const [given, served] = await Promise.all([count(id, false), count(id, true)]);
+      const agreed = Object.keys(food_confirmation?.quantities ?? {});
+      return { id, name, event_date, event_time, venue, dishes: agreed.length ? agreed : Object.keys(food_requirements ?? {}), given, served };
+    }));
+  });
+
+/** The database checks the worker, the canteen and the event, and serves a token only once. */
+export const staffCollectEventToken = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid(), tokenNumber: z.string().trim().min(1).max(12) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: tokenNumber, error } = await (await staffDb()).rpc("hungry_staff_collect_event_token", { p_user: context.userId, p_session: sessionId(context.claims), p_event: data.eventId, p_token_number: data.tokenNumber });
+    check(error, "Could not verify this token. Please try again.");
+    return { tokenNumber: String(tokenNumber) };
   });
 
 /* ---------------- Order hand-over ---------------- */

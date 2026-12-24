@@ -8,6 +8,8 @@ import {
 import { confirmInLanguage, dashboardDate } from "@/lib/dashboard-language";
 import { eventDraft, foodTotal, formatINR, ownerAction, ownerSection, OWNER_SECTIONS, quotationProblem, startQuotation, todayInIndia, type EventDraft, type FoodAmounts, type OwnerSection, type QuotationLine } from "@/lib/faculty-event-flow";
 import { formatFacultyEventSerial } from "@/lib/faculty-event-serial";
+import { supabase } from "@/integrations/supabase/client";
+import type { EventCollection } from "@/lib/canteen-staff";
 import { EventPicture } from "@/components/events/EventArt";
 import { EventCard, EventEmpty, EventNote, EventScreen, EventStatusPill, EventTracker, EventWhen, FoodTable, TokenNumbers, WrittenNote } from "@/components/events/EventParts";
 import { EventWizard, Quantity } from "@/components/events/EventWizard";
@@ -136,7 +138,7 @@ function OwnerEvent({ event, desk, warning, onBack, onEdit }: { event: EventRow;
           {own && <div className="hzev-actions"><button type="button" className="hzev-btn is-quiet" onClick={onEdit}><Pencil aria-hidden="true" />Edit Event</button><button type="button" className="hzev-btn is-quiet" disabled={!!busy} onClick={() => void cancelOwn()}><Trash2 aria-hidden="true" />Cancel Event</button></div>}
         </>}
         {status === "closed" && <div className="hzev-panel"><p className="hzev-big"><small>Final expenditure</small><strong data-no-translate>{formatINR(foodTotal(event.served_food_quantities, prices))}</strong></p><FoodTable quantities={event.served_food_quantities} prices={prices} />
-          <p className="hzev-estimate"><span>Agreed quotation</span><strong data-no-translate>{formatINR(foodTotal(quantities, prices))}</strong></p><TokenNumbers {...counts} /></div>}
+          <p className="hzev-estimate"><span>Agreed quotation</span><strong data-no-translate>{formatINR(foodTotal(quantities, prices))}</strong></p><TokenNumbers {...counts} /><ServedByStaff eventId={event.id} served={counts.served} /></div>}
         {status === "rejected" && <div className="hzev-panel is-soft"><h3>You declined this request</h3><WrittenNote title="Your note">{event.canteen_note}</WrittenNote></div>}
       </div>
     </div>
@@ -225,6 +227,20 @@ function PlacesRequest({ request, event, desk }: { request: PlaceRequest; event:
     <EventNote note={note} /><div className="hzev-actions"><button type="button" className="hzev-btn is-quiet" disabled={!!busy} onClick={() => respond(false)}>Decline</button><button type="button" className="hzev-btn" disabled={!!busy} onClick={() => respond(true)}>{busy === "yes" ? "Saving…" : "Add Places"}</button></div></div>;
 }
 
+/** Which worker served which token. Only the owner can read this. Tokens the owner served are not in it. */
+function ServedByStaff({ eventId, served }: { eventId: string; served: number }) {
+  const [rows, setRows] = useState<EventCollection[]>([]);
+  useEffect(() => {
+    let active = true;
+    void supabase.from("faculty_event_collections" as never).select("token_id,token_number,staff_name,counter,collected_at").eq("event_id", eventId).order("collected_at", { ascending: false }).limit(1000)
+      .then(({ data, error }) => { if (active && !error) setRows(data as unknown as EventCollection[]); });
+    return () => { active = false; };
+  }, [eventId, served]);
+  if (!rows.length) return null;
+  return <details className="hzev-served"><summary><span>Served by staff</span><b data-no-translate>{rows.length}</b></summary>
+    <ul>{rows.map((row) => <li key={row.token_id} data-no-translate><b>{row.token_number}</b><span>{`${row.staff_name} · ${row.counter}`}</span><time dateTime={row.collected_at}>{dashboardDate(row.collected_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</time></li>)}</ul></details>;
+}
+
 /** Checks a token by its number, then serves it once. */
 function TokenDesk({ event, desk, counts }: { event: EventRow; desk: EventDesk; counts: ReturnType<typeof countTokens> }) {
   const collect = useServerFn(collectFacultyEventToken);
@@ -241,7 +257,7 @@ function TokenDesk({ event, desk, counts }: { event: EventRow; desk: EventDesk; 
         : <div className="hzev-verify is-no" role="alert"><div><strong data-no-translate>{token.token_number}</strong><p>{token.status === "collected" ? "Already served. Do not serve it again." : "This token was cancelled."}</p>{token.collected_at && <small data-no-translate>{dashboardDate(token.collected_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>}</div></div>
         : unknown && <div className="hzev-verify is-no" role="alert"><p>No token of this event has this number.</p></div>}
     </form>
-    <EventNote note={note} /><TokenNumbers {...counts} /></div>;
+    <EventNote note={note} /><TokenNumbers {...counts} /><ServedByStaff eventId={event.id} served={counts.served} /></div>;
 }
 
 function OwnCode({ code }: { code: string | null }) {

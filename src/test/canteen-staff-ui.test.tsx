@@ -2,13 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  login: vi.fn(), change: vi.fn(), collect: vi.fn(), create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), setSession: vi.fn(),
+  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), setSession: vi.fn(),
   elsewhere: [] as { counter: string; count: number }[],
   tables: {} as Record<string, unknown[]>, handlers: [] as { table: string; run: (payload: unknown) => void }[],
 }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
-  loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect,
+  loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect, staffCollectEventToken: m.serve, getStaffEvents: async () => m.events,
   getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
   createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset,
 }));
@@ -38,11 +38,12 @@ const board = () => render(<StaffDashboard staff={staff} language="en" onLanguag
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
-  for (const f of [m.login, m.change, m.collect, m.create, m.update, m.status, m.reset, m.setSession, access]) f.mockReset();
+  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.setSession, access]) f.mockReset();
   m.setSession.mockResolvedValue({ error: null });
   m.tables = { orders: [order] };
   m.handlers = [];
   m.elsewhere = [];
+  m.events = [];
   sessionStorage.clear();
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -253,5 +254,35 @@ describe("staff management for owners", () => {
     await waitFor(() => expect(m.status).toHaveBeenLastCalledWith({ data: { id: "s1", status: "revoked" } }));
     await press("Reset code");
     expect(await screen.findByText("TESTPW8")).toBeInTheDocument();
+  });
+});
+
+describe("event tokens for staff", () => {
+  const event = { id: "22222222-2222-4222-8222-222222222222", name: "Science Day", event_date: "2099-01-10", event_time: "16:30:00", venue: "Main Hall", dishes: ["Dosa"], given: 12, served: 3 };
+  const openEvents = async () => { board(); fireEvent.click(await screen.findByRole("button", { name: /Events$/ })); };
+
+  it("serves a token once by its number, and shows the answer", async () => {
+    m.events = [event];
+    await openEvents();
+    const card = await screen.findByRole("article", { name: "Science Day" });
+    expect(card).toHaveTextContent("Main Hall");
+    expect(card).toHaveTextContent("3 / 12");
+    expect(card).not.toHaveTextContent(/₹|code|budget/i);
+    m.serve.mockResolvedValueOnce({ tokenNumber: "0007" });
+    type("Token number", "7");
+    fireEvent.click(within(card).getByRole("button", { name: "Mark Collected" }));
+    fireEvent.submit(card.querySelector("form")!);
+    expect(await within(card).findByRole("status")).toHaveTextContent("Token 0007 is served.");
+    expect(m.serve).toHaveBeenCalledTimes(1);
+    expect(m.serve).toHaveBeenCalledWith({ data: { eventId: event.id, tokenNumber: "7" } });
+    m.serve.mockRejectedValueOnce(new Error("Already served. Do not serve it again."));
+    type("Token number", "0007");
+    fireEvent.click(within(card).getByRole("button", { name: "Mark Collected" }));
+    expect(await within(card).findByRole("alert")).toHaveTextContent("Already served");
+  });
+
+  it("says so when no event is open", async () => {
+    await openEvents();
+    expect(await screen.findByText("No events are open now.")).toBeInTheDocument();
   });
 });

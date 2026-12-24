@@ -293,3 +293,65 @@ it("can be run again without losing anything, and reports READY", async () => {
   expect(await q(`SELECT 1 FROM canteen_order_collections`)).toHaveLength(1);
   expect(await seen(w)).toHaveLength(1);
 });
+
+describe("event tokens", () => {
+  const event = async (at = canteen, by = owner) => (await q(`INSERT INTO faculty_events (faculty_user_id,canteen_id,name,token_prefix,event_date,venue,initial_capacity,approved_capacity,food_requirements,food_request_message,organizer,status)
+    VALUES ($1,$2,'Science Day','T','2027-01-10','Hall',5,5,'{"Tea":5}','','canteen','published') RETURNING id`, [by, at]))[0].id as string;
+  const give = async (id: string, number: string, status = "issued", at = canteen) => (await q(`INSERT INTO faculty_event_tokens (event_id,sequence_number,token_number,customer_id,canteen_id,status) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, [id, Number(number), number, customer, at, status]))[0].id as string;
+  const serve = (w: Worker, id: string, number: string) => fails(`SELECT hungry_staff_collect_event_token($1,$2,$3,$4)`, [w.user, w.session, id, number]);
+
+  it("are served once by any active worker of the canteen, whatever their counter, with a record for the owner", async () => {
+    await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0056_staff_serve_event_tokens.sql"), "utf8"));
+    const [one, two, e] = [await worker("Counter 1"), await worker("Counter 2"), await event()];
+    const token = await give(e, "0007");
+    expect(await serve(two, e, " 7 ")).toBe("");
+    expect(await serve(one, e, "0007")).toContain("STAFF:token_served");
+    expect(await fails(`SELECT hungry_collect_faculty_event_token($1,$2)`, [token, owner])).toContain("EVENT:token_not_issued");
+    const mine = `SELECT token_number, staff_name, counter FROM faculty_event_collections`;
+    expect(await as(owner, "", mine)).toEqual([{ token_number: "0007", staff_name: "Ravi Kumar", counter: "Counter 2" }]);
+    expect(await as(admin, "", mine)).toHaveLength(1);
+    for (const who of [customer, otherOwner]) expect(await as(who, "", mine)).toEqual([]);
+    expect(await as(one.user, one.session, mine)).toEqual([]);
+    expect(await q(`SELECT detail FROM canteen_staff_activity WHERE staff_id=$1 AND action='event_token_collected'`, [two.id])).toEqual([{ detail: "Science Day · 0007" }]);
+  });
+
+  it("are refused when they are unknown, cancelled, of another canteen or of an event that is over", async () => {
+    const [w, e, foreign] = [await worker(), await event(), await event(otherCanteen, otherOwner)];
+    await give(e, "0001"); await give(e, "0002", "cancelled"); await give(foreign, "0001", "issued", otherCanteen);
+    expect(await serve(w, e, "0009")).toContain("STAFF:token_unknown");
+    expect(await serve(w, e, "0002")).toContain("STAFF:token_cancelled");
+    expect(await serve(w, foreign, "0001")).toContain("STAFF:event_closed");
+    await q(`SELECT hungry_complete_faculty_event($1,$2)`, [e, owner]);
+    expect(await serve(w, e, "0001")).toContain("STAFF:event_closed");
+  });
+
+  it("cannot be served by a worker whose access ended or who still has the temporary code, or straight from a browser", async () => {
+    const [w, fresh, e] = [await worker(), await worker("Counter 1", { ready: false }), await event()];
+    await give(e, "0001");
+    expect(await serve(fresh, e, "0001")).toContain("STAFF:not_active");
+    expect(await serve({ ...w, session: "session-of-nobody" }, e, "0001")).toContain("STAFF:not_active");
+    await q(`SELECT hungry_set_staff_status($1,$2,'inactive')`, [owner, w.id]);
+    expect(await serve(w, e, "0001")).toContain("STAFF:not_active");
+    await expect(as(w.user, w.session, `SELECT hungry_staff_collect_event_token('${w.user}','${w.session}','${e}','0001')`)).rejects.toThrow(/permission denied/);
+    await expect(as(owner, "", `SELECT * FROM hungry_admin_events()`)).rejects.toThrow(/permission denied/);
+  });
+
+  it("tell staff that something changed, without showing the event itself", async () => {
+    const [w, e] = [await worker(), await event()];
+    await give(e, "0001");
+    expect(await as(w.user, w.session, `SELECT canteen_id FROM faculty_event_signals`)).toEqual([{ canteen_id: canteen }]);
+    for (const table of ["faculty_events", "faculty_event_tokens"]) expect(await as(w.user, w.session, `SELECT id FROM ${table}`)).toEqual([]);
+  });
+
+  it("show admins every event with its numbers and one activity line, but no code or money", async () => {
+    const [w, e] = [await worker(), await event()];
+    for (const number of ["0001", "0002", "0003"]) await give(e, number);
+    await serve(w, e, "0001"); await serve(w, e, "0002");
+    const row = (await q(`SELECT * FROM hungry_admin_events()`)).find((r) => r.id === e);
+    expect(row).toMatchObject({ name: "Science Day", canteen_name: "Main", organizer: "canteen", status: "published", archived: false, places: 5, given: 3, served: 2, served_by_staff: 2 });
+    expect(Object.keys(row).join()).not.toMatch(/code|budget|price|note|confirmation/);
+    expect(await q(`SELECT detail, repeats FROM admin_activity WHERE title='Event tokens served'`)).toEqual([{ detail: "Science Day · Main", repeats: 2 }]);
+    await q(`UPDATE faculty_events SET archived_at=now() WHERE id=$1`, [e]);
+    expect(await q(`SELECT detail FROM admin_activity WHERE title='Faculty event cancelled'`)).toEqual([{ detail: "Science Day · Main" }]);
+  });
+});

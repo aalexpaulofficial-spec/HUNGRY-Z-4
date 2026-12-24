@@ -18,7 +18,7 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
     const rows: Record<string, unknown[]> = { faculty_events: db.events, faculty_event_capacity_requests: db.places, menu_items: [{ id: "d", name: "Dosa", price: 40, image: null, category: "Breakfast" }, { id: "t", name: "Tea", price: 10, image: null, category: "Drinks" }] };
     let data = rows[table] ?? [];
     const query: Record<string, unknown> = {};
-    for (const name of ["select", "eq", "is", "order"]) query[name] = () => query;
+    for (const name of ["select", "eq", "is", "order", "limit"]) query[name] = () => query;
     // The database never gives more than 1,000 rows at a time.
     query.range = (from: number, to: number) => { data = db.tokens.slice(from, Math.min(to + 1, from + 1000)); return query; };
     query.then = (yes: (value: unknown) => unknown, no: (reason: unknown) => unknown) => Promise.resolve({ data, error: null }).then(yes, no);

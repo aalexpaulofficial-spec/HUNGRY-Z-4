@@ -1,11 +1,12 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { BellRing, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, Search, ShoppingBag, Store, Ticket, UtensilsCrossed, X } from "lucide-react";
+import { BellRing, CalendarDays, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, Search, ShoppingBag, Store, Ticket, UtensilsCrossed, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { StaffCodeForm } from "@/components/canteen/StaffAuth";
+import { StaffEvents, useStaffEvents } from "@/components/canteen/StaffEvents";
 import { orderTime } from "@/components/canteen/OrderBoard";
 import { sameCounter, type StaffAccess, type StaffCollection, type StaffOrder } from "@/lib/canteen-staff";
 import { LanguageMenu, type DashboardLanguage } from "@/lib/dashboard-language";
@@ -19,6 +20,7 @@ import { cn } from "@/lib/utils";
 import "@/components/canteen/canteen.css";
 
 type Lane = "live" | "awaiting" | "done";
+type View = Lane | "events";
 const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint: string }[] = [
   { id: "live", label: "Live Online Orders", icon: ChefHat, empty: "No orders are being prepared.", hint: "New orders for your counter appear here by themselves." },
   { id: "awaiting", label: "Awaiting Collection", icon: BellRing, empty: "No orders are waiting.", hint: "Orders move here when their preparation time is over." },
@@ -47,7 +49,7 @@ function clockOf(order: StaffOrder, now: number) {
 /** Empty once the customer is late. */
 const collectClock = (order: StaffOrder, now: number) => { const left = collectSecondsLeft(order, now); return left ? clockText(left) : ""; };
 
-/** What canteen staff see: the online orders of their own counter, and nothing else. */
+/** What canteen staff see: the online orders of their own counter, and the event tokens of their canteen. */
 export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, onAccessChange }: { staff: StaffAccess; language: DashboardLanguage; onLanguageChange: (language: DashboardLanguage) => void; onSignOut: () => void; onAccessChange: () => void }) {
   const syncDue = useServerFn(syncDueOrders);
   const fetchOrders = useServerFn(getStaffOrders);
@@ -55,7 +57,8 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const [elsewhere, setElsewhere] = useState<{ counter: string; count: number }[]>([]);
   const [mine, setMine] = useState<Record<string, StaffCollection>>({});
   const [failed, setFailed] = useState(false);
-  const [lane, setLane] = useSessionState<Lane>("hungry-staff-lane", "live", (value): value is Lane => LANES.some((item) => item.id === value));
+  const [lane, setLane] = useSessionState<View>("hungry-staff-lane", "live", (value): value is View => value === "events" || LANES.some((item) => item.id === value));
+  const eventDesk = useStaffEvents(staff);
   const [query, setQuery] = useState("");
   const [collecting, setCollecting] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -155,7 +158,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const shown = q ? all.filter(({ order }) => `${order.order_number} ${order.pickup_code} ${order.customer_name}`.toLocaleLowerCase().includes(q)) : all.filter((item) => item.lane === lane);
   // The one that must be handed over first is on top. Completed orders keep the newest on top.
   if (!q && lane !== "done") shown.sort((a, b) => (orderCountdownEnd(a.order) ?? Date.parse(a.order.created_at)) - (orderCountdownEnd(b.order) ?? Date.parse(b.order.created_at)));
-  const current = LANES.find((item) => item.id === lane)!;
+  const current = LANES.find((item) => item.id === lane) ?? LANES[0]!;
   const target = orders?.find((order) => order.id === collecting) ?? null;
   const openCollect = useCallback((id: string) => { setNotice(""); setCollecting(id); }, []);
   const closeCollect = useCallback(() => setCollecting(null), []);
@@ -184,17 +187,18 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
           <div><h1 data-no-translate>{staff.canteenName}</h1><p data-no-translate>{staff.universityName}</p></div>
           <span className="co-staff-counter"><Store aria-hidden="true" /><span><small>Assigned counter</small><b data-no-translate>{staff.counter}</b></span></span>
         </section>
-        <div className="co-staff-lanes" role="group" aria-label="Order lists">
+        <div className="co-staff-lanes" role="group" aria-label="Order and event lists">
           {LANES.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="co-card" aria-pressed={!q && lane === id} onClick={() => { setLane(id); setQuery(""); }}><span className="co-metric-icon"><Icon aria-hidden="true" /></span><strong data-no-translate>{orders ? counts[id] : "—"}</strong><small>{label}</small></button>)}
+          <button type="button" className="co-card" aria-pressed={lane === "events"} onClick={() => { setLane("events"); setQuery(""); }}><span className="co-metric-icon"><CalendarDays aria-hidden="true" /></span><strong data-no-translate>{eventDesk.events?.length ?? "—"}</strong><small>Events</small></button>
         </div>
-        <label className="co-search co-staff-search"><Search aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by Order ID or pickup code" aria-label="Search by Order ID or pickup code" autoComplete="off" data-no-draft />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>
+        {lane !== "events" && <label className="co-search co-staff-search"><Search aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by Order ID or pickup code" aria-label="Search by Order ID or pickup code" autoComplete="off" data-no-draft />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>}
         {notice && <p className="co-notice" role="status">{notice}</p>}
         {failed && <p className="co-notice" role="alert">Orders could not be loaded. <button type="button" className="co-link" onClick={() => void load()}>Try again</button></p>}
         {elsewhere.length > 0 && <p className="co-notice" role="status"><b data-no-translate>{elsewhere.map((row) => `${row.counter} (${row.count})`).join(", ")}</b>{": "}<span>Paid orders are waiting at another counter. To hand them over, ask your canteen owner to change your assigned counter.</span></p>}
-        <h2 className="co-staff-heading">{q ? "Search results" : current.label}</h2>
-        {!orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
+        <h2 className="co-staff-heading">{lane === "events" ? "Events" : q ? "Search results" : current.label}</h2>
+        {lane === "events" ? <StaffEvents {...eventDesk} /> : !orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>
-          : <div className="co-staff-orders" key={q ? "search" : lane}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} clock={place === "live" ? clockOf(order, now) : place === "awaiting" ? collectClock(order, now) : ""} collection={mine[order.id]} onCollect={openCollect} />)}</div>}
+          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} clock={place === "live" ? clockOf(order, now) : place === "awaiting" ? collectClock(order, now) : ""} collection={mine[order.id]} onCollect={openCollect} />)}</div>}
         <p className="co-staff-foot"><FlamesoneLine /></p>
       </main>
 
