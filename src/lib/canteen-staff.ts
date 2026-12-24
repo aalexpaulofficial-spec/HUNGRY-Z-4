@@ -26,4 +26,10 @@ export const STAFF_ACTIONS: Record<string, string> = {
   created: "Account created", details_changed: "Details changed", code_reset: "Password code reset", code_changed: "Password code changed by staff",
   activated: "Account activated", deactivated: "Account deactivated", revoked: "Access revoked", signed_in: "Signed in", signed_out: "Logged out", order_collected: "Order collected",
 };
-export const sameCounter = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** One way to compare counter names: "Counter 3", "counter3" and "3" are the same. hz_counter_key in the database does the same. */
+export function counterKey(name: string | null | undefined) {
+  const key = (name ?? "").toLowerCase().replace(/[\s._#-]+/g, "");
+  const number = /^(?:counter)?([0-9]+)$/.exec(key)?.[1];
+  return !key ? "counter1" : number ? `counter${number.replace(/^0+(?=.)/, "")}` : key;
+}
+export const sameCounter = (a: string | null | undefined, b: string | null | undefined) => counterKey(a) === counterKey(b);

@@ -79,6 +79,8 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
   const q = search.trim().toLocaleLowerCase();
   const shown = (staff ?? []).filter((member) => !q || `${member.full_name} ${member.staff_code} ${member.email} ${member.counter}`.toLocaleLowerCase().includes(q));
   const active = staff?.filter((member) => member.status === "active").length ?? 0;
+  // Paid orders of these counters reach only the owner until somebody is assigned.
+  const uncovered = !staff?.length ? [] : counters.filter((name) => !staff.some((member) => member.status === "active" && sameCounter(member.counter, name)));
 
   return (
     <section className="co-staff" aria-label="Staff Management">
@@ -89,6 +91,7 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
         <button type="button" className="co-primary" onClick={() => { setNotice(null); setEditing("new"); }}><UserPlus aria-hidden="true" /> Add staff</button>
       </div>
       {notice && <p className="co-notice" role={notice.bad ? "alert" : "status"}>{notice.text}</p>}
+      {uncovered.length > 0 && <p className="co-notice" role="status"><b data-no-translate>{uncovered.join(", ")}</b>{": "}<span>No active staff here, so only you see these orders. Choose Edit on a staff member to change their counter.</span></p>}
       {failed && <p className="co-notice" role="alert">Staff accounts could not be loaded. <button type="button" className="co-link" onClick={() => void load()}>Try again</button></p>}
       {!staff ? !failed && <p className="co-loading" role="status">Staff accounts are loading.</p>
         : !staff.length ? <div className="co-card co-empty"><Users aria-hidden="true" /><p>No staff yet.</p><span>Add your first staff member. Their login is emailed to them.</span></div>
@@ -105,6 +108,7 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
               <div><dt>Last login</dt><dd>{member.last_sign_in_at ? <span data-no-translate>{orderTime(member.last_sign_in_at)}</span> : "Never"}</dd></div>
               <div className="is-wide"><dt>Email</dt><dd data-no-translate>{member.email.split("@")[0]}<wbr />@{member.email.split("@")[1]}</dd></div>
             </dl>
+            {member.status === "active" && counters.length > 0 && !counters.some((name) => sameCounter(name, member.counter)) && <p className="co-staff-hint">No dish on your menu is served at this counter, so no orders arrive here.</p>}
             {member.status !== "revoked" && <div className="co-staff-actions">
               <button type="button" className="co-outline" disabled={busy === member.id} onClick={() => { setNotice(null); setEditing(member); }}><Pencil aria-hidden="true" /> Edit</button>
               <button type="button" className="co-outline" disabled={busy === member.id} onClick={() => resetCode(member)}><KeyRound aria-hidden="true" /> Reset code</button>

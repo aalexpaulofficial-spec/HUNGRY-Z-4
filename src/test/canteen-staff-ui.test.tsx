@@ -163,6 +163,18 @@ describe("staff dashboard", () => {
     expect(screen.getAllByText("Parcel").length).toBeGreaterThan(0);
   });
 
+  it("keeps a paid order that arrives live while an older list is still loading", async () => {
+    m.tables = { orders: [] };
+    board();
+    await waitFor(() => expect(m.handlers.some((h) => h.table === "orders")).toBe(true));
+    m.tables = { orders: [{ ...order, counter: "counter1" }] };
+    m.handlers.find((h) => h.table === "orders")!.run({ eventType: "UPDATE", new: { ...order, counter: "counter1" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Awaiting Collection/ }));
+    expect(await screen.findByText("HG-AB5")).toBeInTheDocument();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.getByText("HG-AB5")).toBeInTheDocument();
+  });
+
   it("checks access again at once when the owner deactivates the account", async () => {
     board();
     await waitFor(() => expect(m.handlers.some((h) => h.table === "canteen_staff")).toBe(true));
@@ -190,6 +202,20 @@ describe("staff management for owners", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     await waitFor(() => expect(document.body.textContent).not.toContain("TESTPW9"));
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("TESTPW9");
+  });
+
+  it("tells the owner which counter has no staff, and moves a worker there", async () => {
+    m.update.mockResolvedValue({ ok: true });
+    panel();
+    const warning = await screen.findByText(/No active staff here/);
+    expect(warning.parentElement).toHaveTextContent("Counter 2");
+    expect(warning.parentElement).not.toHaveTextContent("Counter 1");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    type("Assigned counter", "Counter 2");
+    m.tables = { canteen_staff: [{ ...member, counter: "Counter 2" }] };
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(m.update).toHaveBeenCalledWith({ data: { id: "s1", name: "Ravi", email: "ravi@example.com", counter: "Counter 2" } }));
+    await waitFor(() => expect(screen.getByText(/No active staff here/).parentElement).toHaveTextContent("Counter 1"));
   });
 
   it("deactivates, revokes and resets only after a confirmation", async () => {

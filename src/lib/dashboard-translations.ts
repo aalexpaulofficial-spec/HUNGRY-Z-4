@@ -539,6 +539,8 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["Choose a counter.", "काउंटर चुनें।", "ಕೌಂಟರ್ ಆಯ್ಕೆಮಾಡಿ."],
   ["Another counter", "दूसरा काउंटर", "ಬೇರೆ ಕೌಂಟರ್"],
   ["Counter name", "काउंटर का नाम", "ಕೌಂಟರ್ ಹೆಸರು"],
+  ["No active staff here, so only you see these orders. Choose Edit on a staff member to change their counter.", "यहाँ कोई सक्रिय स्टाफ़ नहीं है, इसलिए ये ऑर्डर केवल आपको दिखते हैं। काउंटर बदलने के लिए स्टाफ़ सदस्य पर संपादित करें चुनें।", "ಇಲ್ಲಿ ಸಕ್ರಿಯ ಸಿಬ್ಬಂದಿ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಈ ಆರ್ಡರ್‌ಗಳು ನಿಮಗೆ ಮಾತ್ರ ಕಾಣುತ್ತವೆ. ಕೌಂಟರ್ ಬದಲಾಯಿಸಲು ಸಿಬ್ಬಂದಿಯ ಮೇಲೆ ತಿದ್ದು ಆಯ್ಕೆಮಾಡಿ."],
+  ["No dish on your menu is served at this counter, so no orders arrive here.", "आपके मेन्यू की कोई डिश इस काउंटर पर नहीं मिलती, इसलिए यहाँ ऑर्डर नहीं आते।", "ನಿಮ್ಮ ಮೆನುವಿನ ಯಾವುದೇ ಖಾದ್ಯ ಈ ಕೌಂಟರ್‌ನಲ್ಲಿ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಇಲ್ಲಿಗೆ ಆರ್ಡರ್‌ಗಳು ಬರುವುದಿಲ್ಲ."],
   ["A counter change works at once, also if they are logged in.", "काउंटर तुरंत बदल जाता है, चाहे वे लॉग इन हों।", "ಅವರು ಲಾಗಿನ್ ಆಗಿದ್ದರೂ ಕೌಂಟರ್ ಬದಲಾವಣೆ ತಕ್ಷಣ ಅನ್ವಯಿಸುತ್ತದೆ."],
   ["A Staff ID and a temporary password code are made automatically and emailed to this address.", "स्टाफ़ ID और अस्थायी पासवर्ड कोड अपने आप बनते हैं और इस पते पर ईमेल होते हैं।", "ಸಿಬ್ಬಂದಿ ID ಮತ್ತು ತಾತ್ಕಾಲಿಕ ಪಾಸ್‌ವರ್ಡ್ ಕೋಡ್ ತಾನಾಗಿಯೇ ತಯಾರಾಗಿ ಈ ವಿಳಾಸಕ್ಕೆ ಇಮೇಲ್ ಆಗುತ್ತವೆ."],
   ["Save changes", "बदलाव सेव करें", "ಬದಲಾವಣೆ ಉಳಿಸಿ"],

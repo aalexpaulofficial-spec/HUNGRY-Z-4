@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { PGlite } from "@electric-sql/pglite";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { counterKey } from "@/lib/canteen-staff";
 import { fullDatabase } from "./full-database";
 
 let db: PGlite, customer = "", owner = "", otherOwner = "", admin = "", canteen = "", otherCanteen = "", seq = 0;
@@ -155,6 +156,64 @@ describe("what staff can see", () => {
     expect(await fails(`SELECT hungry_set_staff_status($1,$2,'active')`, [owner, w.id])).toContain("STAFF:revoked");
     expect(await fails(`SELECT hungry_reset_staff_code($1,$2,$3,$4)`, [owner, w.id, SALT, HASH])).toContain("STAFF:revoked");
     expect(await fails(`SELECT hungry_start_staff_session($1,$2,'session-again-1',$3)`, [w.id, w.user, HASH])).toContain("not_active");
+  });
+});
+
+describe("which counter an order goes to", () => {
+  const dish = async (counter: string) => (await q(`INSERT INTO menu_items (canteen_id,name,description,category,price,counter) VALUES ($1,$2,'','Meals',50,$3) RETURNING id`, [canteen, `Dish ${++seq}`, counter]))[0].id as string;
+  /** The real checkout, then the real payment confirmation. */
+  async function buy(lines: [string, number][], method: "razorpay" | "counter") {
+    seq += 1;
+    await q(`UPDATE business_settings SET subscription_required = false`);
+    const total = lines.reduce((sum, [, qty]) => sum + qty * 50, 0);
+    const id = (await q(`SELECT order_id FROM hungry_checkout_order($1,$2,'Asha',$3,'dine_in',$4,$5,NULL,0,$6,$7,'4185',0)`, [customer, canteen, JSON.stringify(lines.map(([d, qty]) => ({ id: d, qty }))), method, total, `idempotency-${seq}-key`, `HG-B${seq}`]))[0].order_id as string;
+    return { id, pay: () => method === "razorpay" ? q(`SELECT hungry_mark_order_paid($1)`, [id]) : q(`SELECT hungry_confirm_counter_payment($1,$2,'4185')`, [id, owner]) };
+  }
+  const counterOf = async (id: string) => (await q(`SELECT counter FROM orders WHERE id=$1`, [id]))[0].counter;
+
+  it.each(["razorpay", "counter"] as const)("is the dish's own counter, and its staff see it once paid (%s)", async (method) => {
+    const three = await worker("Counter 3"), one = await worker("Counter 1");
+    const bought = await buy([[await dish("Counter 3"), 1]], method);
+    expect([await seen(three), await seen(one)]).toEqual([[], []]);
+    await bought.pay();
+    expect(await counterOf(bought.id)).toBe("Counter 3");
+    expect([await seen(three), await seen(one)]).toEqual([[bought.id], []]);
+    await q(`UPDATE orders SET status='ready' WHERE id=$1`, [bought.id]);
+    expect(await seen(three)).toEqual([bought.id]);
+    expect(await collect(one, bought.id)).toContain("not_your_counter");
+    expect(await collect(three, bought.id)).toBe("");
+    expect(await seen(three)).toEqual([bought.id]);
+  });
+  it("is where most of the food is served, whichever dish was added first", async () => {
+    // Several dishes, so the internal ids fall in every order.
+    for (let i = 0; i < 6; i++) expect(await counterOf((await buy([[await dish("Counter 1"), 1], [await dish("counter 3"), 2]], "razorpay")).id)).toBe("counter 3");
+    for (let i = 0; i < 6; i++) expect(await counterOf((await buy([[await dish("Counter 3"), 1], [await dish("Counter 1"), 1]], "razorpay")).id)).toBe("Counter 1");
+  });
+  it("matches however the counter name was typed, in the database and in the app", async () => {
+    const names = ["Counter 3", "counter3", " COUNTER  3 ", "3", "Counter-03", "Counter #3"];
+    for (const name of names) {
+      expect(counterKey(name), name).toBe("counter3");
+      const w = await worker(name); const id = await order({ counter: "Counter 3" });
+      expect(await seen(w), name).toEqual([id]);
+      expect(await collect(w, id), name).toBe("");
+      await db.exec(`DELETE FROM canteen_staff; DELETE FROM orders`);
+    }
+    for (const name of [...names, "Counter 30", "Counter 1", "", "Juice Bar", "juice-bar", "கவுண்டர் 1", "0", "Counter 3A"]) expect((await q(`SELECT hz_counter_key($1) AS k`, [name]))[0].k, name).toBe(counterKey(name));
+    expect(new Set(["Counter 3", "Counter 30", "Counter 1", "Juice Bar", "Counter 3A"].map(counterKey)).size).toBe(5);
+  });
+  it("shows a waiting order as soon as the owner moves a worker to its counter, and hides it from the old one", async () => {
+    const w = await worker("Counter 1"); const here = await order(), there = await order({ counter: "Counter 3" });
+    expect(await seen(w)).toEqual([here]);
+    await q(`SELECT hungry_update_staff($1,$2,'Ravi Kumar','r@x.com','Counter 3')`, [owner, w.id]);
+    expect(await seen(w)).toEqual([there]);
+    expect(await collect(w, here)).toContain("not_your_counter");
+    expect(await collect(w, there)).toBe("");
+  });
+  it("0050 can run again and names counters without staff", async () => {
+    await dish("Counter 7"); await worker("Counter 1");
+    const rows = (await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0050_staff_counter_routing.sql"), "utf8"))).at(-1)!.rows as { part: string; result: string }[];
+    expect(rows.slice(0, 3).map((r) => r.result)).toEqual(["READY", "READY", "READY"]);
+    expect(rows.find((r) => r.part === "Main · Counter 7")!.result).toContain("NO STAFF");
   });
 });
 

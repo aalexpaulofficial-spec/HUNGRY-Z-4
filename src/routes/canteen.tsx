@@ -43,7 +43,7 @@ import { ParcelChargePanel } from "@/components/canteen/ParcelChargePanel";
 import { StaffPanel } from "@/components/canteen/StaffPanel";
 import { StaffDashboard } from "@/components/canteen/StaffDashboard";
 import { StaffCodeForm, StaffLoginForm } from "@/components/canteen/StaffAuth";
-import { STAFF_LOGIN, type StaffAccess } from "@/lib/canteen-staff";
+import { STAFF_LOGIN, counterKey, type StaffAccess } from "@/lib/canteen-staff";
 import { endStaffSession, getStaffAccess } from "@/lib/staff.functions";
 import "@/components/canteen/canteen.css";
 
@@ -678,7 +678,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const menuCategories = ["All", ...Array.from(new Set(menu.map((item) => item.category)))];
   const shownMenu = menu.filter((item) => (menuCategory === "All" || !menuCategories.includes(menuCategory) || item.category === menuCategory) && `${item.name} ${item.category} ${item.description ?? ""}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
   // Every counter that has dishes. Orders go to the counter of their first dish.
-  const staffCounters = [...new Map(menu.map((item) => (item.counter ?? "").trim()).filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const staffCounters = [...new Map(menu.map((item) => (item.counter ?? "").trim()).filter(Boolean).map((name) => [counterKey(name), name])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const pageTitle = sidebarSections.find((item) => item.key === tab)?.label ?? "Dashboard";
 
   useEffect(() => {
@@ -1615,7 +1615,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
                   <label>Category<input name="category" list="dish-categories" defaultValue={editing.category} placeholder="Meals" /></label>
                   <datalist id="dish-categories">{menuCategories.slice(1).map((name) => <option key={name} value={name} />)}</datalist>
                   <label>Preparation minutes<input name="prep_minutes" type="number" min={1} max={180} defaultValue={editing.prep_minutes ?? ""} placeholder="10" /></label>
-                  <label>Counter<input name="counter" defaultValue={editing.counter} placeholder="Counter 1" /></label>
+                  <label>Counter<input name="counter" list="dish-counters" maxLength={30} defaultValue={editing.counter} placeholder="Counter 1" /></label>
+                  <datalist id="dish-counters">{staffCounters.map((name) => <option key={name} value={name} />)}</datalist>
                   <label>Stock (empty = unlimited)<input name="stock" type="number" min={0} max={100000} defaultValue={editing.stock ?? ""} /></label>
                   <label className="is-wide">Tag (optional, e.g. Bestseller)<input name="tag" defaultValue={editing.tag ?? ""} /></label>
                   <label className="is-wide">Description<textarea name="description" defaultValue={editing.description} rows={3} /></label>

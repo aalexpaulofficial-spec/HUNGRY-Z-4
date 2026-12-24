@@ -7,7 +7,7 @@ import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { StaffCodeForm } from "@/components/canteen/StaffAuth";
 import { orderTime } from "@/components/canteen/OrderBoard";
-import type { StaffAccess, StaffCollection } from "@/lib/canteen-staff";
+import { sameCounter, type StaffAccess, type StaffCollection } from "@/lib/canteen-staff";
 import { LanguageMenu, type DashboardLanguage } from "@/lib/dashboard-language";
 import { syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_LABELS } from "@/lib/access";
@@ -82,12 +82,16 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
   }, [menuOpen]);
 
-  const load = useCallback(async () => {
+  /** Counts live changes, so an answer that was already on its way can't put an older state back. */
+  const changes = useRef(0);
+  const load = useCallback(async (): Promise<void> => {
+    const before = changes.current;
     // Row security decides which orders come back: this canteen and this counter only.
     const [result, collected] = await Promise.all([
       supabase.from("orders").select(COLUMNS).eq("canteen_id", staff.canteenId).order("created_at", { ascending: false }).limit(200),
       supabase.from("canteen_order_collections" as never).select("*").order("collected_at", { ascending: false }).limit(200),
     ]);
+    if (changes.current !== before) return load();
     setFailed(!!result.error);
     if (!result.error) setOrders((result.data as unknown as StaffOrder[]).filter(isPaid));
     if (!collected.error) setMine(Object.fromEntries((collected.data as unknown as StaffCollection[]).map((row) => [row.order_id, row])));
@@ -95,11 +99,13 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
 
   useEffect(() => {
     void load();
+    let live = false;
     const channel = supabase.channel(`staff-${staff.staffId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${staff.canteenId}` }, (payload) => {
         const row = payload.new as StaffOrder;
         if (!row?.id) return;
-        const counter = row.counter?.trim().toLowerCase() === staff.counter.trim().toLowerCase();
+        changes.current += 1;
+        const counter = sameCounter(row.counter, staff.counter);
         setOrders((current) => [...(isPaid(row) && counter ? [row] : []), ...(current ?? []).filter((order) => order.id !== row.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 200));
       })
       // Deactivated, revoked, code reset or moved to another counter: ask the server again at once.
@@ -107,14 +113,17 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         const row = payload.new as { status?: string; counter?: string; full_name?: string; must_change_code?: boolean };
         if (row.status !== "active" || row.must_change_code || row.counter !== staff.counter || row.full_name !== staff.name) accessChange.current();
       })
-      .subscribe((status) => { if (status === "SUBSCRIBED") void load(); });
+      .subscribe((status) => { live = status === "SUBSCRIBED"; if (live) void load(); });
     const refresh = () => { if (document.visibilityState === "visible") { accessChange.current(); void load(); } };
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
     // Catches anything a dropped connection missed, and ends the page when the login is over or the owner ended it.
     const timer = window.setInterval(refresh, 45_000);
+    // While the live connection is down, orders are fetched often instead.
+    const backup = window.setInterval(() => { if (!live && document.visibilityState === "visible") void load(); }, 8_000);
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(backup);
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
       void supabase.removeChannel(channel);
