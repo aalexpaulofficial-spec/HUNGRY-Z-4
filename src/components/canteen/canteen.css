@@ -343,7 +343,6 @@ button.co-outline.is-red:hover:not(:disabled) { background: color-mix(in srgb, v
 .hz-owner :is(.rounded-full).rounded-full[class*="h-2"] { border-radius: 99px; }
 
 .co-app .uppercase:not(.hz-template-banner-dashboard *) { letter-spacing: 0; text-transform: none; }
-.co-events-page > * > :is(header, section, div):first-child { border-color: transparent; background: var(--card); box-shadow: var(--co-shadow); }
 
 /* ---------- Menu ---------- */
 .co-menu-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-bottom: 20px; }
@@ -748,7 +747,6 @@ body.hz-owner-auth .back-btn-float { position: absolute; top: 26px; right: 28px;
   :is(html:lang(kn), html:lang(ta), html:lang(ml)) .co-pos-key-cancel { font-size: 10px; line-height: 1.25; white-space: normal; }
   :is(html:lang(ta), html:lang(ml)) .co-choice { grid-template-columns: minmax(0, 1fr); }
 }
-:is(html:lang(kn), html:lang(ta), html:lang(ml)) .hz-faculty-event-stat-grid { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); } :is(html:lang(kn), html:lang(ta), html:lang(ml)) .hz-faculty-event-stat { grid-template-columns: minmax(0, 1fr); } :is(html:lang(kn), html:lang(ta), html:lang(ml)) .hz-faculty-event-stat > strong { grid-column: 1; }
 :is(html:lang(hi), html:lang(kn), html:lang(ta), html:lang(ml)) :is(.co-app, .co-auth, .hz-bill, [role="dialog"]) :not([data-no-translate], [data-no-translate] *) { letter-spacing: normal !important; }
 
 /* ---------- Staff Management (owner) ---------- */

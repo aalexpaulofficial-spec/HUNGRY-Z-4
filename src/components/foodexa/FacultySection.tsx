@@ -3,10 +3,10 @@ import faculty from "@/assets/faculty-campus.jpg";
 import cafeteria from "@/assets/campus-cafeteria.jpg";
 
 const features = [
-  ["Create an event request", "Add the event, venue, date, participant count and a seven-digit access code."],
+  ["Create an event request", "Add the event, venue, date, time, participant count and a picture."],
   ["Choose food and quantities", "Select menu items and send optional instructions to the canteen."],
-  ["Review the quotation", "Ask for changes or approve the canteen’s itemized quote and estimate."],
-  ["Publish after approval", "The canteen confirms and publishes the approved event for token requests."],
+  ["Review the quotation", "Ask for changes or confirm the canteen’s itemized quotation."],
+  ["Published when you confirm", "Your event goes live at once with its own seven-digit access code."],
   ["Track participation and spend", "Follow generated tokens, remaining capacity, estimated budget and recorded expenditure."],
 ];
 

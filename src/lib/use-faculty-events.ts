@@ -8,7 +8,10 @@ export type FacultyEventCard = {
   serial_number: number;
   name: string;
   description: string;
+  category: string;
   event_date: string | null;
+  event_time: string | null;
+  participants: number;
   venue: string;
   event_logo_url: string | null;
 };

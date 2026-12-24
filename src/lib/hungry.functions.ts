@@ -18,6 +18,7 @@ import { canteenLocationSchema } from "@/lib/geo";
 import type { CanteenApplicationStatus } from "@/lib/canteen-owner-flow";
 import { canAccessOwnerCanteen } from "@/lib/canteen-owner-flow";
 import { canEditFacultyEvent, canViewPublishedEventsInCanteen, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
+import { EVENT_CATEGORY_IDS, todayInIndia } from "@/lib/faculty-event-flow";
 import type { Database } from "@/integrations/supabase/types";
 import { generateOwnerCredentialPair, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerCredentialPair } from "@/lib/owner-credentials";
 import {
@@ -146,8 +147,6 @@ export const submitCanteenApplication = createServerFn({ method: "POST" })
     }
   });
 
-/** Event dates are Indian calendar days. */
-const todayInIndia = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
 const eventTokenPrefix = (name: string) => name.match(/[A-Za-z]/)?.[0]?.toUpperCase() ?? "E";
 /** Today's menu price of each dish. Refuses a dish that is not on the menu, or whose name is there twice. */
 async function eventMenuPrices(db: Awaited<ReturnType<typeof admin>>, canteenId: string, names: string[]) {
@@ -161,19 +160,36 @@ async function eventMenuPrices(db: Awaited<ReturnType<typeof admin>>, canteenId:
   }));
 }
 
+const eventCategorySchema = z.enum(EVENT_CATEGORY_IDS);
+const eventTimeSchema = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$/).nullable().default(null);
+const eventBudgetSchema = z.number().int().min(1).max(100000000).nullable().default(null);
+/** What the database refused, in words. */
+const eventProblem = (message: string, words: Record<string, string>, otherwise: string) => words[message.match(/EVENT:([a-z_]+)/)?.[1] ?? ""] ?? otherwise;
+/** A mail problem never undoes what was done. */
+async function mailAboutEvent(eventId: string, what: import("@/lib/event-mail.server").EventMail) {
+  try {
+    const { sendEventMail } = await import("@/lib/event-mail.server");
+    await sendEventMail(eventId, what);
+  } catch (error) {
+    console.error("[events] could not send email", error instanceof Error ? error.message : error);
+  }
+}
 const eventFoodQuantities = z.record(z.string().trim().min(1).max(120), z.number().int().min(0).max(100000));
 export const createFacultyEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
+    category: eventCategorySchema.default("other"),
     name: z.string().trim().min(2).max(120),
-    eventCode: z.string().regex(/^[0-9]{7}$/),
     description: z.string().trim().max(1000).default(""),
     eventDate: z.string().date(),
+    eventTime: eventTimeSchema,
+    facultyBudget: eventBudgetSchema,
     venue: z.string().trim().min(2).max(200),
     foodRequestMessage: z.string().trim().max(500).default(""),
+    customFoodRequest: z.string().trim().max(500).default(""),
     initialCapacity: z.number().int().min(1).max(9999),
     foodRequirements: z.record(z.string().trim().min(1).max(120), z.number().int().min(1).max(100000)).default({}),
-  }).refine((data) => Object.keys(data.foodRequirements).length > 0 || data.foodRequestMessage.trim().length > 0, {
+  }).refine((data) => Object.keys(data.foodRequirements).length > 0 || !!data.foodRequestMessage || !!data.customFoodRequest, {
     message: "Select at least one food item or enter a message to the canteen.",
     path: ["foodRequirements"],
   }).parse(input))
@@ -190,17 +206,21 @@ export const createFacultyEvent = createServerFn({ method: "POST" })
       canteen_id: profile.current_canteen_id,
       name: data.name,
       description: data.description,
+      category: data.category,
       event_date: data.eventDate,
+      event_time: data.eventTime,
+      faculty_budget: data.facultyBudget,
       venue: data.venue,
       food_request_message: data.foodRequestMessage,
+      custom_food_request: data.customFoodRequest,
       food_requirements: data.foodRequirements,
-      event_code: data.eventCode,
       token_prefix: eventTokenPrefix(data.name),
       initial_capacity: data.initialCapacity,
       approved_capacity: data.initialCapacity,
       status: "requested",
     }).select("id,event_code,serial_number").single();
-    if (error || !row) throw new Error(error?.message.includes("faculty_events_event_code_key") ? "That 7-digit Event Code is already in use." : "Could not create the event. Please try again.");
+    if (error || !row) throw new Error("Could not create the event. Please try again.");
+    await mailAboutEvent(row.id, "request");
     return row;
   });
 
@@ -209,8 +229,9 @@ export const createCanteenEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
     canteenId: z.string().uuid(),
+    category: eventCategorySchema.default("other"),
+    eventTime: eventTimeSchema,
     name: z.string().trim().min(2).max(120),
-    eventCode: z.string().regex(/^[0-9]{7}$/),
     description: z.string().trim().max(1000).default(""),
     eventDate: z.string().date(),
     venue: z.string().trim().min(2).max(200),
@@ -229,28 +250,38 @@ export const createCanteenEvent = createServerFn({ method: "POST" })
       canteen_id: canteen.id,
       name: data.name,
       description: data.description,
+      category: data.category,
       event_date: data.eventDate,
+      event_time: data.eventTime,
       venue: data.venue,
       food_requirements: data.food,
       food_confirmation: { quantities: data.food, prices },
       estimated_budget: Object.entries(data.food).reduce((sum, [name, quantity]) => sum + quantity * prices[name]!, 0),
-      event_code: data.eventCode,
       token_prefix: eventTokenPrefix(data.name),
       initial_capacity: data.capacity,
       approved_capacity: data.capacity,
       status: "published",
     }).select("id,event_code,serial_number").single();
-    if (error || !row) throw new Error(error?.message.includes("faculty_events_event_code_key") ? "That 7-digit Event Code is already in use." : "Could not create the event. Please try again.");
+    if (error || !row) throw new Error("Could not create the event. Please try again.");
     return row;
   });
 
 export const completeFacultyEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid() }).parse(input))
+  .inputValidator((input: unknown) => z.object({
+    eventId: z.string().uuid(),
+    /** What was really served. Kept with the event, and used for its final expenditure. */
+    quantities: z.record(z.string().trim().min(1).max(120), z.number().int().min(0).max(999999)).optional(),
+  }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
+    if (data.quantities && Object.keys(data.quantities).length) {
+      const { error: servedError } = await db.rpc("hungry_update_faculty_event_served_quantities", { p_event_id: data.eventId, p_canteen_owner_id: context.userId, p_quantities: data.quantities });
+      if (servedError) throw new Error("Could not save served quantities.");
+    }
     const { error } = await db.rpc("hungry_complete_faculty_event", { p_event_id: data.eventId, p_canteen_owner_id: context.userId });
     if (error) throw new Error("Could not complete this event. Please refresh and try again.");
+    await mailAboutEvent(data.eventId, "completed");
     return { ok: true };
   });
 
@@ -258,11 +289,15 @@ export const updateFacultyEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
     eventId: z.string().uuid(),
+    category: eventCategorySchema.optional(),
+    eventTime: eventTimeSchema.optional(),
+    facultyBudget: eventBudgetSchema.optional(),
     name: z.string().trim().min(2).max(120),
     description: z.string().trim().max(1000),
     eventDate: z.string().date(),
     venue: z.string().trim().min(2).max(200),
     foodRequestMessage: z.string().trim().max(500).default(""),
+    customFoodRequest: z.string().trim().max(500).optional(),
     foodRequirements: eventFoodQuantities.default({}),
     capacity: z.number().int().min(1).max(9999).optional(),
   }).parse(input))
@@ -272,7 +307,7 @@ export const updateFacultyEvent = createServerFn({ method: "POST" })
     if (readError || event?.faculty_user_id !== context.userId) throw new Error("You cannot change this event.");
     if (!canEditFacultyEvent(event)) throw new Error("This event can no longer be changed. Ask the canteen for help.");
     if (data.eventDate !== event.event_date && data.eventDate < todayInIndia()) throw new Error("Choose today or a later date.");
-    const details = { name: data.name, description: data.description, event_date: data.eventDate, venue: data.venue, updated_at: new Date().toISOString() };
+    const details = { name: data.name, description: data.description, event_date: data.eventDate, venue: data.venue, ...(data.category ? { category: data.category } : {}), ...(data.eventTime !== undefined ? { event_time: data.eventTime } : {}), updated_at: new Date().toISOString() };
     let update: Database["public"]["Tables"]["faculty_events"]["Update"] = details;
     if (event.organizer === "canteen") {
       if (data.capacity) {
@@ -284,9 +319,15 @@ export const updateFacultyEvent = createServerFn({ method: "POST" })
     } else {
       const foodRequirements = Object.fromEntries(Object.entries(data.foodRequirements).filter(([, quantity]) => quantity > 0));
       const added = Object.keys(foodRequirements).filter((name) => !Object.hasOwn(event.food_requirements as object, name));
-      if (!Object.keys(foodRequirements).length && !data.foodRequestMessage) throw new Error("Select at least one food item or enter a message to the canteen.");
+      if (!Object.keys(foodRequirements).length && !data.foodRequestMessage && !data.customFoodRequest) throw new Error("Select at least one food item or enter a message to the canteen.");
       if (added.length) await eventMenuPrices(db, event.canteen_id, added);
-      update = { ...details, food_request_message: data.foodRequestMessage, food_requirements: foodRequirements };
+      update = {
+        ...details, food_request_message: data.foodRequestMessage, food_requirements: foodRequirements,
+        ...(data.customFoodRequest !== undefined ? { custom_food_request: data.customFoodRequest } : {}),
+        ...(data.facultyBudget !== undefined ? { faculty_budget: data.facultyBudget } : {}),
+        // Nothing is confirmed yet, so the number of people is still open.
+        ...(data.capacity ? { initial_capacity: data.capacity, approved_capacity: data.capacity } : {}),
+      };
     }
     const { data: saved, error } = await db.from("faculty_events").update(update).eq("id", data.eventId).eq("status", event.status).select("id").maybeSingle();
     if (error || !saved) throw new Error("Could not update the event.");
@@ -298,21 +339,22 @@ export const deleteFacultyEvent = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: event, error: readError } = await db.from("faculty_events").select("id,faculty_user_id,archived_at").eq("id", data.eventId).maybeSingle();
+    const { data: event, error: readError } = await db.from("faculty_events").select("id,faculty_user_id,organizer,status,archived_at").eq("id", data.eventId).maybeSingle();
     if (readError || event?.faculty_user_id !== context.userId) throw new Error("You cannot delete this event.");
     if (event.archived_at) return { deleted: true };
     const archivedAt = new Date().toISOString();
     const { data: archived, error } = await db.from("faculty_events").update({ archived_at: archivedAt, status: "closed", updated_at: archivedAt }).eq("id", data.eventId).eq("faculty_user_id", context.userId).is("archived_at", null).select("id").maybeSingle();
     if (error || !archived) throw new Error("Could not delete this event. Please refresh and try again.");
+    if (event.organizer === "faculty" && !["closed", "rejected"].includes(event.status)) await mailAboutEvent(data.eventId, "cancelled");
     return { deleted: true };
   });
 
 export const updateFacultyEventLogo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid(), imagePath: z.string().min(1).max(300) }).parse(input))
+  .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid(), imagePath: z.string().min(1).max(300).nullable() }).parse(input))
   .handler(async ({ data, context }) => {
     const prefix = `${context.userId}/${data.eventId}/`;
-    if (!data.imagePath.startsWith(prefix) || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|avif)$/.test(data.imagePath)) {
+    if (data.imagePath !== null && (!data.imagePath.startsWith(prefix) || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|jpeg|png|webp|avif)$/.test(data.imagePath))) {
       throw new Error("Invalid faculty event logo path.");
     }
     const db = await admin();
@@ -361,6 +403,7 @@ export const reviewFacultyEventRequest = createServerFn({ method: "POST" })
       p_note: data.note,
     });
     if (error) throw new Error(error.message.includes("EVENT:not_canteen_owner") ? "You cannot review this event." : "This event request was already handled.");
+    if (result === "rejected") await mailAboutEvent(data.eventId, "declined");
     return { status: result };
   });
 
@@ -381,7 +424,11 @@ export const submitFacultyEventQuotation = createServerFn({ method: "POST" })
       p_prices: data.prices,
       p_note: data.note,
     });
-    if (error) throw new Error(error.message.replace("EVENT:", ""));
+    if (error) throw new Error(eventProblem(error.message, {
+      quotation_not_allowed: "This quotation was already sent or the event has changed.", not_canteen_owner: "You cannot review this event.",
+      invalid_quotation: "Check the name, quantity and price of every dish.", quotation_too_large: "The total of this quotation is too high.",
+    }, "Could not send this quotation."));
+    await mailAboutEvent(data.eventId, "quotation");
     return { estimatedBudget: budget as number };
   });
 
@@ -396,7 +443,10 @@ export const reviewFacultyEventQuotation = createServerFn({ method: "POST" })
       p_approve: data.approve,
       p_note: data.note,
     });
-    if (error) throw new Error(error.message.replace("EVENT:", ""));
+    if (error) throw new Error(eventProblem(error.message, {
+      quotation_not_pending: "This quotation was already answered.", not_faculty_owner: "Only the faculty member who created this event can answer.",
+    }, "Could not update the quotation."));
+    await mailAboutEvent(data.eventId, data.approve ? "confirmed" : "changes");
     return { status: status as string };
   });
 
@@ -410,7 +460,7 @@ export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
     if (profileError || !profile || !canViewPublishedEventsInCanteen(profile.role, profile.current_canteen_id, data.canteenId)) {
       throw new Error("Events are for faculty members of this canteen.");
     }
-    const { data: rows, error } = await db.from("faculty_events").select("id,serial_number,name,description,event_date,venue,event_logo_path")
+    const { data: rows, error } = await db.from("faculty_events").select("id,serial_number,name,description,category,event_date,event_time,venue,approved_capacity,event_logo_path")
       .eq("canteen_id", data.canteenId).eq("status", "published").is("archived_at", null)
       .order("event_date").order("created_at");
     if (error) throw new Error("Could not load published events. Please try again.");
@@ -425,8 +475,11 @@ export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
         serial_number: row.serial_number,
         name: row.name,
         description: row.description,
+        category: row.category,
         event_date: row.event_date,
+        event_time: row.event_time,
         venue: row.venue,
+        participants: row.approved_capacity,
         event_logo_url: eventLogoUrl,
       };
     }));
@@ -444,14 +497,14 @@ export const verifyFacultyEventAccessCode = createServerFn({ method: "POST" })
     }
 
     const { data: event, error: eventError } = await db.from("faculty_events")
-      .select("id,canteen_id,faculty_user_id,name,serial_number,description,event_date,venue,approved_capacity,event_logo_path")
+      .select("id,canteen_id,faculty_user_id,name,serial_number,description,category,event_date,event_time,venue,approved_capacity,event_logo_path")
       .eq("id", data.eventId).eq("event_code", data.eventCode).eq("canteen_id", profile.current_canteen_id)
       .eq("status", "published").is("archived_at", null).maybeSingle();
     if (eventError || !event) throw new Error("Invalid Event Access Code. Check the 7-digit code and try again.");
 
     const [tokensResult, tokenCountResult, requestsResult] = await Promise.all([
       db.from("faculty_event_tokens").select("id,token_number,status")
-        .eq("event_id", event.id).eq("customer_id", context.userId).neq("status", "cancelled").order("sequence_number"),
+        .eq("event_id", event.id).eq("customer_id", context.userId).eq("distributed", false).neq("status", "cancelled").order("sequence_number"),
       db.from("faculty_event_tokens").select("id", { count: "exact", head: true })
         .eq("event_id", event.id).neq("status", "cancelled"),
       db.from("faculty_event_token_requests").select("requested_count").eq("event_id", event.id).eq("status", "pending"),
@@ -473,7 +526,9 @@ export const verifyFacultyEventAccessCode = createServerFn({ method: "POST" })
       name: event.name,
       serial_number: event.serial_number,
       description: event.description,
+      category: event.category,
       event_date: event.event_date,
+      event_time: event.event_time,
       venue: event.venue,
       approved_capacity: event.approved_capacity,
       issued_tokens: issuedTokens,
@@ -495,7 +550,7 @@ export const getPublicFacultyEventTokenDetails = createServerFn({ method: "GET" 
       .eq("id", data.tokenId).maybeSingle();
     if (tokenError || !token) throw new Error("This event token could not be found.");
     const [{ data: event, error: eventError }, { data: canteen, error: canteenError }] = await Promise.all([
-      db.from("faculty_events").select("id,name,serial_number,description,event_date,venue,event_logo_path")
+      db.from("faculty_events").select("id,name,serial_number,description,category,event_date,event_time,venue,status,event_logo_path")
         .eq("id", token.event_id).maybeSingle(),
       db.from("canteens").select("name").eq("id", token.canteen_id).maybeSingle(),
     ]);
@@ -512,7 +567,10 @@ export const getPublicFacultyEventTokenDetails = createServerFn({ method: "GET" 
       event_name: event.name,
       event_serial_number: event.serial_number,
       event_description: event.description,
+      event_category: event.category,
+      event_open: event.status === "published",
       event_date: event.event_date,
+      event_time: event.event_time,
       venue: event.venue,
       canteen_name: canteen.name,
       event_logo_url: eventLogoUrl,
@@ -541,6 +599,62 @@ export const issueFacultyEventToken = createServerFn({ method: "POST" })
     const token = (tokens as { token_number: string; approved_capacity: number; issued_tokens: number; tokens_remaining: number; already_issued: boolean }[] | null)?.[0];
     if (!token) throw new Error("Could not generate the event token. Please try again.");
     return { token_number: token.token_number, already_issued: token.already_issued };
+  });
+
+/** The signed-in faculty member's own tokens, with what they need to know on the day. */
+export const listMyFacultyEventTokens = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const db = await admin();
+    const { data: tokens, error } = await db.from("faculty_event_tokens")
+      .select("id,event_id,token_number,status,collected_at,created_at")
+      .eq("customer_id", context.userId).eq("distributed", false).is("order_id", null).order("created_at", { ascending: false }).limit(200);
+    if (error) throw new Error("Could not load your tokens. Please try again.");
+    if (!tokens.length) return [];
+    const { data: events, error: eventError } = await db.from("faculty_events")
+      .select("id,serial_number,name,category,event_date,event_time,venue,status,archived_at,approved_capacity,event_logo_path,canteen_id").in("id", [...new Set(tokens.map((token) => token.event_id))]);
+    if (eventError) throw new Error("Could not load your tokens. Please try again.");
+    const { data: canteens } = await db.from("canteens").select("id,name").in("id", [...new Set(events.map((event) => event.canteen_id))]);
+    const paths = events.flatMap((event) => event.event_logo_path ?? []);
+    const { data: signed } = paths.length ? await db.storage.from("faculty-event-logos").createSignedUrls(paths, 60 * 60) : { data: [] };
+    return tokens.flatMap((token) => {
+      const event = events.find(({ id }) => id === token.event_id);
+      if (!event) return [];
+      return [{
+        id: token.id, number: token.token_number,
+        state: token.status === "collected" ? "served" as const : token.status === "cancelled" || event.archived_at ? "cancelled" as const : event.status === "published" ? "ready" as const : "ended" as const,
+        served_at: token.collected_at,
+        event: { id: event.id, serial_number: event.serial_number, name: event.name, category: event.category, event_date: event.event_date, event_time: event.event_time, venue: event.venue, participants: event.approved_capacity },
+        canteen: canteens?.find(({ id }) => id === event.canteen_id)?.name ?? "",
+        image: signed?.find(({ path }) => path === event.event_logo_path)?.signedUrl ?? null,
+      }];
+    });
+  });
+
+/** Tokens for the organizer to hand out: always within the places the canteen approved. */
+export const distributeFacultyEventTokens = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid(), count: z.number().int().min(1).max(500) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: made, error } = await db.rpc("hungry_distribute_faculty_event_tokens", { p_event_id: data.eventId, p_organizer_user_id: context.userId, p_count: data.count });
+    if (error) throw new Error(eventProblem(error.message, {
+      full: "There are not enough places left for that many tokens.", not_organizer: "Only the organizer can create tokens for this event.",
+      invalid_or_closed: "This event is no longer open.", four_digit_capacity_limit: "This event has used all of its 9,999 token numbers.",
+    }, "Could not create the tokens. Please try again."));
+    return { made: made as number };
+  });
+
+export const cancelFacultyEventToken = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ tokenId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { error } = await db.rpc("hungry_cancel_faculty_event_token", { p_token_id: data.tokenId, p_organizer_user_id: context.userId });
+    if (error) throw new Error(eventProblem(error.message, {
+      token_not_issued: "This token was already served or cancelled.", not_organizer: "Only the organizer can cancel this token.",
+    }, "Could not cancel this token. Please try again."));
+    return { ok: true };
   });
 
 export const requestAdditionalFacultyEventTokens = createServerFn({ method: "POST" })
@@ -601,7 +715,7 @@ export const updateFacultyEventServedQuantities = createServerFn({ method: "POST
       p_canteen_owner_id: context.userId,
       p_quantities: data.quantities,
     });
-    if (error) throw new Error(error.message.replace("EVENT:", ""));
+    if (error) throw new Error("Could not save served quantities.");
     return { ok: true };
   });
 
@@ -622,7 +736,8 @@ export const publishFacultyEvent = createServerFn({ method: "POST" })
       p_confirmed_food_prices: data.confirmedFoodPrices,
       p_note: data.note,
     });
-    if (error) throw new Error(error.message.replace("EVENT:", ""));
+    if (error) throw new Error("Could not publish this event.");
+    await mailAboutEvent(data.eventId, "confirmed");
     return { status: result };
   });
 

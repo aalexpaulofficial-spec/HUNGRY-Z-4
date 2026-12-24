@@ -18,7 +18,7 @@ export type SearchHit = { key: string; title: string; detail: string; target: Se
 export type SearchGroup = { label: "Pages" | "Settings" | "Food items" | "Online orders" | "Offline POS bills" | "Faculty events"; hits: SearchHit[] };
 
 export type SearchBill = { id: string; createdAt: string; lines: { id: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; paymentMethod: "cash" | "upi" | "card"; paymentStatus: "paid" | "unpaid" };
-export type SearchEvent = { id: string; name: string; event_code: string; venue: string | null; event_date: string | null; status: string };
+export type SearchEvent = { id: string; name: string; event_code: string | null; venue: string | null; event_date: string | null; status: string };
 
 type Place = { title: string; detail: string; words: string; target: SearchTarget };
 export const PAGES: Place[] = [

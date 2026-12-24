@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, MapPin, Ticket, X } from "lucide-react";
+import { Ticket, X } from "lucide-react";
 import { issueFacultyEventToken, verifyFacultyEventAccessCode } from "@/lib/hungry.functions";
 import { useFacultyEvents, type FacultyEventCard } from "@/lib/use-faculty-events";
 import { EventLogoImage } from "@/components/foodexa/FacultyEventLogo";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
 import { EventFacts, EventTicket } from "@/components/foodexa/EventTicket";
-import { formatEventDate, formatFacultyEventSerial } from "@/lib/faculty-event-serial";
+import { EventPicture } from "@/components/events/EventArt";
+import { EventEmpty, EventNote, EventWhen } from "@/components/events/EventParts";
+import { formatFacultyEventSerial } from "@/lib/faculty-event-serial";
 
 type SelectedEvent = Pick<FacultyEventCard, "id" | "serial_number">;
 type EventToken = { id: string; token_number: string; status: string };
@@ -15,7 +17,9 @@ type VerifiedEvent = {
   name: string;
   serial_number: number;
   description: string;
+  category: string;
   event_date: string | null;
+  event_time: string | null;
   venue: string;
   tokens_remaining: number | null;
   is_event_creator: boolean;
@@ -24,7 +28,7 @@ type VerifiedEvent = {
   event_logo_url: string | null;
 };
 
-const TOKEN_STATUS: Record<string, string> = { issued: "Not served yet", collected: "Served" };
+const TOKEN_STATUS: Record<string, string> = { issued: "Ready to use", collected: "Served" };
 
 /** The events a faculty member can take part in: enter the code, then get a token. */
 export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: string; canteenName: string }) {
@@ -107,26 +111,19 @@ export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: stri
     }
   }
 
-  return <section className="hz-published-events is-faculty w-full min-w-0" aria-label="Published faculty events">
-    <div className="hz-customer-section-heading"><p className="hz-customer-eyebrow">PARTICIPATE</p><h2 className="display rd-page-title">Published events</h2><p>Choose an event, verify its 7-digit access code, then create your participation token.</p></div>
-    {loading && <p role="status" className="text-sm text-muted-foreground">Loading events…</p>}
-    {loadingError && <p role="alert" className="rounded-2xl border border-primary/30 bg-primary/10 p-3 text-sm text-primary-bright">{loadingError}</p>}
-    {!loading && !loadingError && events.length === 0 && <div className="hz-events-empty"><span><Ticket aria-hidden="true" /></span><div><h3>No published events yet</h3><p>When the canteen publishes an event, it will appear here. To organize one, use the Plan an event section below.</p></div></div>}
-    {events.length > 0 && <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">{events.map((event) => <article key={event.id} id={`published-${event.id}`} className="rd-event-card min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-5">
-      {event.event_logo_url
-        ? <EventLogoImage src={event.event_logo_url} alt={`${event.name} event image`} />
-        : <div aria-hidden="true" className="grid aspect-[16/10] w-full place-items-center rounded-2xl border border-border bg-ink-soft text-primary"><Ticket className="h-8 w-8" /></div>}
-      <div className="mt-4 flex items-center justify-between gap-2">
-        <span className="text-[10px] font-black tracking-[0.18em] text-primary">{formatFacultyEventSerial(event.serial_number)}</span>
-        <span className="rounded-full border border-border px-2.5 py-1 text-[10px] font-semibold text-muted-foreground">Published event</span>
+  return <section className="hzev-list" aria-label="Published faculty events">
+    {loadingError && <EventNote note={{ ok: false, text: loadingError }} />}
+    {loading && <p role="status" className="hzev-help">Loading events…</p>}
+    {!loading && !loadingError && events.length === 0 && <EventEmpty art="festival" title="No published events yet">When an event at {canteenName} is confirmed, it appears here for every faculty member.</EventEmpty>}
+    {events.length > 0 && <div className="hzev-grid">{events.map((event) => <article key={event.id} id={`published-${event.id}`} className="hzev-card">
+      <EventPicture src={event.event_logo_url} category={event.category} alt={`${event.name} event image`} />
+      <div className="hzev-card-badge"><span className="hzev-pill is-ok">Published</span></div>
+      <div className="hzev-card-body">
+        <h3 data-no-translate>{event.name}</h3>
+        <EventWhen event={event} people={event.participants} />
+        {event.description && <p data-no-translate className="hzev-card-text">{event.description}</p>}
+        <button type="button" onClick={() => { setSelected(event); setAccessCode(""); setError(""); }} aria-label={`View event ${formatFacultyEventSerial(event.serial_number)}`} className="hzev-btn">Get Token</button>
       </div>
-      <h3 data-no-translate className="mt-2 break-words text-lg font-bold leading-tight text-foreground">{event.name}</h3>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
-        {event.event_date && <span className="flex items-center gap-1.5"><CalendarDays className="h-4 w-4 shrink-0 text-primary" />{formatEventDate(event.event_date)}</span>}
-        {event.venue && <span data-no-translate className="flex items-center gap-1.5"><MapPin className="h-4 w-4 shrink-0 text-primary" />{event.venue}</span>}
-      </div>
-      {event.description && <p data-no-translate className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{event.description}</p>}
-      <button type="button" onClick={() => { setSelected(event); setAccessCode(""); setError(""); }} aria-label={`View event ${formatFacultyEventSerial(event.serial_number)}`} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2">View Event</button>
     </article>)}</div>}
 
     {selected && !opened && <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/45 p-3 backdrop-blur-[2px] sm:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialogs(); }}>
@@ -151,13 +148,13 @@ export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: stri
         <header className="ev-head">
           {opened.event_logo_url
             ? <EventLogoImage src={opened.event_logo_url} alt={`${opened.name} event logo`} className="ev-head-image" />
-            : <span className="ev-head-icon" aria-hidden="true"><Ticket className="h-8 w-8" /></span>}
+            : <EventPicture src={null} category={opened.category} alt="" />}
         </header>
         <div className="ev-body">
           <p className="ev-serial">{formatFacultyEventSerial(opened.serial_number)}</p>
           <h3 data-no-translate id="event-dialog-title" className="ev-title">{opened.name}</h3>
           {opened.description && <p data-no-translate className="ev-desc">{opened.description}</p>}
-          <EventFacts date={opened.event_date} venue={opened.venue} canteen={canteenName} />
+          <EventFacts date={opened.event_date} time={opened.event_time} venue={opened.venue} canteen={canteenName} />
           {opened.is_event_creator && opened.tokens_remaining !== null && <p className="ev-places">{opened.tokens_remaining} places remaining</p>}
           {opened.is_event_creator && !opened.capacity_available && opened.my_tokens.length === 0 && <p role="status" className="rd-warn mt-4">This event has reached its token capacity.</p>}
           {opened.my_tokens.length > 0 ? <>

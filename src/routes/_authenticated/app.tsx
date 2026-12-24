@@ -71,7 +71,7 @@ import { LEGAL_DOCUMENTS, privacyPolicy, termsConditions, type LegalDocument, ty
 import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
 import { CanteenHours } from "@/components/foodexa/CanteenHours";
 import { canteenHours, describeTodayHours, type WeeklyHours } from "@/lib/canteen-availability";
-import { FacultyEventSections } from "@/components/foodexa/FacultyEventSections";
+import { FacultyEvents } from "@/components/events/FacultyEvents";
 import { useFacultyEvents, type FacultyEventCard } from "@/lib/use-faculty-events";
 import { formatEventDate } from "@/lib/faculty-event-serial";
 import { SubscribeDialog, SubscriptionPage, useMySubscription, type SubscriptionState } from "@/components/foodexa/Subscription";
@@ -683,7 +683,7 @@ function OrderingApp() {
         <main key={home ? "home" : tab} className={cn("hz-customer-content min-w-0", home && "is-home")}>
           {browsing && !home && !ordering && hoursCard}
           {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={hoursCard} events={isFaculty ? <HomeEvents events={facultyEvents} onOpen={() => goTab("events")} /> : null} />}
-          {tab === "events" && isFaculty && <FacultyEventSections key={canteen.id} canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} focusEventId={notificationEventId} />}
+          {tab === "events" && isFaculty && <FacultyEvents key={canteen.id} canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} focusEventId={notificationEventId} />}
           {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} onBrowse={() => goMenu("All")} />}
           {tab === "scan" && aiVisible && <ScannerTab userId={profile.id} />}
           {tab === "you" && <YouTab subscription={subscription} onSubscription={() => setSubscriptionPage(true)} profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={isFaculty ? () => goTab("events") : undefined} eventCount={facultyEvents.length} />}

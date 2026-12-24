@@ -17,19 +17,17 @@ const person = async (name: string, role: string, at: () => string) => {
   return id;
 };
 type Event = { id: string; event_code: string };
-async function event({ status = "requested", organizer: by = "faculty", capacity = 5, food = { Tea: 5 } as Record<string, number> } = {}): Promise<Event> {
-  seq += 1;
+async function event({ status = "requested", organizer: by = "faculty", capacity = 5, food = { Tea: 5 } as Record<string, number>, code = String(++seq) as string | null } = {}): Promise<Event> {
   return (await q(`INSERT INTO faculty_events (faculty_user_id,canteen_id,name,event_code,token_prefix,event_date,venue,initial_capacity,approved_capacity,food_requirements,food_request_message,organizer,status)
-    VALUES ($1,$2,'Tech Day',$3,'T','2027-01-10','Hall',$4,$4,$5,'',$6,$7) RETURNING id,event_code`, [by === "canteen" ? owner : organizer, canteen, String(seq), capacity, JSON.stringify(food), by, status]))[0];
+    VALUES ($1,$2,'Tech Day',$3,'T','2027-01-10','Hall',$4,$4,$5,'',$6,$7) RETURNING id,event_code`, [by === "canteen" ? owner : organizer, canteen, code, capacity, JSON.stringify(food), by, status]))[0];
 }
 /** Request → accept → quotation → faculty approval → publish. */
+/** From request to confirmation, as the dashboards do it. */
 async function published(food: Record<string, number> = { Tea: 5 }, prices: Record<string, number> = { Tea: 22 }) {
-  const e = await event({ food });
-  await q(`SELECT hungry_review_faculty_event_request($1,$2,true,'')`, [e.id, owner]);
+  const e = await event({ code: null, food });
   await q(`SELECT hungry_submit_faculty_event_quotation($1,$2,$3::jsonb,$4::jsonb,'')`, [e.id, owner, JSON.stringify(food), JSON.stringify(prices)]);
   await q(`SELECT hungry_review_faculty_event_quotation($1,$2,true,'')`, [e.id, organizer]);
-  await q(`SELECT hungry_publish_faculty_event($1,$2,$3::jsonb,$4::jsonb,'')`, [e.id, owner, JSON.stringify(food), JSON.stringify(prices)]);
-  return e;
+  return (await row(e)) as Event;
 }
 const token = (e: Event, who: string, at = canteen) => fails(`SELECT * FROM hungry_issue_faculty_event_token($1,$2,$3,$4)`, [e.id, e.event_code, who, at]);
 const told = async (who: string) => (await q(`SELECT title FROM notifications WHERE recipient_user_id=$1 ORDER BY created_at, id`, [who])).map((n) => n.title as string);
@@ -58,8 +56,8 @@ beforeEach(async () => { await db.exec(`DELETE FROM notifications;`); });
 describe("Faculty Events", () => {
   it("can be set up twice without harm", async () => {
     const e = await published();
-    await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0048_faculty_events_for_faculty_only.sql"), "utf8"));
-    expect((await row(e)).status).toBe("published");
+    await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0054_faculty_events_two.sql"), "utf8"));
+    expect(await row(e)).toMatchObject({ status: "published", event_code: e.event_code });
   });
 
   it("can be created by the server, which numbers it", async () => {
@@ -78,19 +76,21 @@ describe("Faculty Events", () => {
 
   it("tells each person once, at the step that concerns them", async () => {
     await published();
-    expect(await told(organizer)).toEqual(["Event request accepted", "Event quotation ready", "Faculty event published"]);
+    expect(await told(organizer)).toEqual(["Event quotation ready", "Event confirmed"]);
     expect(await told(colleague)).toEqual(["New faculty event"]);
-    expect(await told(owner)).toEqual(["New faculty event request", "Event quotation approved"]);
+    expect(await told(owner)).toEqual(["New faculty event request", "Event confirmed"]);
     for (const who of [student, guest, elsewhere]) expect(await told(who)).toEqual([]);
   });
 
   it("tells the canteen when faculty ask for changes to the quotation", async () => {
-    const e = await event();
-    await q(`SELECT hungry_review_faculty_event_request($1,$2,true,'')`, [e.id, owner]);
+    const e = await event({ code: null });
     await q(`SELECT hungry_submit_faculty_event_quotation($1,$2,'{"Tea":5}'::jsonb,'{"Tea":22}'::jsonb,'')`, [e.id, owner]);
     await q(`SELECT hungry_review_faculty_event_quotation($1,$2,false,'Less')`, [e.id, organizer]);
     expect(await told(owner)).toContain("Event quotation needs changes");
-    expect(await told(organizer)).not.toContain("Event quotation needs changes");
+    expect(await told(organizer)).toEqual(["Event quotation ready", "Quotation change requested"]);
+    await q(`SELECT hungry_submit_faculty_event_quotation($1,$2,'{"Tea":5}'::jsonb,'{"Tea":18}'::jsonb,'')`, [e.id, owner]);
+    expect(await told(organizer)).toContain("Revised quotation ready");
+    expect(await row(e)).toMatchObject({ status: "quotation_received", estimated_budget: 90, event_code: null });
   });
 
   it("shows an event made by the canteen to every faculty member, and to nobody else", async () => {
@@ -143,7 +143,7 @@ describe("Faculty Events", () => {
     await token(e, colleague);
     await db.exec(`DELETE FROM notifications`);
     await q(`UPDATE faculty_events SET archived_at=now() WHERE id=$1`, [e.id]);
-    expect([await told(colleague), await told(owner), await told(organizer), await told(student)]).toEqual([["Event cancelled"], ["Faculty event cancelled"], [], []]);
+    expect([await told(colleague), await told(owner), await told(organizer), await told(student)]).toEqual([["Event cancelled"], ["Faculty event cancelled"], ["Event cancelled"], []]);
   });
 
   it("signals changes to faculty of the canteen without showing events or codes", async () => {
@@ -151,5 +151,83 @@ describe("Faculty Events", () => {
     expect(await as(colleague, `SELECT * FROM faculty_event_signals`)).toHaveLength(1);
     for (const who of [student, guest, elsewhere]) expect(await as(who, `SELECT * FROM faculty_event_signals`)).toHaveLength(0);
     for (const who of [colleague, student, guest]) expect(await as(who, `SELECT id FROM faculty_events`)).toHaveLength(0);
+  });
+
+  it("makes a unique 7-digit code only when the event is confirmed, and keeps a code chosen earlier", async () => {
+    const waiting = await event({ code: null });
+    expect(waiting.event_code).toBeNull();
+    const codes = [(await published()).event_code, (await published()).event_code, (await event({ code: null, organizer: "canteen", status: "published" })).event_code];
+    for (const code of codes) expect(code).toMatch(/^[1-9][0-9]{6}$/);
+    expect(new Set(codes).size).toBe(3);
+    const older = await event({ code: "0000000" });
+    await q(`SELECT hungry_submit_faculty_event_quotation($1,$2,'{"Tea":5}'::jsonb,'{"Tea":22}'::jsonb,'')`, [older.id, owner]);
+    await q(`SELECT hungry_review_faculty_event_quotation($1,$2,true,'')`, [older.id, organizer]);
+    expect((await row(older)).event_code).toBe("0000000");
+  });
+
+  it("still finishes events that were accepted or approved before this version", async () => {
+    const accepted = await event({ status: "accepted" });
+    await q(`SELECT hungry_submit_faculty_event_quotation($1,$2,'{"Tea":5}'::jsonb,'{"Tea":22}'::jsonb,'')`, [accepted.id, owner]);
+    expect((await q(`SELECT hungry_review_faculty_event_quotation($1,$2,true,'') s`, [accepted.id, organizer]))[0].s).toBe("published");
+    const approved = await event({ status: "approved" });
+    await q(`UPDATE faculty_events SET food_confirmation='{"quantities":{"Tea":5},"prices":{"Tea":22}}' WHERE id=$1`, [approved.id]);
+    await q(`SELECT hungry_publish_faculty_event($1,$2,'{"Tea":5}'::jsonb,'{"Tea":22}'::jsonb,'')`, [approved.id, owner]);
+    expect((await row(approved)).status).toBe("published");
+  });
+
+  it("lets only the canteen quote or decline, and only the organizer confirm", async () => {
+    const e = await event({ code: null });
+    const quote = (who: string) => fails(`SELECT hungry_submit_faculty_event_quotation($1,$2,'{"Tea":5}'::jsonb,'{"Tea":22}'::jsonb,'')`, [e.id, who]);
+    expect(await quote(organizer)).toContain("EVENT:not_canteen_owner");
+    expect(await quote(owner)).toBe("");
+    expect(await quote(owner)).toContain("EVENT:quotation_not_allowed");
+    expect(await fails(`SELECT hungry_review_faculty_event_request($1,$2,false,'')`, [e.id, owner])).toContain("EVENT:request_not_pending");
+    for (const who of [owner, colleague, student]) expect(await fails(`SELECT hungry_review_faculty_event_quotation($1,$2,true,'')`, [e.id, who])).toContain("EVENT:not_faculty_owner");
+    await q(`SELECT hungry_review_faculty_event_quotation($1,$2,false,'')`, [e.id, organizer]);
+    expect(await fails(`SELECT hungry_review_faculty_event_request($1,$2,false,'Closed that day')`, [e.id, owner])).toBe("");
+    expect(await row(e)).toMatchObject({ status: "rejected", canteen_note: "Closed that day" });
+    expect(await told(organizer)).toContain("Event request declined");
+  });
+
+  it("lets the organizer hand out tokens within the approved places, and cancel unused ones", async () => {
+    const e = await published();
+    const give = (who: string, count: number) => fails(`SELECT hungry_distribute_faculty_event_tokens($1,$2,$3)`, [e.id, who, count]);
+    for (const who of [colleague, owner, student]) expect(await give(who, 1)).toContain("EVENT:not_organizer");
+    expect(await give(organizer, 0)).toContain("EVENT:invalid_token_count");
+    expect(await give(organizer, 3)).toBe("");
+    // The organizer still has a place of their own, and so does a colleague.
+    for (const who of [organizer, colleague]) expect(await token(e, who)).toBe("");
+    expect(await give(organizer, 1)).toContain("EVENT:full");
+    const tokens = await q(`SELECT id,token_number,distributed,customer_id FROM faculty_event_tokens WHERE event_id=$1 ORDER BY sequence_number`, [e.id]);
+    expect(tokens.map((t) => [t.token_number, t.distributed])).toEqual([["0001", true], ["0002", true], ["0003", true], ["0004", false], ["0005", false]]);
+    const cancel = (id: string, who: string) => fails(`SELECT hungry_cancel_faculty_event_token($1,$2)`, [id, who]);
+    await q(`SELECT hungry_collect_faculty_event_token($1,$2)`, [tokens[0].id, owner]);
+    expect(await cancel(tokens[0].id, organizer)).toContain("EVENT:token_not_issued");
+    expect(await cancel(tokens[4].id, organizer)).toContain("EVENT:token_not_issued");
+    expect(await cancel(tokens[1].id, colleague)).toContain("EVENT:not_organizer");
+    expect(await cancel(tokens[1].id, organizer)).toBe("");
+    expect(await fails(`SELECT hungry_collect_faculty_event_token($1,$2)`, [tokens[1].id, owner])).toContain("EVENT:token_not_issued");
+    expect(await give(organizer, 1)).toBe("");
+    expect((await q(`SELECT token_number FROM faculty_event_tokens WHERE event_id=$1 ORDER BY sequence_number DESC LIMIT 1`, [e.id]))[0].token_number).toBe("0006");
+    expect((await q(`SELECT actor_id FROM faculty_event_audit WHERE event_id=$1 AND action='token_cancelled'`, [e.id]))[0].actor_id).toBe(organizer);
+  });
+
+  it("tells the canteen about changed details, and token holders about a new date or place", async () => {
+    const e = await event({ code: null });
+    await db.exec(`DELETE FROM notifications`);
+    await q(`UPDATE faculty_events SET venue='Library', updated_at=now() WHERE id=$1`, [e.id]);
+    await q(`UPDATE faculty_events SET updated_at=now() WHERE id=$1`, [e.id]);
+    expect(await told(owner)).toEqual(["Event details changed"]);
+    const own = await event({ organizer: "canteen", status: "published" });
+    await token(own, colleague);
+    await db.exec(`DELETE FROM notifications`);
+    await q(`UPDATE faculty_events SET event_date='2027-02-01', event_time='16:30', updated_at=now() WHERE id=$1`, [own.id]);
+    expect((await q(`SELECT body FROM notifications WHERE recipient_user_id=$1`, [colleague]))[0].body).toBe("Tech Day is now on 1 Feb 2027, 4:30 PM at Hall.");
+    expect(await told(organizer)).toEqual([]);
+  });
+
+  it("keeps the new functions away from the browser", async () => {
+    const open = await q(`SELECT proname FROM pg_proc WHERE proname IN ('hungry_distribute_faculty_event_tokens','hungry_cancel_faculty_event_token','hungry_submit_faculty_event_quotation','hungry_review_faculty_event_quotation','hungry_review_faculty_event_request','hungry_issue_faculty_event_token') AND (has_function_privilege('authenticated', oid, 'execute') OR has_function_privilege('anon', oid, 'execute'))`);
+    expect(open).toEqual([]);
   });
 });

@@ -21,7 +21,7 @@ import { isStandaloneApp } from "@/lib/pwa-install";
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
 import { CanteenAnalytics, type AnalyticsOrder } from "@/components/foodexa/CanteenAnalytics";
 import { OfflinePOSAnalytics } from "@/components/foodexa/OfflinePOSAnalytics";
-import { EventCapacityPanel } from "@/components/foodexa/EventCapacityPanel";
+import { OwnerEvents } from "@/components/events/OwnerEvents";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -555,13 +555,14 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
   }, [profileOpen]);
+  const [focusEvent, setFocusEvent] = useState<{ id: string } | null>(null);
   useEffect(() => {
     if (notificationOrderId) {
       setTab("orders");
       setSelectedOrderId(notificationOrderId);
     } else if (notificationEventId) {
       setTab("events");
-      revealRecord(`event-${notificationEventId}`);
+      setFocusEvent({ id: notificationEventId });
     }
   }, [notificationEventId, notificationOrderId, setTab]);
   const [err, setErr] = useState("");
@@ -726,7 +727,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     if (target.type === "food") { selectSection("menu"); setMenuCategory("All"); revealRecord(`dish-${target.id}`); return; }
     if (target.type === "held") { selectSection("pos"); revealRecord(`held-${target.id}`); return; }
     if (target.type === "bill") { selectSection("pos"); setFoundBill(target.bill); revealRecord(`bill-${target.bill.id}`); return; }
-    if (target.type === "event") { selectSection("events"); revealRecord(`event-${target.id}`); return; }
+    if (target.type === "event") { selectSection("events"); setFocusEvent({ id: target.id }); return; }
     if (target.type === "order") {
       const { order } = target;
       setOrders((current) => current.some((row) => row.id === order.id) ? current : [...current, order]);
@@ -824,7 +825,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     }
     const [capacityRequests, facultyEvents] = await Promise.all([
       supabase.from("faculty_event_capacity_requests").select("id", { count: "exact", head: true }).in("event_id", eventIds).eq("status", "pending"),
-      supabase.from("faculty_events").select("id", { count: "exact", head: true }).eq("canteen_id", canteen.id).in("status", ["requested", "changes_requested", "approved"]),
+      supabase.from("faculty_events").select("id", { count: "exact", head: true }).eq("canteen_id", canteen.id).in("status", ["requested", "accepted", "changes_requested", "approved"]),
     ]);
     if (!capacityRequests.error && !facultyEvents.error) {
       setPendingEventRequests((capacityRequests.count ?? 0) + (facultyEvents.count ?? 0));
@@ -1580,7 +1581,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             {analyticsMode === "online" ? <CanteenAnalytics canteenId={canteen.id} canteenName={canteen.name} liveOrders={orders as AnalyticsOrder[]} /> : <OfflinePOSAnalytics canteenId={canteen.id} canteenName={canteen.name} sales={posState.completed} />}
           </section>
         ) : tab === "events" ? (
-          <div className="co-events-page"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} userId={ownerUserId} /></div>
+          <div className="co-events-page"><OwnerEvents canteenId={canteen.id} canteenName={canteen.name} userId={ownerUserId} focus={focusEvent} /></div>
         ) : tab === "staff" ? (
           <StaffPanel canteenId={canteen.id} counters={staffCounters} search={search} />
         ) : tab === "menu" ? (

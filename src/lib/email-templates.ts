@@ -30,7 +30,14 @@ export type EmailKind =
   | "account_deleted"
   | "subscription_paid"
   | "staff_welcome"
-  | "staff_code_reset";
+  | "staff_code_reset"
+  | "event_request"
+  | "event_quotation"
+  | "event_changes"
+  | "event_confirmed"
+  | "event_declined"
+  | "event_cancelled"
+  | "event_completed";
 
 export type EmailContent = { subject: string; text: string; html: string };
 
@@ -389,3 +396,58 @@ export function staffAccountEmail(kind: "welcome" | "reset", d: { staffName: str
       `<p>Hi <b>${esc(d.staffName)}</b>,</p><p>${esc(intro)}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0;border-top:1px solid #f2eded;border-bottom:1px solid #f2eded">${row("Staff name", d.staffName)}${row("Canteen", d.canteenName)}${row("Assigned counter", d.counter)}</table><p><b>Staff ID</b></p>${ownerCode(esc(d.staffId))}<p><b>Temporary Staff Password Code</b></p>${ownerCode(esc(d.code))}${canteenButton(link.url, link.label)}${first ? listed("Install the app", install) : ""}${listed("How to log in", steps)}<p style="color:#8a8485;font-size:13px">${esc(safety)}</p>`, d.counter),
   };
 }
+
+/* ---------------- Faculty Events ---------------- */
+export type EventEmailData = {
+  facultyName: string; canteenName: string; eventId: string; serial: string; name: string; category: string; date: string; time: string; venue: string; people: number;
+  request: string; food: { name: string; qty: number; price?: number }[]; budget: number | null; total: number; code: string | null; facultyNote: string; canteenNote: string;
+  tokensServed: number; tokensIssued: number;
+};
+const eventRows = (d: EventEmailData): [string, string, true?][] => [
+  ["Event", d.name], ["Number", d.serial], ["Kind", d.category], ["Date", [d.date, d.time].filter(Boolean).join(", ")], ["Venue", d.venue], ["Participants", String(d.people)],
+];
+const inRupees = (amount: number) => `₹${amount.toLocaleString("en-IN")}`;
+/** Written once for both sides: `rows` is the summary, `food` its dishes, and each side keeps its own design. */
+function eventEmail(d: EventEmailData, to: "faculty" | "canteen", e: { subject: string; title: string; intro: string; button: string; rows?: [string, string, true?][]; food?: EventEmailData["food"]; note?: string; code?: string | null; art?: boolean }): EmailContent {
+  const rows = [...eventRows(d), ...(e.rows ?? [])];
+  const url = `${HUNGRY_Z_SITE_URL}/${to === "faculty" ? "app" : "canteen"}?eventId=${encodeURIComponent(d.eventId)}`;
+  const greeting = to === "faculty" ? `Hi ${d.facultyName},` : `Hello ${d.canteenName},`;
+  const food = e.food ?? [];
+  const line = (item: EventEmailData["food"][number]) => `${item.qty} × ${item.name}${item.price === undefined ? "" : ` (${inRupees(item.price)} each)`}`;
+  const foodHtml = food.length ? `<p style="margin:20px 0 6px"><b>Food</b></p><table role="presentation" style="width:100%;border-collapse:collapse;font-size:15px">${food.map((item) => `<tr><td style="padding:10px 0;border-bottom:1px solid #ededed;overflow-wrap:anywhere">${esc(item.qty)} × ${esc(item.name)}</td><td style="padding:10px 0 10px 12px;border-bottom:1px solid #ededed;text-align:right;white-space:nowrap"><b>${item.price === undefined ? "" : esc(inRupees(item.price * item.qty))}</b></td></tr>`).join("")}</table>` : "";
+  const code = e.code ? to === "faculty" ? codeBlock("Event Access Code", e.code, "Share it only with the faculty members you invite") : ownerCode(esc(e.code)) : "";
+  const body = `<p>${esc(greeting)}</p><p>${esc(e.intro)}</p>${code}${detailRows(rows)}${foodHtml}${e.note ? quote(e.note) : ""}${to === "faculty" ? userButton(url, e.button) : canteenButton(url, e.button)}`;
+  return {
+    subject: e.subject,
+    text: [greeting, "", e.intro, ...(e.code ? ["", `Event Access Code: ${e.code}`] : []), "", ...rows.map(([label, value]) => `${label}: ${value}`), ...(food.length ? ["", "Food:", ...food.map((item) => `- ${line(item)}`)] : []), ...(e.note ? ["", e.note] : []), "", `${e.button}: ${url}`, "", "— Team HUNGRY Z"].join("\n"),
+    html: to === "faculty" ? userWrap(esc(e.title), body, e.art) : canteenWrap(esc(e.title), body),
+  };
+}
+export const eventRequestEmail = (d: EventEmailData) => eventEmail(d, "canteen", {
+  subject: `New event request: ${d.name}`, title: "New event request", intro: `${d.facultyName} is planning an event and asks for your quotation.`, button: "Prepare Quotation",
+  rows: d.budget ? [["Faculty budget", inRupees(d.budget)]] : [], food: d.food, note: d.request,
+});
+export const eventQuotationEmail = (d: EventEmailData) => eventEmail(d, "faculty", {
+  subject: `Quotation for ${d.name}`, title: "Your quotation is ready", intro: `${d.canteenName} can prepare the food for your event. Confirm the quotation to publish the event, or ask for changes.`, button: "Review Quotation",
+  rows: [["Total", inRupees(d.total), true]], food: d.food, note: d.canteenNote,
+});
+export const eventChangesEmail = (d: EventEmailData) => eventEmail(d, "canteen", {
+  subject: `Change the quotation for ${d.name}`, title: "Faculty asked for changes", intro: `${d.facultyName} read your quotation and asks for changes before confirming.`, button: "Revise Quotation",
+  rows: [["Your last total", inRupees(d.total)]], note: d.facultyNote,
+});
+export const eventConfirmedEmail = (d: EventEmailData, to: "faculty" | "canteen") => eventEmail(d, to, {
+  subject: `Confirmed: ${d.name}`, title: "Event confirmed", button: to === "faculty" ? "Manage Tokens" : "View Event",
+  intro: to === "faculty" ? "Your event is confirmed and published. Faculty members open it with the access code below. You can also create tokens and hand them out." : `${d.facultyName} confirmed your quotation. The event is published, and tokens can now be given out.`,
+  rows: [["Total", inRupees(d.total), true]], food: d.food, code: to === "faculty" ? d.code : null, art: to === "faculty",
+});
+export const eventDeclinedEmail = (d: EventEmailData) => eventEmail(d, "faculty", {
+  subject: `Event request declined: ${d.name}`, title: "Request declined", intro: `${d.canteenName} cannot prepare food for this event. You can send a new request with another date or menu.`, button: "Open My Events", note: d.canteenNote,
+});
+export const eventCancelledEmail = (d: EventEmailData, to: "faculty" | "canteen") => eventEmail(d, to, {
+  subject: `Cancelled: ${d.name}`, title: "Event cancelled", button: "Open HUNGRY Z",
+  intro: to === "faculty" ? "You cancelled this event. The canteen and everyone who holds a token have been told." : `${d.facultyName} cancelled this event. Please do not prepare food for it.`,
+});
+export const eventCompletedEmail = (d: EventEmailData) => eventEmail(d, "faculty", {
+  subject: `Completed: ${d.name}`, title: "Event completed", intro: `${d.canteenName} marked your event as completed. This is what was served.`, button: "View Summary",
+  rows: [["Tokens served", `${d.tokensServed} of ${d.tokensIssued}`], ["Final expenditure", inRupees(d.total), true]], food: d.food,
+});

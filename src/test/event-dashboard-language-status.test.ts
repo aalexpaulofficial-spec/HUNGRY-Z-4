@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { eventStatusClass, eventStatusLabel } from "@/components/foodexa/EventCapacityPanel";
 import { localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
 
 afterEach(() => document.body.replaceChildren());
@@ -63,20 +62,5 @@ describe("event dashboard language and status presentation", () => {
         expect(translateDashboardText(label, language), `${language}: ${label}`).not.toBe(label);
       }
     }
-  });
-
-  it("uses consistent requested, accepted, published, rejected and completed status colours", () => {
-    expect(eventStatusLabel("requested")).toBe("PENDING");
-    expect(eventStatusClass("requested")).toContain("border-orange-");
-    expect(eventStatusLabel("accepted")).toBe("ACCEPTED");
-    expect(eventStatusClass("accepted")).toContain("border-emerald-");
-    expect(eventStatusLabel("published")).toBe("ACCEPTED & PUBLISHED");
-    expect(eventStatusClass("published")).toContain("border-emerald-");
-    expect(eventStatusLabel("rejected")).toBe("REJECTED");
-    expect(eventStatusClass("rejected")).toContain("border-red-");
-    expect(eventStatusLabel("cancelled")).toBe("CANCELLED");
-    expect(eventStatusClass("cancelled")).toContain("border-red-");
-    expect(eventStatusLabel("completed")).toBe("COMPLETED");
-    expect(eventStatusClass("completed")).toContain("text-muted-foreground");
   });
 });

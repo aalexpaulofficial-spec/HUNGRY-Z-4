@@ -1,6 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EventLogoCropAdjust, EventLogoImage, createCroppedEventLogoFile } from "@/components/foodexa/FacultyEventLogo";
+import { EventLogoImage, createCroppedEventLogoFile } from "@/components/foodexa/FacultyEventLogo";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -15,27 +15,6 @@ describe("responsive faculty event logos", () => {
     const { container } = render(<EventLogoImage src="/logo" alt={filename} />);
     expect(screen.getByAltText(filename)).toHaveClass("object-cover", "h-full", "w-full");
     expect(container.firstElementChild).toHaveClass("aspect-[16/10]", "w-full", "overflow-hidden", "rounded-2xl");
-  });
-
-  it("offers an adjust preview with zoom, position and drag controls in the 16:10 frame", async () => {
-    const onCropChange = vi.fn();
-    render(<EventLogoCropAdjust src="blob:logo" onCropChange={onCropChange} />);
-    const toggle = screen.getByRole("checkbox", { name: "Adjust event image" });
-    expect(toggle).toBeChecked();
-    await waitFor(() => expect(onCropChange).toHaveBeenLastCalledWith({ zoom: 1.2, x: 0.5, y: 0.5 }));
-
-    const preview = screen.getByRole("img", { name: "Draggable event logo crop preview" });
-    expect(preview).toHaveClass("aspect-[16/10]", "touch-none", "overflow-hidden");
-    expect(preview.querySelector("img")).toHaveClass("object-cover");
-
-    fireEvent.change(screen.getByRole("slider", { name: "Event image zoom" }), { target: { value: "2" } });
-    await waitFor(() => expect(onCropChange).toHaveBeenLastCalledWith(expect.objectContaining({ zoom: 2 })));
-    fireEvent.click(screen.getByRole("button", { name: "Move event image left" }));
-    await waitFor(() => expect(onCropChange).toHaveBeenLastCalledWith(expect.objectContaining({ x: 0.58 })));
-
-    fireEvent.click(toggle);
-    await waitFor(() => expect(onCropChange).toHaveBeenLastCalledWith(null));
-    expect(screen.queryByRole("slider", { name: "Event image zoom" })).not.toBeInTheDocument();
   });
 
   it("creates an adjusted 16:10 derivative while retaining the original file object", async () => {
