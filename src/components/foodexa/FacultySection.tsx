@@ -1,4 +1,5 @@
 import { useGsap } from "./use-gsap";
+import { NewBadge } from "./NewBadge";
 import faculty from "@/assets/faculty-campus.jpg";
 import cafeteria from "@/assets/campus-cafeteria.jpg";
 
@@ -52,7 +53,7 @@ export function FacultySection() {
   return (
     <section id="faculty" ref={ref} className="relative isolate overflow-hidden py-24 sm:py-36">
       <div className="mx-auto max-w-7xl px-5">
-        <p className="mb-8 text-[10px] tracking-[0.34em] text-muted-foreground">FOR FACULTY</p>
+        <p className="mb-8 flex flex-wrap items-center gap-3 text-[10px] tracking-[0.34em] text-muted-foreground"><NewBadge />FACULTY EVENTS</p>
         <div className="grid gap-14 lg:grid-cols-[1fr_1fr] lg:items-end">
           <h2 data-headline className="display text-[clamp(2.6rem,8vw,6.4rem)]">
             {["MADE FOR", "CAMPUS LIFE."].map((l, i) => (
@@ -109,7 +110,7 @@ export function FacultySection() {
             <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent" />
             <figcaption className="absolute bottom-6 left-6">
               <p className="display text-xl">A clear plan for event day.</p>
-              <p className="mt-2 max-w-xs text-[12px] text-muted-foreground">Faculty members get a capacity-limited event token; the canteen verifies each token while serving.</p>
+              <p className="mt-2 max-w-xs text-[12px] text-muted-foreground">Students, faculty and guests get a capacity-limited event token; the canteen verifies each token while serving.</p>
             </figcaption>
           </figure>
         </div>

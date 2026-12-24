@@ -30,7 +30,7 @@ type VerifiedEvent = {
 
 const TOKEN_STATUS: Record<string, string> = { issued: "Ready to use", collected: "Served" };
 
-/** The events a faculty member can take part in: enter the code, then get a token. */
+/** The events anyone at the canteen can take part in: enter the code, then get a token. */
 export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: string; canteenName: string }) {
   const { events, loading, error: loadingError, revision } = useFacultyEvents(canteenId);
   const [selected, setSelected] = useState<SelectedEvent | null>(null);
@@ -114,7 +114,7 @@ export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: stri
   return <section className="hzev-list" aria-label="Published faculty events">
     {loadingError && <EventNote note={{ ok: false, text: loadingError }} />}
     {loading && <p role="status" className="hzev-help">Loading events…</p>}
-    {!loading && !loadingError && events.length === 0 && <EventEmpty art="festival" title="No published events yet">When an event at {canteenName} is confirmed, it appears here for every faculty member.</EventEmpty>}
+    {!loading && !loadingError && events.length === 0 && <EventEmpty art="festival" title="No published events yet">When an event at {canteenName} is confirmed, it appears here for everyone.</EventEmpty>}
     {events.length > 0 && <div className="hzev-grid">{events.map((event) => <article key={event.id} id={`published-${event.id}`} className="hzev-card">
       <EventPicture src={event.event_logo_url} category={event.category} alt={`${event.name} event image`} />
       <div className="hzev-card-badge"><span className="hzev-pill is-ok">Published</span></div>

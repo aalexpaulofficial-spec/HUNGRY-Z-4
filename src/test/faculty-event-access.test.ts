@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { canEditFacultyEvent, canViewPublishedEventsInCanteen } from "@/lib/faculty-event-access";
+import { canCreateFacultyEvent, canEditFacultyEvent, canViewPublishedEventsInCanteen } from "@/lib/faculty-event-access";
 
 const selectedCanteen = "canteen-one";
 
 describe("published event canteen visibility", () => {
-  it("lets faculty members list the published events of their selected canteen", () => {
-    expect(canViewPublishedEventsInCanteen("faculty", selectedCanteen, selectedCanteen)).toBe(true);
+  it.each(["student", "faculty", "guest"])("lets a %s list the published events of their selected canteen only", (role) => {
+    expect(canViewPublishedEventsInCanteen(role, selectedCanteen, selectedCanteen)).toBe(true);
+    expect(canViewPublishedEventsInCanteen(role, selectedCanteen, "canteen-two")).toBe(false);
   });
 
-  it.each(["student", "guest", "canteen_owner", "", null])("never lists events for %s", (role) => {
+  it("lets only faculty create an event", () => {
+    expect(["student", "guest", "faculty", "canteen_owner", "", null].filter(canCreateFacultyEvent)).toEqual(["faculty"]);
+  });
+
+  it.each(["canteen_owner", "", null])("never lists events for %s", (role) => {
     expect(canViewPublishedEventsInCanteen(role as string, selectedCanteen, selectedCanteen)).toBe(false);
   });
 

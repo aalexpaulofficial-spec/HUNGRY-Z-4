@@ -71,9 +71,10 @@ import { LEGAL_DOCUMENTS, privacyPolicy, termsConditions, type LegalDocument, ty
 import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
 import { CanteenHours } from "@/components/foodexa/CanteenHours";
 import { canteenHours, describeTodayHours, type WeeklyHours } from "@/lib/canteen-availability";
-import { FacultyEvents } from "@/components/events/FacultyEvents";
-import { useFacultyEvents, type FacultyEventCard } from "@/lib/use-faculty-events";
-import { formatEventDate } from "@/lib/faculty-event-serial";
+import { EventsPromo } from "@/components/events/EventsPromo";
+import { FacultyEvents, ParticipantEvents } from "@/components/events/FacultyEvents";
+import { canCreateFacultyEvent, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
+import { useFacultyEvents } from "@/lib/use-faculty-events";
 import { SubscribeDialog, SubscriptionPage, useMySubscription, type SubscriptionState } from "@/components/foodexa/Subscription";
 import { isSubscriptionNeeded, subscriptionDate } from "@/lib/subscription-plans";
 import { z } from "zod";
@@ -344,9 +345,11 @@ function OrderingApp() {
     };
   }, [canteenId]);
 
-  // Events are for faculty only. Students and guests never see the section, a link to it or its notices.
-  const isFaculty = profile?.role === "faculty";
-  const { events: facultyEvents } = useFacultyEvents(canteenId, isFaculty);
+  // Students, faculty and guests take part in published events. Only faculty can create one.
+  const isFaculty = canCreateFacultyEvent(profile?.role);
+  const seesEvents = isPublishedEventViewerRole(profile?.role);
+  const { events: facultyEvents } = useFacultyEvents(canteenId, seesEvents);
+  const [chosenEvent, setChosenEvent] = useState<string>();
 
   const userId = profile?.id;
   useRedesignBodyScope();
@@ -546,8 +549,8 @@ function OrderingApp() {
   }
 
   useEffect(() => {
-    if (notificationEventId && isFaculty) setTab("events");
-  }, [notificationEventId, isFaculty, setTab]);
+    if (notificationEventId && seesEvents) setTab("events");
+  }, [notificationEventId, seesEvents, setTab]);
 
   // Opened from a subscription notification or its email.
   useEffect(() => { if (openSubscription) setSubscriptionPage(true); }, [openSubscription]);
@@ -643,10 +646,11 @@ function OrderingApp() {
   const todayHours = ordering && canteen.availability_mode === "open" ? "Taking orders now" : describeTodayHours(canteen, availabilityNow);
   const hoursCard = maintenance ? <p role="status" className="rd-closed-note">{MAINTENANCE_MESSAGE}</p> : <CanteenHours canteen={canteen} now={availabilityNow} />;
   const aiVisible = HUNGRY_AI_VISIBLE && canUseHungryAi(profile.role);
-  const home = tab === "home" || (tab === "scan" && !aiVisible) || (tab === "events" && !isFaculty);
+  const home = tab === "home" || (tab === "scan" && !aiVisible) || (tab === "events" && !seesEvents);
   const browsing = home || tab === "menu" || tab === "saved";
   const pageTitle = tab === "menu" ? (menuCategory === "All" ? "Menu" : menuCategory) : tab === "saved" ? "Favourites" : tab === "orders" ? "My Orders" : tab === "events" ? "Events" : tab === "you" ? "Profile" : "HUNGRY AI";
-  const goTab = (next: Tab) => { setMenuIntent(null); setTab(next); window.scrollTo({ top: 0 }); };
+  const goTab = (next: Tab) => { setMenuIntent(null); setChosenEvent(undefined); setTab(next); window.scrollTo({ top: 0 }); };
+  const openEvents = (eventId?: string) => { goTab("events"); setChosenEvent(eventId); };
   const goMenu = (category?: string, intent: MenuIntent = null) => { setMenuCategory(category ?? "All"); setMenuIntent(intent); setTab("menu"); window.scrollTo({ top: 0 }); };
   const openCart = () => { if (count > 0) setCheckout(true); else goMenu("All"); };
   const cartLabel = count > 0 ? `Cart, ${count} ${count === 1 ? "item" : "items"}, ₹${subtotal}` : "Cart is empty — browse the menu";
@@ -656,7 +660,7 @@ function OrderingApp() {
     { id: "cart", label: "Cart", aria: cartLabel, Icon: ShoppingCart, active: false, badge: count, onClick: openCart },
     { id: "search", label: "Menu", aria: "Search the menu", Icon: Search, active: tab === "menu", onClick: () => goMenu("All", "search") },
     { id: "saved", label: "Saved", aria: "Favourites", Icon: Heart, active: tab === "saved", onClick: () => goTab("saved") },
-    ...(isFaculty ? [{ id: "events", label: "Events", Icon: CalendarDays, active: tab === "events", badge: facultyEvents.length, onClick: () => goTab("events") }] : []),
+    ...(seesEvents ? [{ id: "events", label: "Events", Icon: CalendarDays, active: tab === "events", badge: facultyEvents.length, onClick: () => goTab("events") }] : []),
     { id: "you", label: "Profile", Icon: User, active: tab === "you" || tab === "orders", onClick: () => goTab("you") },
   ];
 
@@ -682,11 +686,12 @@ function OrderingApp() {
 
         <main key={home ? "home" : tab} className={cn("hz-customer-content min-w-0", home && "is-home")}>
           {browsing && !home && !ordering && hoursCard}
-          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={hoursCard} events={isFaculty ? <HomeEvents events={facultyEvents} onOpen={() => goTab("events")} /> : null} />}
-          {tab === "events" && isFaculty && <FacultyEvents key={canteen.id} canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} focusEventId={notificationEventId} />}
+          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={hoursCard} events={seesEvents ? <EventsPromo events={facultyEvents} canCreate={isFaculty} onOpen={openEvents} /> : null} />}
+          {tab === "events" && isFaculty && <FacultyEvents key={canteen.id} canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} focusEventId={chosenEvent ?? notificationEventId} />}
+          {tab === "events" && seesEvents && !isFaculty && <ParticipantEvents key={canteen.id} canteenId={canteen.id} canteenName={canteen.name} focusEventId={chosenEvent ?? notificationEventId} />}
           {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} onBrowse={() => goMenu("All")} />}
           {tab === "scan" && aiVisible && <ScannerTab userId={profile.id} />}
-          {tab === "you" && <YouTab subscription={subscription} onSubscription={() => setSubscriptionPage(true)} profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={isFaculty ? () => goTab("events") : undefined} eventCount={facultyEvents.length} />}
+          {tab === "you" && <YouTab subscription={subscription} onSubscription={() => setSubscriptionPage(true)} profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={seesEvents ? () => goTab("events") : undefined} eventCount={facultyEvents.length} />}
         </main>
 
         <nav aria-label="Main navigation" className="oz-nav">
@@ -705,7 +710,7 @@ function OrderingApp() {
         { Icon: Receipt, label: "My Orders", onClick: () => goTab("orders") },
         { Icon: UtensilsCrossed, label: "Full Menu", onClick: () => goMenu("All") },
         { Icon: Heart, label: "Favourites", onClick: () => goTab("saved") },
-        ...(isFaculty ? [{ Icon: CalendarDays, label: "Faculty Events", badge: facultyEvents.length, onClick: () => goTab("events") }] : []),
+        ...(seesEvents ? [{ Icon: CalendarDays, label: "Faculty Events", badge: facultyEvents.length, onClick: () => goTab("events") }] : []),
         { Icon: BadgeCheck, label: "My Subscription", onClick: () => setSubscriptionPage(true) },
         { Icon: Bell, label: "Notifications", onClick: openNotificationsPanel },
         { Icon: Repeat, label: "Switch Canteen", onClick: () => setSwitching(true) },
@@ -1040,25 +1045,6 @@ function FilterChip({ label, value, onChange, options }: { label: string; value:
 }
 
 /** Home (hero, categories, popular dishes); view="menu" is the dish list and view="saved" the favourites. */
-/** Faculty see what their canteen has published without having to look for it. */
-export function HomeEvents({ events, onOpen }: { events: FacultyEventCard[]; onOpen: () => void }) {
-  return (
-    <section aria-label="Faculty Events">
-      <div className="fx-head"><h2 className="fx-h">Faculty Events</h2><button type="button" onClick={onOpen}>{events.length ? "See All" : "Plan an event"}</button></div>
-      <div className="oz-events">
-        {events.slice(0, 3).map((event) => (
-          <button key={event.id} type="button" onClick={onOpen}>
-            <span className="oz-events-img">{event.event_logo_url ? <img src={event.event_logo_url} alt="" loading="lazy" /> : <CalendarDays aria-hidden="true" />}</span>
-            <span className="min-w-0"><b data-no-translate>{event.name}</b><em>{[event.event_date && formatEventDate(event.event_date), event.venue].filter(Boolean).join(" · ")}</em></span>
-            <ChevronRight aria-hidden="true" />
-          </button>
-        ))}
-        {!events.length && <p>No published events yet. New events from your canteen appear here.</p>}
-      </div>
-    </section>
-  );
-}
-
 export function HomeTab({ menu, canteen, onOpen, onAdd, goMenu, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite, orders = [], onSeeOrders, onOpenOrder, notice, events, cart = [], intent = null, view = "home" }: { menu: MenuItem[]; canteen: Canteen; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string, intent?: MenuIntent) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void; orders?: Order[]; onSeeOrders?: () => void; onOpenOrder?: (o: Order) => void; events?: React.ReactNode; notice?: React.ReactNode; cart?: CartLine[]; intent?: MenuIntent; name?: string; view?: "home" | "menu" | "saved" }) {
   const [q, setQ] = useState("");
   const [foodType, setFoodType] = useState<FoodType>("all");
@@ -2252,7 +2238,7 @@ const aboutHungryZ = {
   title: "About HUNGRY Z",
   intro: "HUNGRY Z is a smart campus food ordering platform. No queues. Save time. Save food.",
   sections: [
-    { title: "What HUNGRY Z does", paragraphs: ["Students, faculty and guests can view the live menu of a participating campus canteen, place an order, pay online through Razorpay or at the counter, follow the preparation countdown and collect their food with a pickup code or QR — without waiting in a queue.", "Faculty can request and manage events with their canteen, and take part in its published events with a token."] },
+    { title: "What HUNGRY Z does", paragraphs: ["Students, faculty and guests can view the live menu of a participating campus canteen, place an order, pay online through Razorpay or at the counter, follow the preparation countdown and collect their food with a pickup code or QR — without waiting in a queue.", "Students, faculty and guests can take part in the events their canteen publishes, with a food token. Only faculty can request and manage an event."] },
     { title: "Verified canteens", paragraphs: ["Canteens are reviewed and approved before they can accept orders. Each canteen manages its own menu, prices, preparation times, availability and order fulfilment."] },
     { title: "Contact", paragraphs: [`For account, order, payment, refund, event or operational help, email ${HUNGRY_SUPPORT_EMAIL}. Website: hungryz.in.`] },
   ],

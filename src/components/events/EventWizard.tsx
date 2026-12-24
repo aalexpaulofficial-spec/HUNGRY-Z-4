@@ -196,7 +196,7 @@ function Review({ draft, image, menu, canteen, canteenName, onEdit }: { draft: E
         {estimate > 0 && <p className="hzev-estimate"><span>At today's menu prices</span><strong data-no-translate>{formatINR(estimate)}</strong></p>}
         {draft.budget && <p className="hzev-estimate"><span>Your budget</span><strong data-no-translate>{formatINR(Number(draft.budget))}</strong></p>}
       </div>
-      <p className="hzev-help">{canteen ? "The event is published at once. Faculty members of your canteen can see it, and it gets its own 7-digit access code." : `${canteenName} gets your request at once and answers with a quotation. The event is published only after you confirm it.`}</p>
+      <p className="hzev-help">{canteen ? "The event is published at once. Everyone at your canteen can see it, and it gets its own 7-digit access code." : `${canteenName} gets your request at once and answers with a quotation. The event is published only after you confirm it.`}</p>
     </div>
   </div>;
 }

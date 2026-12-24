@@ -1,5 +1,10 @@
-/** Events are for faculty accounts only. The database checks this again before it gives out a token. */
+/** Students, faculty and guests take part in published events. The database checks this again before it gives out a token. */
 export function isPublishedEventViewerRole(role: string | null | undefined): boolean {
+  return role === "student" || role === "faculty" || role === "guest";
+}
+
+/** Only faculty plan events. The server and the database both check this again. */
+export function canCreateFacultyEvent(role: string | null | undefined): boolean {
   return role === "faculty";
 }
 

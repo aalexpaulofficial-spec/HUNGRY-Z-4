@@ -28,7 +28,8 @@ vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   storage: { from: () => ({ upload: db.upload, createSignedUrls: db.signed, remove: db.remove }) }, removeChannel: vi.fn(),
 } }));
 
-import { FacultyEvents } from "@/components/events/FacultyEvents";
+import { EventsPromo } from "@/components/events/EventsPromo";
+import { FacultyEvents, ParticipantEvents } from "@/components/events/FacultyEvents";
 import { OwnerEvents } from "@/components/events/OwnerEvents";
 import * as server from "@/lib/hungry.functions";
 
@@ -273,5 +274,43 @@ describe("canteen side", () => {
     db.signed.mockResolvedValue({ data: [{ path, signedUrl: "https://storage.example/signed" }], error: null });
     owner();
     expect(await screen.findByAltText("Science Day event image")).toHaveAttribute("src", "https://storage.example/signed");
+  });
+});
+
+describe("students and guests", () => {
+  it("see published events and their own tokens, and nothing to create or manage", async () => {
+    render(<ParticipantEvents canteenId="c1" canteenName="FLAMES" />);
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["Published Events", "My Tokens"]);
+    expect(screen.getByText("Published list")).toBeInTheDocument();
+    saved(server.listMyFacultyEventTokens, []);
+    press("My Tokens");
+    await waitFor(() => expect(server.listMyFacultyEventTokens).toHaveBeenCalled());
+    expect(screen.queryByText("Published list")).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Create Event|My Events|quotation/i);
+  });
+});
+
+describe("the promotion on the home page", () => {
+  const cards = ["a", "b", "c", "d"].map((id) => ({ id, serial_number: 1, name: `Event ${id}`, description: "", event_date: "2099-01-10", venue: "Hall", event_logo_url: null, category: "seminar" })) as unknown as Parameters<typeof EventsPromo>[0]["events"];
+
+  it("offers creating an event to faculty only", () => {
+    const open = vi.fn();
+    const view = render(<EventsPromo events={[]} canCreate onOpen={open} />);
+    expect(screen.getByText("NEW")).toBeInTheDocument();
+    press("Create Event");
+    expect(open).toHaveBeenLastCalledWith();
+    view.rerender(<EventsPromo events={[]} canCreate={false} onOpen={open} />);
+    expect(screen.getByText("NEW")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create Event" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Explore Events" })).toBeInTheDocument();
+  });
+
+  it("opens the chosen event, and shows three at most", () => {
+    const open = vi.fn();
+    render(<EventsPromo events={cards} canCreate={false} onOpen={open} />);
+    expect(screen.getByText("4 events are open now")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    press(/Event b/);
+    expect(open).toHaveBeenLastCalledWith("b");
   });
 });

@@ -56,7 +56,7 @@ beforeEach(async () => { await db.exec(`DELETE FROM notifications;`); });
 describe("Faculty Events", () => {
   it("can be set up twice without harm", async () => {
     const e = await published();
-    await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0054_faculty_events_two.sql"), "utf8"));
+    for (const file of ["0054_faculty_events_two.sql", "0055_events_for_everyone.sql", "0055_events_for_everyone.sql"]) await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations", file), "utf8"));
     expect(await row(e)).toMatchObject({ status: "published", event_code: e.event_code });
   });
 
@@ -65,13 +65,38 @@ describe("Faculty Events", () => {
     try { expect((await event({ organizer: "canteen", status: "published" })).id).toBeTruthy(); } finally { await db.exec(`RESET ROLE`); }
   });
 
-  it("gives tokens to faculty of that canteen only", async () => {
+  it("gives a token to students, faculty and guests of that canteen, with its code only", async () => {
     const e = await published();
-    for (const who of [student, guest, elsewhere]) expect(await token(e, who)).toContain("EVENT:not_participant");
+    for (const who of [elsewhere, owner]) expect(await token(e, who)).toContain("EVENT:not_participant");
     expect(await token(e, student, other)).not.toBe("");
-    expect(await token(e, colleague)).toBe("");
+    expect(await token({ ...e, event_code: "0000001" }, student)).not.toBe("");
+    for (const who of [colleague, student, guest]) expect(await token(e, who)).toBe("");
     expect(await fails(`SELECT hungry_request_faculty_event_tokens($1,$2,1)`, [e.id, student])).toContain("EVENT:not_participant");
-    expect((await q(`SELECT count(*)::int n FROM faculty_event_tokens WHERE event_id=$1`, [e.id]))[0].n).toBe(1);
+    expect((await q(`SELECT count(*)::int n FROM faculty_event_tokens WHERE event_id=$1`, [e.id]))[0].n).toBe(3);
+  });
+
+  it("lets only faculty of the canteen request an event, and only its owner hold one", async () => {
+    const create = (who: string, by: string) => fails(`INSERT INTO faculty_events (faculty_user_id,canteen_id,name,token_prefix,event_date,venue,initial_capacity,approved_capacity,food_requirements,food_request_message,organizer,status)
+      VALUES ($1,$2,'Try','T','2027-01-10','Hall',5,5,'{"Tea":5}','',$3,'requested')`, [who, canteen, by]);
+    for (const who of [student, guest, elsewhere, owner]) expect(await create(who, "faculty")).toContain("EVENT:not_faculty");
+    for (const who of [student, organizer]) expect(await create(who, "canteen")).toContain("EVENT:not_canteen_owner");
+    expect(await create(organizer, "faculty")).toBe("");
+    for (const who of [student, organizer]) await expect(as(who, `INSERT INTO faculty_events (name) VALUES ('Direct')`)).rejects.toThrow(/permission denied/);
+  });
+
+  it("never lets someone change their own role to faculty", async () => {
+    await as(student, `UPDATE profiles SET role='faculty' WHERE id='${student}'`).catch(() => null);
+    expect((await q(`SELECT role FROM profiles WHERE id=$1`, [student]))[0].role).toBe("student");
+  });
+
+  it("keeps requests and quotations from students, guests and other faculty until the event is published", async () => {
+    const e = await event({ code: null });
+    await q(`SELECT hungry_submit_faculty_event_quotation($1,$2,'{"Tea":5}'::jsonb,'{"Tea":22}'::jsonb,'')`, [e.id, owner]);
+    for (const who of [student, guest, colleague]) {
+      expect(await as(who, `SELECT id FROM faculty_events WHERE id='${e.id}'`)).toEqual([]);
+      expect(await told(who)).toEqual([]);
+    }
+    for (const who of [organizer, owner]) expect(await as(who, `SELECT id FROM faculty_events WHERE id='${e.id}'`)).toHaveLength(1);
   });
 
   it("tells each person once, at the step that concerns them", async () => {
@@ -79,7 +104,8 @@ describe("Faculty Events", () => {
     expect(await told(organizer)).toEqual(["Event quotation ready", "Event confirmed"]);
     expect(await told(colleague)).toEqual(["New faculty event"]);
     expect(await told(owner)).toEqual(["New faculty event request", "Event confirmed"]);
-    for (const who of [student, guest, elsewhere]) expect(await told(who)).toEqual([]);
+    for (const who of [student, guest]) expect(await told(who)).toEqual(["New event at your canteen"]);
+    expect(await told(elsewhere)).toEqual([]);
   });
 
   it("tells the canteen when faculty ask for changes to the quotation", async () => {
@@ -93,10 +119,11 @@ describe("Faculty Events", () => {
     expect(await row(e)).toMatchObject({ status: "quotation_received", estimated_budget: 90, event_code: null });
   });
 
-  it("shows an event made by the canteen to every faculty member, and to nobody else", async () => {
+  it("shows an event made by the canteen to everyone at the canteen, and to nobody else", async () => {
     const e = await event({ organizer: "canteen", status: "published" });
     for (const who of [organizer, colleague]) expect(await told(who)).toEqual(["New faculty event"]);
-    for (const who of [owner, student, guest, elsewhere]) expect(await told(who)).toEqual([]);
+    for (const who of [student, guest]) expect(await told(who)).toEqual(["New event at your canteen"]);
+    for (const who of [owner, elsewhere]) expect(await told(who)).toEqual([]);
     expect(await token(e, organizer)).toBe("");
   });
 
@@ -146,10 +173,10 @@ describe("Faculty Events", () => {
     expect([await told(colleague), await told(owner), await told(organizer), await told(student)]).toEqual([["Event cancelled"], ["Faculty event cancelled"], ["Event cancelled"], []]);
   });
 
-  it("signals changes to faculty of the canteen without showing events or codes", async () => {
+  it("signals changes to everyone at the canteen without showing events or codes", async () => {
     await published();
-    expect(await as(colleague, `SELECT * FROM faculty_event_signals`)).toHaveLength(1);
-    for (const who of [student, guest, elsewhere]) expect(await as(who, `SELECT * FROM faculty_event_signals`)).toHaveLength(0);
+    for (const who of [colleague, student, guest]) expect(await as(who, `SELECT * FROM faculty_event_signals`)).toHaveLength(1);
+    for (const who of [elsewhere]) expect(await as(who, `SELECT * FROM faculty_event_signals`)).toHaveLength(0);
     for (const who of [colleague, student, guest]) expect(await as(who, `SELECT id FROM faculty_events`)).toHaveLength(0);
   });
 

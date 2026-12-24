@@ -18,7 +18,7 @@ export type FacultyEventCard = {
 
 /**
  * The published events of a canteen, kept up to date. The database only signals that something changed;
- * the server then decides what this faculty member may see. `revision` goes up with every signal.
+ * the server then decides what this person may see. `revision` goes up with every signal.
  */
 export function useFacultyEvents(canteenId: string | null | undefined, enabled = true) {
   const [events, setEvents] = useState<FacultyEventCard[]>([]);

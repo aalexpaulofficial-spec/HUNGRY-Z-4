@@ -18,6 +18,27 @@ import { countTokens, saveEventImage, useEventAction, useEventBack, useEventDesk
 import { EventTicket } from "@/components/foodexa/EventTicket";
 import { PublishedEventsTab } from "@/components/foodexa/PublishedEventsTab";
 
+/** Brings the card of one published event into view, as soon as the list has it. */
+function showPublished(eventId: string) {
+  let tries = 0;
+  const look = window.setInterval(() => {
+    const card = document.getElementById(`published-${eventId}`);
+    card?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (card || ++tries > 40) window.clearInterval(look);
+  }, 200);
+  return () => window.clearInterval(look);
+}
+
+/** Students and guests take part in published events. Planning one is for faculty, so nothing here can create or manage. */
+export function ParticipantEvents({ canteenId, canteenName, focusEventId }: { canteenId: string; canteenName: string; focusEventId?: string | undefined }) {
+  const [section, setSection] = useState<"published" | "tokens">("published");
+  useEffect(() => { if (!focusEventId) return; setSection("published"); return showPublished(focusEventId); }, [focusEventId]);
+  return <div className="hzev is-faculty">
+    <nav className="hzev-sections is-two" aria-label="Faculty Events">{SECTIONS.filter(({ id }) => id === "published" || id === "tokens").map(({ id, label, Icon }) => <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => setSection(id as "published" | "tokens")}><span><Icon aria-hidden="true" /></span>{label}</button>)}</nav>
+    {section === "published" ? <PublishedEventsTab canteenId={canteenId} canteenName={canteenName} /> : <MyTokens canteenId={canteenId} onFind={() => setSection("published")} />}
+  </div>;
+}
+
 type Section = "create" | "mine" | "published" | "tokens";
 const SECTIONS = [
   { id: "create", label: "Create Event", Icon: CalendarPlus }, { id: "mine", label: "My Events", Icon: ClipboardList },
@@ -26,7 +47,7 @@ const SECTIONS = [
 type Open = { kind: "new"; category?: EventCategory } | { kind: "edit"; id: string } | { kind: "event"; id: string } | { kind: "sent"; id: string; name: string; warning: string } | null;
 
 /** Everything a faculty member does with events: ask for one, follow it, join others, and keep the tokens. */
-export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: { canteenId: string; canteenName: string; userId: string; focusEventId?: string }) {
+export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: { canteenId: string; canteenName: string; userId: string; focusEventId?: string | undefined }) {
   const desk = useEventDesk(canteenId);
   const [section, setSection] = useState<Section>("create");
   const [open, setOpen] = useState<Open>(null);
@@ -48,12 +69,7 @@ export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: 
     focused.current = focusEventId;
     if (desk.events.some(({ id }) => id === focusEventId)) { setSection("mine"); setOpen({ kind: "event", id: focusEventId }); return; }
     setSection("published");
-    let tries = 0;
-    const look = window.setInterval(() => {
-      const card = document.getElementById(`published-${focusEventId}`);
-      card?.scrollIntoView({ behavior: "smooth", block: "center" });
-      if (card || ++tries > 40) window.clearInterval(look);
-    }, 200);
+    showPublished(focusEventId);
   }, [focusEventId, desk.loading, desk.events]);
 
   const details = (draft: EventDraft) => ({
@@ -234,7 +250,7 @@ function Tokens({ event, desk, canteenName }: { event: EventRow; desk: EventDesk
   }, [printing]);
 
   return <>
-    <div className="hzev-code"><div><small>Event access code</small><strong data-no-translate>{event.event_code}</strong><p>Faculty members open the event with this code and take their own token.</p></div>
+    <div className="hzev-code"><div><small>Event access code</small><strong data-no-translate>{event.event_code}</strong><p>Participants open the event with this code and take their own token.</p></div>
       <button type="button" onClick={() => void run("share", () => share(event.name, `You are invited to ${event.name}${when ? ` on ${when}` : ""} at ${event.venue}. Open Faculty Events in HUNGRY Z and use the access code ${event.event_code}.`, "https://www.hungryz.in/app"), "Could not share the code.")}>{canShare() ? <Share2 aria-hidden="true" /> : <Copy aria-hidden="true" />}{canShare() ? "Share" : "Copy"}</button></div>
     <EventNote note={note} />
     <div className="hzev-panel"><div className="hzev-panel-head"><h3>Live collection</h3></div><TokenNumbers {...counts} /></div>

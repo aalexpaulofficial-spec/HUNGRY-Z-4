@@ -246,7 +246,7 @@ function TokenDesk({ event, desk, counts }: { event: EventRow; desk: EventDesk; 
 
 function OwnCode({ code }: { code: string | null }) {
   const { note, run } = useEventAction();
-  return <><div className="hzev-code"><div><small>Event access code</small><strong data-no-translate>{code}</strong><p>Faculty members open the event with this code and take their own token.</p></div><button type="button" onClick={() => void run("copy", async () => { await navigator.clipboard.writeText(code ?? ""); return "The code is copied."; }, "Could not copy the code.")}><Copy aria-hidden="true" />Copy</button></div><EventNote note={note} /></>;
+  return <><div className="hzev-code"><div><small>Event access code</small><strong data-no-translate>{code}</strong><p>Participants open the event with this code and take their own token.</p></div><button type="button" onClick={() => void run("copy", async () => { await navigator.clipboard.writeText(code ?? ""); return "The code is copied."; }, "Could not copy the code.")}><Copy aria-hidden="true" />Copy</button></div><EventNote note={note} /></>;
 }
 
 /** The last step: what was really served decides the final expenditure. */

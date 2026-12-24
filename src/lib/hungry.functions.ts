@@ -17,7 +17,7 @@ import { couponCodeSchema } from "@/lib/coupons";
 import { canteenLocationSchema } from "@/lib/geo";
 import type { CanteenApplicationStatus } from "@/lib/canteen-owner-flow";
 import { canAccessOwnerCanteen } from "@/lib/canteen-owner-flow";
-import { canEditFacultyEvent, canViewPublishedEventsInCanteen, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
+import { canCreateFacultyEvent, canEditFacultyEvent, canViewPublishedEventsInCanteen, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
 import { EVENT_CATEGORY_IDS, todayInIndia } from "@/lib/faculty-event-flow";
 import type { Database } from "@/integrations/supabase/types";
 import { generateOwnerCredentialPair, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerCredentialPair } from "@/lib/owner-credentials";
@@ -196,7 +196,8 @@ export const createFacultyEvent = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
-    if (profileError || profile?.role !== "faculty" || !profile.current_canteen_id) throw new Error("Join your participating canteen before creating an event.");
+    if (!profileError && profile && !canCreateFacultyEvent(profile.role)) throw new Error("Only faculty members can create an event.");
+    if (profileError || !profile?.current_canteen_id) throw new Error("Join your participating canteen before creating an event.");
     const { data: canteen } = await db.from("canteens").select("id,is_active").eq("id", profile.current_canteen_id).maybeSingle();
     if (!canteen?.is_active) throw new Error("Your participating canteen is unavailable.");
     if (data.eventDate < todayInIndia()) throw new Error("Choose today or a later date.");
@@ -450,7 +451,7 @@ export const reviewFacultyEventQuotation = createServerFn({ method: "POST" })
     return { status: status as string };
   });
 
-/** The published events of a canteen, for its faculty members only. */
+/** The published events of a canteen, for its students, faculty and guests. Never their codes, quotations or budgets. */
 export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ canteenId: z.string().uuid() }).parse(input))
@@ -458,7 +459,7 @@ export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
     if (profileError || !profile || !canViewPublishedEventsInCanteen(profile.role, profile.current_canteen_id, data.canteenId)) {
-      throw new Error("Events are for faculty members of this canteen.");
+      throw new Error("Events are for members of this canteen.");
     }
     const { data: rows, error } = await db.from("faculty_events").select("id,serial_number,name,description,category,event_date,event_time,venue,approved_capacity,event_logo_path")
       .eq("canteen_id", data.canteenId).eq("status", "published").is("archived_at", null)
@@ -493,7 +494,7 @@ export const verifyFacultyEventAccessCode = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
     if (profileError || !profile || !isPublishedEventViewerRole(profile.role) || !profile.current_canteen_id) {
-      throw new Error("Events are for faculty members of this canteen.");
+      throw new Error("Events are for members of this canteen.");
     }
 
     const { data: event, error: eventError } = await db.from("faculty_events")
@@ -583,7 +584,7 @@ export const issueFacultyEventToken = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
-    if (profileError || !profile?.current_canteen_id || !isPublishedEventViewerRole(profile.role)) throw new Error("Events are for faculty members of this canteen.");
+    if (profileError || !profile?.current_canteen_id || !isPublishedEventViewerRole(profile.role)) throw new Error("Events are for members of this canteen.");
     const { data: tokens, error } = await db.rpc("hungry_issue_faculty_event_token", {
       p_event_id: data.eventId,
       p_event_code: data.eventCode,
@@ -601,7 +602,7 @@ export const issueFacultyEventToken = createServerFn({ method: "POST" })
     return { token_number: token.token_number, already_issued: token.already_issued };
   });
 
-/** The signed-in faculty member's own tokens, with what they need to know on the day. */
+/** The signed-in person's own tokens, with what they need to know on the day. */
 export const listMyFacultyEventTokens = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

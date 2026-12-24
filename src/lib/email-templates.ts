@@ -415,7 +415,7 @@ function eventEmail(d: EventEmailData, to: "faculty" | "canteen", e: { subject: 
   const food = e.food ?? [];
   const line = (item: EventEmailData["food"][number]) => `${item.qty} × ${item.name}${item.price === undefined ? "" : ` (${inRupees(item.price)} each)`}`;
   const foodHtml = food.length ? `<p style="margin:20px 0 6px"><b>Food</b></p><table role="presentation" style="width:100%;border-collapse:collapse;font-size:15px">${food.map((item) => `<tr><td style="padding:10px 0;border-bottom:1px solid #ededed;overflow-wrap:anywhere">${esc(item.qty)} × ${esc(item.name)}</td><td style="padding:10px 0 10px 12px;border-bottom:1px solid #ededed;text-align:right;white-space:nowrap"><b>${item.price === undefined ? "" : esc(inRupees(item.price * item.qty))}</b></td></tr>`).join("")}</table>` : "";
-  const code = e.code ? to === "faculty" ? codeBlock("Event Access Code", e.code, "Share it only with the faculty members you invite") : ownerCode(esc(e.code)) : "";
+  const code = e.code ? to === "faculty" ? codeBlock("Event Access Code", e.code, "Share it only with the people you invite") : ownerCode(esc(e.code)) : "";
   const body = `<p>${esc(greeting)}</p><p>${esc(e.intro)}</p>${code}${detailRows(rows)}${foodHtml}${e.note ? quote(e.note) : ""}${to === "faculty" ? userButton(url, e.button) : canteenButton(url, e.button)}`;
   return {
     subject: e.subject,
@@ -437,7 +437,7 @@ export const eventChangesEmail = (d: EventEmailData) => eventEmail(d, "canteen",
 });
 export const eventConfirmedEmail = (d: EventEmailData, to: "faculty" | "canteen") => eventEmail(d, to, {
   subject: `Confirmed: ${d.name}`, title: "Event confirmed", button: to === "faculty" ? "Manage Tokens" : "View Event",
-  intro: to === "faculty" ? "Your event is confirmed and published. Faculty members open it with the access code below. You can also create tokens and hand them out." : `${d.facultyName} confirmed your quotation. The event is published, and tokens can now be given out.`,
+  intro: to === "faculty" ? "Your event is confirmed and published. Students, faculty and guests of your canteen open it with the access code below. You can also create tokens and hand them out." : `${d.facultyName} confirmed your quotation. The event is published, and tokens can now be given out.`,
   rows: [["Total", inRupees(d.total), true]], food: d.food, code: to === "faculty" ? d.code : null, art: to === "faculty",
 });
 export const eventDeclinedEmail = (d: EventEmailData) => eventEmail(d, "faculty", {
