@@ -16,6 +16,11 @@ function CodeField({ id, label, value, onChange, autoComplete, hidden }: { id: s
   );
 }
 
+/** Only the canteen owner can give a new code, so someone who left the job can't get back in. */
+function ForgotCode() {
+  return <details className="co-staff-forgot"><summary>Forgot your code?</summary><p>Ask your canteen owner to open Staff Management and choose Reset code. A new temporary code is emailed to you. Log in with it, then choose your own code.</p></details>;
+}
+
 /** Canteen Staff Login. `onSignedIn` gets the code just used, so a new worker need not type the temporary code again. */
 export function StaffLoginForm({ message = "", onSignedIn }: { message?: string; onSignedIn: (code: string) => void }) {
   const login = useServerFn(loginCanteenStaff);
@@ -45,6 +50,7 @@ export function StaffLoginForm({ message = "", onSignedIn }: { message?: string;
       <CodeField id="staff-login-code" label="Staff Password Code (7 characters)" value={code} onChange={setCode} autoComplete="current-password" hidden />
       {error && <p role="alert">{error}</p>}
       <button type="submit" disabled={busy} className="co-primary">{busy ? "Verifying…" : "Log in as staff"}</button>
+      <ForgotCode />
       <p className="co-staff-hint">Your canteen owner creates your login. It is emailed to you.</p>
     </form>
   );
@@ -71,6 +77,7 @@ export function StaffCodeForm({ current: known = "", staffCode, first, onDone, o
   return (
     <form onSubmit={(event) => void submit(event)} className="co-staff-login">
       {!known && <CodeField id="staff-code-current" label={first ? "Temporary Password Code" : "Current Password Code"} value={current} onChange={setCurrent} autoComplete="current-password" hidden />}
+      {!known && !first && <ForgotCode />}
       <CodeField id="staff-code-new" label="New Password Code" value={next} onChange={setNext} autoComplete="new-password" hidden />
       <CodeField id="staff-code-again" label="New Password Code again" value={again} onChange={setAgain} autoComplete="new-password" hidden />
       <p className="co-staff-hint">7 characters with letters and numbers. Remember it: you need it at every login.</p>

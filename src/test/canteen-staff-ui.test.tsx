@@ -49,6 +49,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("staff login", () => {
+  it("explains what to do with a forgotten code, at login and when changing it", () => {
+    render(<StaffLoginForm onSignedIn={() => {}} />);
+    expect(screen.getByText("Forgot your code?")).toBeInTheDocument();
+    expect(screen.getByText(/^Ask your canteen owner to open Staff Management/)).toBeInTheDocument();
+    cleanup();
+    render(<StaffCodeForm staffCode="KP4RW7T" first={false} onDone={() => {}} onCancel={() => {}} />);
+    expect(screen.getByText("Forgot your code?")).toBeInTheDocument();
+  });
+
   it("signs in with a 7-character Staff ID and Password Code", async () => {
     const done = vi.fn();
     m.login.mockResolvedValue({ accessToken: "a", refreshToken: "r" });

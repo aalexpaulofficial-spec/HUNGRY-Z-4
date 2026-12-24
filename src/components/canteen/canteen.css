@@ -898,6 +898,7 @@ body.hz-owner-auth .back-btn-float { position: absolute; top: 26px; right: 28px;
 .co-staff-order .is-clock dd { display: flex; align-items: center; gap: 7px; color: var(--co-accent-text); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .co-staff-order .is-clock svg { width: 16px; height: 16px; }
 .co-staff-order > button { width: 100%; min-height: 48px; font-size: 14.5px; }
+.co-staff-forgot { font-size: 13.5px; line-height: 1.5; } .co-staff-forgot summary { display: inline-flex; min-height: 44px; align-items: center; cursor: pointer; color: var(--co-accent-text, var(--primary)); font-weight: 600; list-style: none; text-decoration: underline; text-underline-offset: 3px; } .co-staff-forgot summary::-webkit-details-marker { display: none; }
 .co-staff-event .co-staff-customer { justify-content: flex-start; } .co-staff-event .co-staff-customer svg { width: 16px; height: 16px; flex: none; color: var(--co-grey); }
 .co-staff-event form { display: grid; gap: 12px; } .co-staff-event form > button { width: 100%; min-height: 48px; font-size: 14.5px; }
 .co-staff-answer { padding: 14px; border-radius: 8px; background: var(--co-tint); color: var(--co-red); font-size: 15px; font-weight: 700; line-height: 1.4; } .co-staff-answer[data-ok="true"] { background: color-mix(in srgb, var(--co-ok) 14%, transparent); color: var(--co-ok-text); }

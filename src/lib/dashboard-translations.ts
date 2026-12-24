@@ -793,6 +793,8 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["Event token collected", "कार्यक्रम का टोकन लिया गया", "ಕಾರ್ಯಕ್ರಮದ ಟೋಕನ್ ಪಡೆಯಲಾಗಿದೆ"],
   ["Served by staff", "स्टाफ़ ने परोसा", "ಸಿಬ್ಬಂದಿ ಬಡಿಸಿದ್ದು"],
   ["Order and event lists", "ऑर्डर और कार्यक्रम सूचियाँ", "ಆರ್ಡರ್ ಮತ್ತು ಕಾರ್ಯಕ್ರಮ ಪಟ್ಟಿಗಳು"],
+  ["Forgot your code?", "कोड भूल गए?", "ಕೋಡ್ ಮರೆತಿರಾ?"],
+  ["Ask your canteen owner to open Staff Management and choose Reset code. A new temporary code is emailed to you. Log in with it, then choose your own code.", "अपने कैंटीन मालिक से कहें कि वे स्टाफ़ प्रबंधन खोलकर कोड रीसेट करें। नया अस्थायी कोड आपको ईमेल पर मिलेगा। उससे लॉग इन करें, फिर अपना कोड चुनें।", "ನಿಮ್ಮ ಕ್ಯಾಂಟೀನ್ ಮಾಲೀಕರಿಗೆ ಸಿಬ್ಬಂದಿ ನಿರ್ವಹಣೆ ತೆರೆದು ಕೋಡ್ ಮರುಹೊಂದಿಸಲು ಹೇಳಿ. ಹೊಸ ತಾತ್ಕಾಲಿಕ ಕೋಡ್ ನಿಮಗೆ ಇಮೇಲ್‌ನಲ್ಲಿ ಬರುತ್ತದೆ. ಅದರಿಂದ ಲಾಗಿನ್ ಆಗಿ, ನಂತರ ನಿಮ್ಮದೇ ಕೋಡ್ ಆರಿಸಿ."],
   ["Token {} is served.", "टोकन {} परोसा गया।", "ಟೋಕನ್ {} ಗೆ ಬಡಿಸಲಾಗಿದೆ."],
   ["Verify a token", "टोकन जाँचें", "ಟೋಕನ್ ಪರಿಶೀಲಿಸಿ"],
   ["Token number", "टोकन नंबर", "ಟೋಕನ್ ಸಂಖ್ಯೆ"],
