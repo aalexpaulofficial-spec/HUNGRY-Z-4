@@ -704,7 +704,8 @@ export const loginCanteenOwner = createServerFn({ method: "POST" })
     let ownerUser: { id: string; email?: string } | null = null;
     if (canteen.owner_user_id) {
       const { data: current, error } = await db.auth.admin.getUserById(canteen.owner_user_id);
-      if (error) throw new Error("Could not prepare your owner session. Please try again.");
+      // The account may have been deleted. It is made again below, so the owner is not locked out.
+      if (error && error.status !== 404) throw new Error("Could not prepare your owner session. Please try again.");
       if (current.user?.email?.toLowerCase() === ownerEmail) ownerUser = current.user;
     }
     if (!ownerUser) {

@@ -2,6 +2,7 @@
 // Runs the real payment, refund and webhook code against an in-memory Postgres and a
 // simulated Razorpay API. No network calls, real keys or real money are involved.
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fullDatabase } from "./full-database";
@@ -835,5 +836,132 @@ describe("Razorpay payment workflow", () => {
       await expect(sync(id)).rejects.toThrow();
       expect((await orderState(id))?.["status"]).toBe("pending_payment");
     });
+  });
+});
+
+describe("every event the live Razorpay webhook sends", () => {
+  /** The owner's account is gone but the canteen still points to it, as it was on the live site. */
+  const staleOwner = "00000000-0000-4000-8000-00000000dead";
+  const breakOwner = async () => {
+    await q(`ALTER TABLE canteens DROP CONSTRAINT IF EXISTS canteens_owner_user_id_fkey`);
+    await q(`UPDATE canteens SET owner_user_id=$1 WHERE id=$2`, [staleOwner, canteenId]);
+  };
+  const send = async (event: string, payload: Record<string, unknown>, id = `evt_${Math.random()}`) => {
+    const { Route } = await import("@/routes/api/public/razorpay-webhook");
+    const body = JSON.stringify({ entity: "event", account_id: "acc_TEST", event, contains: Object.keys(payload), payload, created_at: 1 });
+    const { POST } = (Route.options as unknown as { server: { handlers: { POST: (c: { request: Request }) => Promise<Response> } } }).server.handlers;
+    return POST({ request: new Request("https://example.test/", { method: "POST", body, headers: { "x-razorpay-signature": createHmac("sha256", WEBHOOK_SECRET).update(body).digest("hex"), "x-razorpay-event-id": id } }) });
+  };
+  /** Puts one version of the notice function in place: 0026 is the old one, 0049 the new one. */
+  const useNotices = async (file: string) => {
+    const sql = readFileSync(`drizzle/migrations/${file}`, "utf8").replace(/\r\n/g, "\n");
+    const start = sql.indexOf("CREATE OR REPLACE FUNCTION public.hz_create_notification("), end = "END;\n$$;";
+    await h.pg.exec(sql.slice(start, sql.indexOf(end, start) + end.length));
+  };
+  const counts = () => q(`SELECT (SELECT count(*) FROM orders) o, (SELECT count(*) FROM payments) p, (SELECT count(*) FROM refunds) r, (SELECT count(*) FROM subscriptions) s`);
+
+  it.each(["payment.captured", "payment.authorized", "order.paid"])("%s failed when the owner account was missing; after 0049 Razorpay's retry confirms the order once", async (event) => {
+    await breakOwner();
+    const { id, checkout } = await newOrder();
+    const pay = pays(checkout.razorpayOrderId, event === "payment.authorized" ? "authorized" : "captured");
+    const payload = { payment: { entity: pay }, ...(event === "order.paid" ? { order: { entity: { id: checkout.razorpayOrderId, status: "paid" } } } : {}) };
+    const eventId = `evt_live_${event}`;
+    try {
+      await useNotices("0026_web_push_notifications.sql");
+      expect((await send(event, payload, eventId)).status).toBe(500);
+      expect((await q(`SELECT error FROM payment_events WHERE event_id=$1`, [eventId]))[0]!["error"]).toContain("notifications_recipient_user_id_fkey");
+      expect(await orderState(id)).toEqual({ status: "pending_payment", payment_status: "pending" });
+
+      await useNotices("0049_notices_never_block_payments.sql");
+      expect(await (await send(event, payload, eventId)).json()).toEqual({ ok: true });
+      expect(await (await send(event, payload, eventId)).json()).toEqual({ ok: true, duplicate: true });
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      expect(await q(`SELECT id FROM payments WHERE order_id=$1`, [id])).toHaveLength(1);
+      expect(await q(`SELECT recipient_user_id FROM notifications WHERE dedupe_key=$1`, [`order:${id}:accepted`])).toEqual([{ recipient_user_id: userId }]);
+      // Not hidden: the admin sees which account did not get its notice.
+      expect((await q(`SELECT detail FROM admin_activity WHERE dedupe_key LIKE $1`, [`notice-not-delivered:${staleOwner}%`]))[0]!["detail"]).toContain("New order");
+    } finally {
+      await useNotices("0049_notices_never_block_payments.sql");
+      await q(`UPDATE canteens SET owner_user_id=NULL WHERE id=$1`, [canteenId]);
+    }
+  });
+
+  it("confirms one order once when all three events and the customer's own check arrive together", async () => {
+    const { id, checkout } = await newOrder();
+    const pay = pays(checkout.razorpayOrderId, "captured");
+    const { confirmOnlinePayment } = await import("@/lib/orders.server");
+    const [a, b, c, d] = await Promise.all([
+      send("payment.authorized", { payment: { entity: { ...pay, status: "authorized" } } }),
+      send("payment.captured", { payment: { entity: pay } }),
+      send("order.paid", { payment: { entity: pay }, order: { entity: { id: pay.order_id } } }),
+      confirmOnlinePayment({ razorpayOrderId: pay.order_id, razorpayPaymentId: pay.id, signatureVerified: true }),
+    ]);
+    expect([a.status, b.status, c.status, d.state]).toEqual([200, 200, 200, "paid"]);
+    expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+    expect(await q(`SELECT id FROM payments WHERE order_id=$1`, [id])).toHaveLength(1);
+    expect(await q(`SELECT id FROM notifications WHERE dedupe_key=$1`, [`order:${id}:accepted`])).toHaveLength(1);
+    expect(await q(`SELECT id FROM refunds WHERE order_id=$1`, [id])).toHaveLength(0);
+  });
+
+  it("activates one subscription once when all three events arrive, and again when they repeat", async () => {
+    const [plan] = await q(`SELECT id, price FROM subscription_plans WHERE price > 0 ORDER BY price LIMIT 1`);
+    const [begun] = await q(`SELECT id, amount FROM hungry_start_subscription($1,$2,$3)`, [userId, plan!["id"], plan!["price"]]);
+    await q(`UPDATE subscriptions SET razorpay_order_id='order_SUB1' WHERE id=$1`, [begun!["id"]]);
+    const pay = pays("order_SUB1", "captured", { amount: (begun!["amount"] as number) * 100 });
+    for (let i = 0; i < 2; i++) for (const event of ["payment.authorized", "payment.captured", "order.paid"]) expect((await send(event, { payment: { entity: pay } })).status).toBe(200);
+    expect(await q(`SELECT razorpay_payment_id FROM subscriptions WHERE user_id=$1 AND status='paid'`, [userId])).toEqual([{ razorpay_payment_id: pay.id }]);
+  });
+
+  it("recovers an order the fault left unpaid, without another webhook", async () => {
+    const { id, checkout } = await newOrder();
+    pays(checkout.razorpayOrderId, "captured");
+    await q(`UPDATE orders SET created_at = now() - interval '3 hours' WHERE id=$1`, [id]);
+    const { expireDueOrders } = await import("@/lib/orders.server");
+    await expireDueOrders();
+    expect((await orderState(id))?.["payment_status"]).toBe("paid");
+  });
+
+  it("clears links to missing owner accounts, keeps the canteen, and clears later ones by itself", async () => {
+    await breakOwner();
+    const sql = readFileSync("drizzle/migrations/0049_notices_never_block_payments.sql", "utf8");
+    for (let i = 0; i < 2; i++) await h.pg.exec(sql);
+    expect(await q(`SELECT name, owner_user_id FROM canteens WHERE id=$1`, [canteenId])).toEqual([{ name: "Main", owner_user_id: null }]);
+    expect(await q(`SELECT title FROM admin_activity WHERE dedupe_key=$1`, [`owner-account-missing:${canteenId}`])).toEqual([{ title: "A canteen owner must sign in again" }]);
+    const owner = (await q(`INSERT INTO auth.users (email) VALUES ('owner@x.com') RETURNING id`))[0]!["id"];
+    await q(`UPDATE canteens SET owner_user_id=$1 WHERE id=$2`, [owner, canteenId]);
+    await q(`DELETE FROM auth.users WHERE id=$1`, [owner]);
+    expect(await q(`SELECT owner_user_id FROM canteens WHERE id=$1`, [canteenId])).toEqual([{ owner_user_id: null }]);
+  });
+
+  it("keeps the notice in the app when a push message cannot be queued", async () => {
+    await q(`INSERT INTO vault.decrypted_secrets VALUES ('notification_dispatch_url','https://push.test'),('notification_dispatch_apikey','k')`);
+    await h.pg.exec(`ALTER FUNCTION net.http_post(text,jsonb,jsonb,integer) RENAME TO http_post_real;
+      CREATE FUNCTION net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) RETURNS bigint LANGUAGE plpgsql AS $f$ BEGIN RAISE EXCEPTION 'queue is full'; END $f$;`);
+    try {
+      const { id, checkout } = await newOrder();
+      expect((await webhook("payment.captured", pays(checkout.razorpayOrderId, "captured"))).status).toBe(200);
+      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+      expect(await q(`SELECT id FROM notifications WHERE dedupe_key=$1`, [`order:${id}:accepted`])).toHaveLength(1);
+      expect((await q(`SELECT detail FROM admin_activity WHERE dedupe_key LIKE 'push-not-queued:%'`))[0]!["detail"]).toContain("queue is full");
+    } finally {
+      await h.pg.exec(`DROP FUNCTION net.http_post(text,jsonb,jsonb,integer); ALTER FUNCTION net.http_post_real(text,jsonb,jsonb,integer) RENAME TO http_post; DELETE FROM vault.decrypted_secrets;`);
+    }
+  });
+
+  const other = { id: "pay_OTHER1", order_id: "order_OTHER1", amount: 500, status: "captured" };
+  it.each(`payment.dispute.created payment.dispute.won payment.dispute.lost payment.dispute.closed payment.dispute.under_review payment.dispute.action_required
+    payment.downtime.started payment.downtime.updated payment.downtime.resolved order.notification.delivered order.notification.failed
+    invoice.paid invoice.partially_paid invoice.expired subscription.authenticated subscription.activated subscription.charged subscription.completed subscription.updated
+    subscription.pending subscription.halted subscription.cancelled subscription.paused subscription.resumed settlement.processed refund.speed_changed refund.arn_updated
+    virtual_account.credited virtual_account.created virtual_account.closed qr_code.created qr_code.credited qr_code.closed payment_link.paid payment_link.partially_paid
+    payment_link.expired payment_link.cancelled fund_account.validation.completed fund_account.validation.failed payout.processed payout.reversed payout.failed payout.queued
+    payout.initiated payout.updated payout.rejected payout.pending payout_link.issued payout_link.processed payout_link.cancelled transfer.processed transfer.failed
+    account.under_review account.needs_clarification account.activated_kyc_pending account.activated account.instantly_activated account.rejected account.suspended
+    account.funds_hold account.funds_unhold product.route.activated`.split(/\s+/))("accepts %s and changes nothing", async (event) => {
+    const before = await counts();
+    // The usual shape, and ones without a payment number, which must not be refused either.
+    for (const payload of [{ payment: { entity: other }, [event.split(".")[0]!]: { entity: { id: "x" } } }, { payment: { entity: [] } }, { payment: null, refund: { entity: {} } }, {}]) expect((await send(event, payload)).status).toBe(200);
+    expect(await counts()).toEqual(before);
+    expect(await q(`SELECT count(*)::int n FROM payment_events WHERE event_type=$1 AND processed_at IS NOT NULL AND error IS NULL`, [event])).toEqual([{ n: 4 }]);
   });
 });

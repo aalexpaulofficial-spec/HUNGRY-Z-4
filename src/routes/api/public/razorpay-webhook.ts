@@ -12,6 +12,9 @@ const eventSchema = z.object({
     refund: z.object({ entity: z.object({ id: z.string().max(60), payment_id: z.string().max(60).optional(), status: z.string().optional(), acquirer_data: z.object({ rrn: z.string().nullable().optional(), arn: z.string().nullable().optional(), utr: z.string().nullable().optional() }).passthrough().nullable().optional(), amount: z.number().int().optional(), notes: z.union([z.record(z.string(), z.string()), z.array(z.unknown())]).nullable().optional().catch(null) }).passthrough() }).optional(),
   }).passthrough(),
 });
+/** What this app acts on. Everything else Razorpay is set to send is saved and accepted, whatever it contains. */
+const HANDLED = new Set(["payment.authorized", "payment.captured", "payment.failed", "order.paid", "refund.created", "refund.processed", "refund.failed"]);
+const anyEventSchema = z.object({ event: z.string().max(80) }).transform(({ event }): z.infer<typeof eventSchema> => ({ event, payload: {} }));
 
 export const Route = createFileRoute("/api/public/razorpay-webhook")({
   server: {
@@ -44,7 +47,9 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
 
         let parsed: z.infer<typeof eventSchema>;
         try {
-          parsed = eventSchema.parse(JSON.parse(raw));
+          const body: unknown = JSON.parse(raw);
+          parsed = anyEventSchema.parse(body);
+          if (HANDLED.has(parsed.event)) parsed = eventSchema.parse(body);
         } catch {
           return new Response("Bad payload", { status: 400 });
         }
