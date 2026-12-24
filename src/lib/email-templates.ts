@@ -198,14 +198,30 @@ const inIndia = (iso: string) => { const at = new Date(iso); return Number.isNaN
 const quote = (text: string) => `<p style="margin:16px 0;padding:16px 18px;background:#f6f6f6;border-radius:16px;overflow-wrap:anywhere">${esc(text).replaceAll("\n", "<br/>")}</p>`;
 
 /** To the administrators. The answer is written in the Admin Dashboard, so the sender and the record both get it. */
-export function supportRequestEmail(d: { senderName: string; senderEmail: string; role: string; canteen: string; category: string; orderId: string; description: string; submittedAt: string }): EmailContent {
+export function supportRequestEmail(d: { senderName: string; senderEmail: string; role: string; canteen: string; category: string; rating?: number | null; orderId: string; orderItems?: string; description: string; submittedAt: string }): EmailContent {
   const role = d.role.replace(/^./, (letter) => letter.toUpperCase());
-  const facts: [string, string][] = [["From", d.senderName], ["Account", role], ["Email", d.senderEmail || "Not given"], ["Category", d.category], ["Order ID", d.orderId || "Not given"], ["Canteen", d.canteen || "None"], ["Received", inIndia(d.submittedAt)]];
+  const what = d.rating ? `${d.rating}-star rating` : d.category;
+  const facts: [string, string][] = [
+    ["From", d.senderName], ["Account", role], ["Email", d.senderEmail || "Not given"], ["Category", d.rating ? "Rating" : d.category],
+    ...(d.rating ? [["Rating", `${"★".repeat(d.rating)}${"☆".repeat(5 - d.rating)} ${d.rating} out of 5`] as [string, string]] : []),
+    ["Order ID", d.orderId || "Not given"], ...(d.orderItems ? [["Order", d.orderItems] as [string, string]] : []),
+    ["Canteen", d.canteen || "None"], ["Received", inIndia(d.submittedAt)],
+  ];
   const link = `${HUNGRY_Z_SITE_URL}/admin?tab=support`;
   return {
-    subject: `[HUNGRY Z support] ${d.category} from ${d.senderName}`,
-    text: `${d.category} from ${d.senderName}\n\n${facts.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${d.description}\n\nAnswer it in the Admin Dashboard: ${link}`,
-    html: adminWrap(`${esc(d.category)} from ${esc(d.senderName)}`, `${quote(d.description)}${detailRows(facts)}${userButton(link, "Answer in Admin")}<p style="margin:14px 0 0;color:#6f6f73;font-size:13px">Answer in the Admin Dashboard. Replies to this email do not reach the sender.</p>`),
+    subject: `[HUNGRY Z support] ${what} from ${d.senderName}`,
+    text: `${what} from ${d.senderName}\n\n${facts.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${d.description}\n\nAnswer it in the Admin Dashboard: ${link}`,
+    html: adminWrap(`${esc(what)} from ${esc(d.senderName)}`, `${quote(d.description)}${detailRows(facts)}${userButton(link, "Answer in Admin")}<p style="margin:14px 0 0;color:#6f6f73;font-size:13px">Answer in the Admin Dashboard. Replies to this email do not reach the sender.</p>`),
+  };
+}
+
+export function refundRequestAdminEmail(d: { senderName: string; senderEmail: string; reference: string; about: string; canteen: string; amount: number; reason: string; submittedAt: string }): EmailContent {
+  const facts: [string, string][] = [["From", d.senderName], ["Email", d.senderEmail || "Not given"], ["Order or invoice", d.reference || "Not given"], ["For", d.about || "Not given"], ["Amount", `₹${d.amount}`], ["Canteen", d.canteen || "None"], ["Received", inIndia(d.submittedAt)]];
+  const link = `${HUNGRY_Z_SITE_URL}/admin?tab=refunds`;
+  return {
+    subject: `[HUNGRY Z refund] ₹${d.amount} for ${d.reference || d.senderName}`,
+    text: `New refund request from ${d.senderName}\n\n${facts.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nReason: ${d.reason}\n\nApprove or decline it in the Admin Dashboard: ${link}`,
+    html: adminWrap("New refund request", `${quote(d.reason)}${detailRows(facts)}${userButton(link, "Open refunds in Admin")}<p style="margin:14px 0 0;color:#6f6f73;font-size:13px">No money moves until you approve it.</p>`),
   };
 }
 

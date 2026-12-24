@@ -8,11 +8,12 @@ import { cn } from "@/lib/utils";
 
 type SupportRow = {
   id: string; category: string; description: string; order_number: string; rating: number | null; sender_name: string; sender_email: string; sender_role: string; canteen_id: string | null;
-  status: string; reply: string | null; replied_at: string | null; created_at: string; canteens: { name: string; code: string } | null;
+  status: string; reply: string | null; replied_at: string | null; created_at: string; email_status: string; email_sent_at: string | null; canteens: { name: string; code: string } | null;
 };
 /** Ratings and feedback need no answer, so they are kept apart from questions that do. */
 export const isFeedback = (r: { category: string }) => r.category === "Rate Us" || r.category === "Feedback";
 const FILTERS = [
+  { id: "all", label: "All", has: () => true },
   { id: "open", label: "Needs an answer", has: (r: SupportRow) => r.status === "open" && !isFeedback(r) },
   { id: "answered", label: "Answered", has: (r: SupportRow) => r.status === "answered" },
   { id: "closed", label: "Closed", has: (r: SupportRow) => r.status === "closed" },
@@ -20,20 +21,31 @@ const FILTERS = [
 ] as const;
 const STATUS_LOOK: Record<string, [string, string]> = { open: ["pending", "Open"], answered: ["approved", "Answered"], closed: ["ended", "Closed"] };
 
+type OrderRow = { order_number: string; total: number; lines: unknown };
+const orderText = (o: OrderRow) => [(Array.isArray(o.lines) ? (o.lines as { name?: string; qty?: number }[]) : []).map((l) => `${l.qty ?? 1} × ${l.name ?? "item"}`).join(", "), `₹${o.total}`].filter(Boolean).join(" · ");
+/** Whether the alert for this message reached the admin inbox. Before 0051, ratings and feedback were marked sent without a time. */
+const emailText = (r: SupportRow) => r.email_sent_at ? `Sent ${when(r.email_sent_at)}` : r.email_status === "pending" ? "Not sent yet. It is tried again automatically." : r.email_status === "failed" ? "Could not be sent. See the Email log." : "Not sent";
+
 /** Admin > Support: every message sent from a dashboard, as it arrives, with its answer. */
 export function SupportPanel({ onChanged }: { onChanged: () => Promise<void> }) {
   const answer = useServerFn(replySupportRequest), close = useServerFn(setSupportRequestClosed);
   const [rows, setRows] = useState<SupportRow[] | null>(null);
+  const [orders, setOrders] = useState<Record<string, OrderRow>>({});
   const [failed, setFailed] = useState(false);
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("open");
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [writing, setWriting] = useState<string | null>(null);
   const load = useCallback(async () => {
     const { data, error } = await supabase.from("support_requests").select("*, canteens(name, code)").order("created_at", { ascending: false }).limit(300);
     setFailed(!!error);
-    if (!error) setRows((data ?? []) as unknown as SupportRow[]);
-    else setRows((current) => current ?? []);
+    if (error) return setRows((current) => current ?? []);
+    const messages = (data ?? []) as unknown as SupportRow[];
+    setRows(messages);
+    const numbers = [...new Set(messages.map((r) => r.order_number).filter(Boolean))];
+    if (!numbers.length) return;
+    const { data: found } = await supabase.from("orders").select("order_number, total, lines").in("order_number", numbers);
+    setOrders(Object.fromEntries(((found ?? []) as OrderRow[]).map((o) => [o.order_number, o])));
   }, []);
   useEffect(() => {
     void load();
@@ -80,8 +92,10 @@ export function SupportPanel({ onChanged }: { onChanged: () => Promise<void> }) 
                 <Facts items={[
                   ["Sent", when(r.created_at)],
                   ...(r.order_number ? [["Order ID", <span className="ad-id">{r.order_number}</span>] as const] : []),
+                  ...(orders[r.order_number] ? [["Order", <span data-no-translate>{orderText(orders[r.order_number]!)}</span>] as const] : []),
                   ...(r.canteens ? [["Canteen", <span data-no-translate>{r.canteens.name} · {r.canteens.code}</span>] as const] : []),
                   ...(r.sender_email ? [["Email", <EmailLink email={r.sender_email} />, "wide"] as const] : [["Email", "None. The answer shows in the app."] as const]),
+                  ["Email alert", emailText(r)],
                   ...(r.replied_at ? [["Answered", when(r.replied_at)] as const] : []),
                 ]} />
                 {r.reply && <div className="ad-reply"><b>Your answer</b><p data-no-translate>{r.reply}</p></div>}

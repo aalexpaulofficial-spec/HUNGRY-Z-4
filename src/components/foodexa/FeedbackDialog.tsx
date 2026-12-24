@@ -5,8 +5,8 @@ import { submitSupportRequest } from "@/lib/hungry.functions";
 import { useModalDismiss } from "@/lib/use-modal-dismiss";
 
 const SUPPORT_EMAIL = "official@flamesone.com";
-const REPORT_CATEGORIES = ["Feedback", "Report an issue", "Order issue", "Payment issue", "Other"] as const;
-const CANTEEN_CATEGORIES = ["Feedback", "Order issue", "Payment issue", "Operational issue", "Other"] as const;
+const REPORT_CATEGORIES = ["Feedback", "Suggestion", "Enquiry", "Complaint", "Report an issue", "Order issue", "Payment issue", "Other"] as const;
+const CANTEEN_CATEGORIES = ["Feedback", "Suggestion", "Enquiry", "Complaint", "Order issue", "Payment issue", "Operational issue", "Other"] as const;
 type ReportCategory = (typeof REPORT_CATEGORIES)[number] | "Operational issue";
 
 function createSubmissionUuid() {

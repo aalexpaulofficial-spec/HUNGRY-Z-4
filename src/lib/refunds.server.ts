@@ -2,7 +2,8 @@
 // is the money sent, by an admin in the Razorpay Dashboard or by this file (see refund-mode.ts), and only Razorpay's own
 // confirmation completes it. The database enforces the same rules, and every step can safely run again.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { emailAdminOnce, raiseAlert } from "@/lib/alerts.server";
+import { emailAdminAbout } from "@/lib/admin-mail.server";
+import { raiseAlert } from "@/lib/alerts.server";
 import * as T from "@/lib/email-templates";
 import { sendEmailOnce } from "@/lib/mailer.server";
 import { canOpenRefund, rupeesToPaise } from "@/lib/order-rules";
@@ -102,8 +103,7 @@ export async function openRefund(p: { orderId?: string; subscriptionId?: string;
     });
   } else if (p.fromApp) {
     // A request that an admin typed in is already known to the admins.
-    const { reference } = await describe(refund).catch(() => ({ reference: refund.id }));
-    await emailAdminOnce(`refund-request:${refund.id}`, `New refund request: ${reference}`, `₹${refund.amount} for ${reference}. Reason: ${p.reason.slice(0, 300)}. Approve or decline it in Admin > Refunds.`);
+    await emailAdminAbout("refund", refund.id);
   }
   return { refund, emailed };
 }

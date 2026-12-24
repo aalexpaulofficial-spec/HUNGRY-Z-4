@@ -32,9 +32,3 @@ export async function raiseAlert({ key, category, title, detail, emailAfter = 1 
     console.error("[alerts]", e instanceof Error ? e.message : e);
   }
 }
-
-/** One email for one event that an admin has to decide on, such as a refund request. Admin > Activity lists it by itself. */
-export async function emailAdminOnce(key: string, title: string, detail: string) {
-  try { await sendEmailOnce("admin_alert", ADMIN_ALERT_EMAIL, systemAlertEmail({ title, detail, once: true }), key); }
-  catch (e) { console.error("[alerts]", e instanceof Error ? e.message : e); }
-}

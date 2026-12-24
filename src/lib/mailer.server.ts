@@ -1,6 +1,7 @@
 // Sends HUNGRY Z emails through Resend SMTP and logs every attempt to public.email_logs.
 // SMTP credentials live only in server-side environment variables.
 // Email failures never undo a confirmed order, payment or refund — they are logged for the admin.
+import { createHash } from "node:crypto";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { SUPPORT_EMAIL, withEmailTextFooter, type EmailContent, type EmailKind } from "@/lib/email-templates";
 
@@ -37,18 +38,22 @@ function smtpConfig(): { config?: SmtpConfig; error?: string } {
   return { config: { host, port, secure: implicitTls, user, pass, from, fromName, fromEmail } };
 }
 
-async function deliver(to: string, msg: EmailContent, config: SmtpConfig) {
+async function deliver(to: string, msg: EmailContent, config: SmtpConfig, onceKey?: string) {
+  // Resend drops a repeat of the same key for 24 hours, for when an email went out but the answer never reached us.
+  const headers: Record<string, string> = onceKey ? { "Resend-Idempotency-Key": onceKey } : {};
   const isWorker = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
   if (isWorker) {
     const { WorkerMailer } = await import("worker-mailer");
     await WorkerMailer.send(
       { host: config.host, port: config.port, secure: config.secure, startTls: config.port === 587, credentials: { username: config.user, password: config.pass }, authType: "plain" },
-      { from: { name: config.fromName, email: config.fromEmail }, to: { email: to }, reply: { name: config.fromName, email: REPLY_TO }, subject: msg.subject, text: msg.text, html: msg.html },
+      { from: { name: config.fromName, email: config.fromEmail }, to: { email: to }, reply: { name: config.fromName, email: REPLY_TO }, subject: msg.subject, text: msg.text, html: msg.html, headers },
     );
   } else {
     const nodemailer = await import("nodemailer");
-    const t = nodemailer.default.createTransport({ host: config.host, port: config.port, secure: config.secure, requireTLS: config.port === 587, auth: { user: config.user, pass: config.pass } });
-    await t.sendMail({ from: config.from, to, replyTo: REPLY_TO, subject: msg.subject, text: msg.text, html: msg.html });
+    const t = nodemailer.default.createTransport({ host: config.host, port: config.port, secure: config.secure, requireTLS: config.port === 587, auth: { user: config.user, pass: config.pass },
+      // A silent mail server must not hold up the person waiting for the page.
+      connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 15000 });
+    await t.sendMail({ from: config.from, to, replyTo: REPLY_TO, subject: msg.subject, text: msg.text, html: msg.html, headers });
   }
 }
 
@@ -60,7 +65,7 @@ async function log(row: { kind: string; recipient: string; subject: string; stat
   }
 }
 
-export async function sendEmail(kind: EmailKind, to: string, msg: EmailContent, refId?: string): Promise<SendResult> {
+export async function sendEmail(kind: EmailKind, to: string, msg: EmailContent, refId?: string, onceKey?: string): Promise<SendResult> {
   const email = withEmailTextFooter(msg);
   const recipient = to.trim().toLowerCase();
   const { config, error } = smtpConfig();
@@ -72,7 +77,7 @@ export async function sendEmail(kind: EmailKind, to: string, msg: EmailContent, 
   let lastError = "";
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      await deliver(recipient, email, config);
+      await deliver(recipient, email, config, onceKey);
       await log({ kind, recipient, subject: email.subject, status: "sent", attempts: attempt, ref_id: refId });
       return { sent: true };
     } catch (e) {
@@ -97,5 +102,6 @@ export async function sendEmailOnce(kind: EmailKind, to: string, msg: EmailConte
     .limit(1)
     .maybeSingle();
   if (!error && data) return { sent: true, reason: "already_sent" };
-  return sendEmail(kind, recipient, msg, refId);
+  const onceKey = createHash("sha256").update([kind, recipient, refId, msg.subject, msg.text].join("\n")).digest("hex");
+  return sendEmail(kind, recipient, msg, refId, onceKey);
 }

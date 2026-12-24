@@ -31,6 +31,7 @@ import { Route as InstallCanteenRouteImport } from './routes/install.canteen'
 import { Route as InstallStaffRouteImport } from './routes/install.staff'
 import { Route as ApiPublicExpireUnpaidOrdersRouteImport } from './routes/api/public/expire-unpaid-orders'
 import { Route as ApiPublicRazorpayWebhookRouteImport } from './routes/api/public/razorpay-webhook'
+import { Route as ApiPublicSendAdminMailRouteImport } from './routes/api/public/send-admin-mail'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -143,6 +144,11 @@ const ApiPublicRazorpayWebhookRoute =
     path: '/api/public/razorpay-webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicSendAdminMailRoute = ApiPublicSendAdminMailRouteImport.update({
+  id: '/api/public/send-admin-mail',
+  path: '/api/public/send-admin-mail',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/install/staff': typeof InstallStaffRoute
   '/api/public/expire-unpaid-orders': typeof ApiPublicExpireUnpaidOrdersRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
+  '/api/public/send-admin-mail': typeof ApiPublicSendAdminMailRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -189,6 +196,7 @@ export interface FileRoutesByTo {
   '/install/staff': typeof InstallStaffRoute
   '/api/public/expire-unpaid-orders': typeof ApiPublicExpireUnpaidOrdersRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
+  '/api/public/send-admin-mail': typeof ApiPublicSendAdminMailRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -214,6 +222,7 @@ export interface FileRoutesById {
   '/install/staff': typeof InstallStaffRoute
   '/api/public/expire-unpaid-orders': typeof ApiPublicExpireUnpaidOrdersRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
+  '/api/public/send-admin-mail': typeof ApiPublicSendAdminMailRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -239,6 +248,7 @@ export interface FileRouteTypes {
     | '/install/staff'
     | '/api/public/expire-unpaid-orders'
     | '/api/public/razorpay-webhook'
+    | '/api/public/send-admin-mail'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -262,6 +272,7 @@ export interface FileRouteTypes {
     | '/install/staff'
     | '/api/public/expire-unpaid-orders'
     | '/api/public/razorpay-webhook'
+    | '/api/public/send-admin-mail'
   id:
     | '__root__'
     | '/'
@@ -286,6 +297,7 @@ export interface FileRouteTypes {
     | '/install/staff'
     | '/api/public/expire-unpaid-orders'
     | '/api/public/razorpay-webhook'
+    | '/api/public/send-admin-mail'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -310,6 +322,7 @@ export interface RootRouteChildren {
   InstallStaffRoute: typeof InstallStaffRoute
   ApiPublicExpireUnpaidOrdersRoute: typeof ApiPublicExpireUnpaidOrdersRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
+  ApiPublicSendAdminMailRoute: typeof ApiPublicSendAdminMailRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -468,6 +481,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicRazorpayWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/send-admin-mail': {
+      id: '/api/public/send-admin-mail'
+      path: '/api/public/send-admin-mail'
+      fullPath: '/api/public/send-admin-mail'
+      preLoaderRoute: typeof ApiPublicSendAdminMailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -504,6 +524,7 @@ const rootRouteChildren: RootRouteChildren = {
   InstallStaffRoute: InstallStaffRoute,
   ApiPublicExpireUnpaidOrdersRoute: ApiPublicExpireUnpaidOrdersRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
+  ApiPublicSendAdminMailRoute: ApiPublicSendAdminMailRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

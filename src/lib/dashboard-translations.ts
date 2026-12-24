@@ -435,6 +435,9 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["{} requested food for {}.", "{} ने {} के लिए खाना माँगा है।", "{} ಅವರು {} ಗಾಗಿ ಆಹಾರ ಕೇಳಿದ್ದಾರೆ."],
 
   // Feedback and support
+  ["Suggestion", "सुझाव", "ಸಲಹೆ"],
+  ["Enquiry", "पूछताछ", "ವಿಚಾರಣೆ"],
+  ["Complaint", "शिकायत", "ದೂರು"],
   ["Report an issue", "समस्या बताएँ", "ಸಮಸ್ಯೆ ತಿಳಿಸಿ"],
   ["Order issue", "ऑर्डर की समस्या", "ಆರ್ಡರ್ ಸಮಸ್ಯೆ"],
   ["Payment issue", "भुगतान की समस्या", "ಪಾವತಿ ಸಮಸ್ಯೆ"],

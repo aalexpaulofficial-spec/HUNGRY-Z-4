@@ -1472,7 +1472,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({
     submissionId: z.string().uuid(),
-    category: z.enum(["Rate Us", "Feedback", "Report an issue", "Order issue", "Payment issue", "Operational issue", "Other"]),
+    category: z.enum(["Rate Us", "Feedback", "Suggestion", "Enquiry", "Complaint", "Report an issue", "Order issue", "Payment issue", "Operational issue", "Other"]),
     description: z.string().trim().min(3).max(2000),
     orderId: z.string().trim().max(80).optional().default(""),
     rating: z.number().int().min(1).max(5).optional(),
@@ -1489,7 +1489,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     const senderName = canteen ? canteen.name : staff ? staff.name : profile!.full_name;
     const senderEmail = canteen ? canteen.contact_email : staff ? staff.email : profile!.email;
     const role = canteen ? "Canteen owner" : staff ? "Canteen staff" : profile!.role;
-    const canteenId = canteen?.id ?? staff?.canteenId ?? profile?.current_canteen_id ?? null;
+    let canteenId = canteen?.id ?? staff?.canteenId ?? profile?.current_canteen_id ?? null;
 
     if (data.category === "Rate Us" && !data.rating) throw new Error("Choose a star rating before sending.");
     if (data.category !== "Rate Us" && data.rating !== undefined) throw new Error("A star rating is only accepted with Rate Us feedback.");
@@ -1500,6 +1500,8 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
         throw new Error("That Order ID could not be found for your account. Check it and try again.");
       }
       orderNumber = order.order_number;
+      // The canteen that served the order, even if the customer has switched to another one since.
+      canteenId = order.canteen_id;
     }
 
     const submittedAt = new Date().toISOString();
@@ -1517,7 +1519,6 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
         description: data.description,
         order_number: orderNumber,
         rating: data.rating ?? null,
-        email_status: "pending",
       }).eq("id", supportRequestId);
       if (error) throw new Error("Could not update your saved support request. Please try again.");
     } else {
@@ -1538,21 +1539,12 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
     }
 
     // The message is saved and listed in Admin > Support, so a mail problem from here on is never the sender's problem.
+    const { emailAdminAbout } = await import("@/lib/admin-mail.server");
+    await emailAdminAbout("support", supportRequestId);
+
     const templates = await import("@/lib/email-templates");
     const { sendEmailOnce } = await import("@/lib/mailer.server");
-    const { data: about } = canteenId ? await db.from("canteens").select("name,code").eq("id", canteenId).maybeSingle() : { data: null };
     const needsAnswer = !["Rate Us", "Feedback"].includes(data.category);
-    const support = needsAnswer
-      ? await sendEmailOnce(
-          "support_request",
-          templates.ADMIN_ALERT_EMAIL,
-          templates.supportRequestEmail({ senderName, senderEmail, role, canteen: about ? `${about.name} (${about.code})` : "", category: data.category, orderId: orderNumber, description: data.description, submittedAt }),
-          `support:${data.submissionId}`,
-        )
-      : { sent: true };
-    const { error: savedStatusError } = await db.from("support_requests").update(support.sent ? { email_status: "sent", ...(needsAnswer ? { email_sent_at: submittedAt } : {}) } : { email_status: "failed" }).eq("id", supportRequestId);
-    if (savedStatusError) console.error("[support] could not save the email result", savedStatusError.message);
-
     const confirmation = senderEmail && needsAnswer
       ? await sendEmailOnce("support_confirmation", senderEmail, templates.supportConfirmationEmail({ senderName, role, category: data.category, submittedAt, orderId: orderNumber }), `support:${data.submissionId}`)
       : { sent: false };
