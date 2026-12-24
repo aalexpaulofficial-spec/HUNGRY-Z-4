@@ -159,7 +159,8 @@ export function BackButton({ inline = false }: { inline?: boolean }) {
     return () => setInline((n) => n - 1);
   }, [inline, setInline, enabled]);
   if (ctx?.enabled === false || pathname === "/") return null;
-  if (!inline && (ctx?.inline ?? 0) > 0) return null;
+  // The install pages have their own link back to the website in the same corner.
+  if (!inline && ((ctx?.inline ?? 0) > 0 || pathname.startsWith("/install/"))) return null;
   const goBack = () => {
     if (introCancel) {
       try { window.sessionStorage.removeItem(STUDENT_INTRO_LEGAL_RETURN_KEY); } catch { /* Continue navigation if storage is disabled. */ }
@@ -168,7 +169,7 @@ export function BackButton({ inline = false }: { inline?: boolean }) {
       return;
     }
     const websiteCanteenLaunch = pathname === "/canteen" && new URLSearchParams(searchStr).get("hungry_app") === "canteen" && !isStandaloneApp();
-    if (pathname === "/install/canteen" || websiteCanteenLaunch) {
+    if (pathname === "/install/canteen" || pathname === "/install/staff" || websiteCanteenLaunch) {
       void router.navigate({ to: "/", replace: true });
       return;
     }

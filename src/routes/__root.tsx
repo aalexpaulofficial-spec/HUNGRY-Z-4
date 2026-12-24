@@ -79,13 +79,22 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
+const homeScreenApp = (matches: readonly { pathname: string; search: unknown }[]) => {
+  const page = matches[matches.length - 1];
+  const path = page?.pathname.replace(/\/$/, "") ?? "";
+  if (path === "/install/staff" || (path === "/canteen" && (page?.search as { login?: string }).login === "staff")) return { name: "HUNGRY Z Staff", icon: "/icons/staff-192.png" };
+  if (path === "/install/canteen" || path === "/canteen") return { name: "HUNGRY Z Canteen", icon: "/icons/canteen-192.png" };
+  return { name: "HUNGRY Z", icon: "/HUNGRY%20Z%20Q%20LOGO.png" };
+};
+
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
-  head: () => ({
+  // iPhones take the name and icon of an installed app from these two tags, not from the web manifest.
+  head: ({ matches }) => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-title", content: "HUNGRY Z" },
+      { name: "apple-mobile-web-app-title", content: homeScreenApp(matches).name },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { title: "HUNGRY Z — Smart Campus Food Ordering by FLAMESONE" },
       {
@@ -113,7 +122,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png", sizes: "1254x1254" },
-      { rel: "apple-touch-icon", href: "/HUNGRY%20Z%20Q%20LOGO.png" },
+      { rel: "apple-touch-icon", href: homeScreenApp(matches).icon },
     ],
   }),
 
@@ -128,7 +137,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
-        <script>{`try { var hungryPath = location.pathname; var hungryUserPage = /^\\/(?:app|auth|reset-password|event-token|privacy|terms)(?:\\/|$)/.test(hungryPath); var hungryCanteenApp = /^\\/canteen(?:\\/|$)/.test(hungryPath); var hungryInstallPage = hungryPath === "/install/canteen"; var hungryCanteenLaunch = hungryCanteenApp && new URLSearchParams(location.search).get("hungry_app") === "canteen"; var hungryStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; var hungryThemeKey = hungryCanteenApp ? "hungry-canteen-theme" : "hungry-theme"; if (hungryStandalone && (hungryPath === "/" || (/^\\/(?:app|auth)(?:\\/|$)/.test(hungryPath) && !sessionStorage.getItem("hungry:launched")))) { document.documentElement.dataset.appLaunch = "on"; var hungryLogo = document.createElement("link"); hungryLogo.rel = "preload"; hungryLogo.as = "image"; hungryLogo.href = "/hungryz-splash-logo.webp"; document.head.append(hungryLogo); if (hungryPath !== "/") sessionStorage.setItem("hungry:launched", "1"); } if (hungryPath === "/") { document.documentElement.dataset.theme = "dark"; } else if (hungryUserPage) { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", document.documentElement.dataset.appLaunch ? "#ffffff" : "#d92400"); } else if (hungryInstallPage) { document.documentElement.dataset.theme = "dark"; localStorage.setItem("hungry-theme", "dark"); } else if (hungryCanteenLaunch || (hungryStandalone && hungryCanteenApp)) { document.documentElement.dataset.theme = "light"; localStorage.setItem("hungry-canteen-theme", "light"); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#ffffff"); } else { var hungryTheme = localStorage.getItem(hungryThemeKey); if (hungryTheme === "light" || hungryTheme === "dark") document.documentElement.dataset.theme = hungryTheme; else if (/^\\/canteen(?:\\/|$)/.test(hungryPath)) document.documentElement.dataset.theme = "light"; } } catch {}`}</script>
+        <script>{`try { var hungryPath = location.pathname; var hungryUserPage = /^\\/(?:app|auth|reset-password|event-token|privacy|terms)(?:\\/|$)/.test(hungryPath); var hungryCanteenApp = /^\\/canteen(?:\\/|$)/.test(hungryPath); var hungryInstallPage = /^\\/install\\/(?:canteen|staff)$/.test(hungryPath); var hungryCanteenLaunch = hungryCanteenApp && /^(?:canteen|staff)$/.test(new URLSearchParams(location.search).get("hungry_app") || ""); var hungryStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true; var hungryThemeKey = hungryCanteenApp ? "hungry-canteen-theme" : "hungry-theme"; if (hungryStandalone && (hungryPath === "/" || (/^\\/(?:app|auth)(?:\\/|$)/.test(hungryPath) && !sessionStorage.getItem("hungry:launched")))) { document.documentElement.dataset.appLaunch = "on"; var hungryLogo = document.createElement("link"); hungryLogo.rel = "preload"; hungryLogo.as = "image"; hungryLogo.href = "/hungryz-splash-logo.webp"; document.head.append(hungryLogo); if (hungryPath !== "/") sessionStorage.setItem("hungry:launched", "1"); } if (hungryPath === "/") { document.documentElement.dataset.theme = "dark"; } else if (hungryUserPage) { document.documentElement.dataset.theme = "light"; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", document.documentElement.dataset.appLaunch ? "#ffffff" : "#d92400"); } else if (hungryInstallPage) { document.documentElement.dataset.theme = "dark"; localStorage.setItem("hungry-theme", "dark"); } else if (hungryCanteenLaunch || (hungryStandalone && hungryCanteenApp)) { document.documentElement.dataset.theme = "light"; localStorage.setItem("hungry-canteen-theme", "light"); document.querySelector('meta[name="theme-color"]')?.setAttribute("content", "#ffffff"); } else { var hungryTheme = localStorage.getItem(hungryThemeKey); if (hungryTheme === "light" || hungryTheme === "dark") document.documentElement.dataset.theme = hungryTheme; else if (/^\\/canteen(?:\\/|$)/.test(hungryPath)) document.documentElement.dataset.theme = "light"; } } catch {}`}</script>
         {/* Capture Chrome's one-shot install event before the hydrated app bundle loads. */}
         <script src="/pwa-install-capture.js" />
       </head>
@@ -154,7 +163,7 @@ function FullSiteRootComponent() {
   const routerLoading = useRouterState({ select: (state) => state.isLoading });
   const [showRouteLoader, setShowRouteLoader] = useState(false);
   const appFromUrl = new URLSearchParams(searchStr).get("hungry_app");
-  const hasAppLaunchMarker = appFromUrl === "student" || appFromUrl === "canteen";
+  const hasAppLaunchMarker = appFromUrl === "student" || appFromUrl === "canteen" || appFromUrl === "staff";
   const [standaloneApp, setStandaloneApp] = useState(false);
   const studentAppContext = pathname === "/app" || pathname.startsWith("/app/") || pathname === "/auth" || pathname === "/reset-password" || pathname.startsWith("/event-token");
   const loadingTone = studentAppContext ? "student" : pathname === "/canteen" || pathname.startsWith("/canteen/") || pathname === "/register-canteen" ? "canteen" : "website";
@@ -206,9 +215,9 @@ function FullSiteRootComponent() {
     const standalone = isStandaloneApp();
     setStandaloneApp(standalone);
     const app = appFromUrl;
-    if (standalone && (app === "student" || app === "canteen")) {
+    if (standalone && (app === "student" || app === "canteen" || app === "staff")) {
       markAppInstalled(app, true);
-      if (app === "canteen") {
+      if (app !== "student") {
         document.documentElement.dataset.theme = "light";
         try { window.localStorage.setItem("hungry-canteen-theme", "light"); } catch { /* Use the boot-time white theme if storage is unavailable. */ }
       }

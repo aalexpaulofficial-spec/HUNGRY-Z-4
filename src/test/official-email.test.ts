@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Support messages go to official@flamesone.com; only alerts and refund requests go to the admin alert inbox.
+// Support requests that need an answer, alerts and refund requests go to the admin alert inbox; everyone else only sees official@flamesone.com.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,11 +18,11 @@ describe("admin alert inbox", () => {
   beforeEach(() => { vi.resetAllMocks(); h.send.mockResolvedValue({ sent: true }); });
 
   const using = (name: string) => files(src).filter((file) => readFileSync(file, "utf8").includes(name)).map((file) => path.basename(file)).sort();
-  it("is separate from customer support, and only alerts write to it", () => {
+  it("is separate from customer support, and only alerts and support requests that need an answer write to it", () => {
     expect([ADMIN_ALERT_EMAIL, SUPPORT_EMAIL]).toEqual(["aalexpaulofficial@gmail.com", "official@flamesone.com"]);
-    expect(using("ADMIN_ALERT_EMAIL")).toEqual(["alerts.server.ts", "email-templates.ts"]);
-    // Support requests, and the reply address of every email.
-    expect(using("SUPPORT_EMAIL").filter((name) => name.endsWith(".ts"))).toEqual(["email-templates.ts", "hungry.functions.ts", "mailer.server.ts"]);
+    expect(using("ADMIN_ALERT_EMAIL")).toEqual(["alerts.server.ts", "email-templates.ts", "hungry.functions.ts"]);
+    // The reply address of every email, and the contact address shown in them.
+    expect(using("SUPPORT_EMAIL").filter((name) => name.endsWith(".ts"))).toEqual(["email-templates.ts", "mailer.server.ts"]);
     // Customers never see the private alert address.
     expect(using("aalexpaulofficial@")).toEqual(["email-templates.ts"]);
   });

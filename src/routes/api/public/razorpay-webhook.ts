@@ -98,6 +98,14 @@ export const Route = createFileRoute("/api/public/razorpay-webhook")({
           await db.from("payment_events").update({ error: msg.slice(0, 500) }).eq("event_id", eventId.slice(0, 120));
           // The error is already in Admin > Activity. Razorpay retries by itself, so email only if it fails again.
           const { raiseAlert } = await import("@/lib/alerts.server");
+          const { UNKNOWN_PAYMENT } = await import("@/lib/orders.server");
+          if (msg === UNKNOWN_PAYMENT) {
+            // Not ours, for example a payment link made by hand. A person decides; asking Razorpay to send it again would
+            // only fail again, and Razorpay switches off a webhook that keeps failing.
+            await db.from("payment_events").update({ processed_at: new Date().toISOString() }).eq("event_id", eventId.slice(0, 120));
+            if (parsed.event !== "payment.failed") await raiseAlert({ key: `unknown-payment:${pay?.id ?? eventId}`, category: "payments", title: "A Razorpay payment has no HUNGRY Z order", detail: `Payment ${pay?.id ?? "unknown"} (Razorpay order ${pay?.order_id ?? "unknown"}) does not belong to any order or subscription. Check it in the Razorpay Dashboard and refund it there if it is not expected.` });
+            return Response.json({ ok: true, unmatched: true });
+          }
           // A wrong amount has already sent its own alert.
           if (!msg.startsWith("Payment amount didn't match")) await raiseAlert({ key: `webhook-failing:${parsed.event}`, category: "payments", title: `Razorpay ${parsed.event} webhooks keep failing`, detail: msg.slice(0, 300), emailAfter: 2 });
           // Non-2xx makes Razorpay retry later; handlers are idempotent.

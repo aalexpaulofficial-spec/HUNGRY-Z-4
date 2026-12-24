@@ -124,7 +124,7 @@ describe("what staff can see", () => {
     await q(`SELECT hungry_update_staff($1,$2,'Ravi Kumar','r@x.com','Counter 2')`, [owner, w.id]);
     expect(await seen(w)).toEqual([second]);
   });
-  it("ends at once after deactivating, revoking, a code reset, logging out, 12 hours or losing approval", async () => {
+  it("ends at once after deactivating, revoking, a code reset, logging out, 30 days or losing approval", async () => {
     const endings: [string, (w: Worker) => Promise<unknown>][] = [
       ["deactivate", (w) => q(`SELECT hungry_set_staff_status($1,$2,'inactive')`, [owner, w.id])],
       ["revoke", (w) => q(`SELECT hungry_set_staff_status($1,$2,'revoked')`, [owner, w.id])],
@@ -134,6 +134,8 @@ describe("what staff can see", () => {
       ["canteen switched off", () => q(`UPDATE canteens SET is_active=false WHERE id=$1`, [canteen])],
     ];
     const id = await order();
+    const first = await worker();
+    expect((await q(`SELECT round(extract(epoch FROM expires_at - now()) / 86400)::int AS days FROM canteen_staff_sessions WHERE staff_id=$1`, [first.id]))[0].days).toBe(30);
     for (const [name, end] of endings) {
       const w = await worker();
       expect(await seen(w), name).toEqual([id]);
@@ -187,12 +189,16 @@ describe("handing over an order", () => {
     expect(await collect(w, cancelled)).toContain("order_closed");
     expect(await collect(w, await order({ payment: "refund_pending" }))).toContain("order_closed");
   });
-  it("of an order paid at the counter needs the worker to confirm the money", async () => {
+  it("of an unpaid counter order is refused and hidden until the canteen owner confirms the payment", async () => {
     const w = await worker(); const id = await order({ payment: "unpaid", method: "counter" });
+    expect(await seen(w)).toEqual([]);
     expect(await collect(w, id)).toContain("payment_needed");
-    expect(await collect(w, id, "4185", true)).toBe("");
-    expect((await q(`SELECT payment_status, paid_at IS NOT NULL AS paid FROM orders WHERE id=$1`, [id]))[0]).toEqual({ payment_status: "paid", paid: true });
-    expect((await q(`SELECT payment_taken FROM canteen_order_collections`))[0].payment_taken).toBe(true);
+    expect(await collect(w, id, "4185", true)).toContain("payment_needed");
+    await q(`SELECT hungry_confirm_counter_payment($1,$2,'1111')`, [id, owner]);
+    expect(await seen(w)).toEqual([id]);
+    expect(await collect(w, id)).toBe("");
+    expect(await collect(w, id)).toContain("already_collected");
+    expect((await q(`SELECT payment_taken, staff_id FROM canteen_order_collections`))[0]).toEqual({ payment_taken: false, staff_id: w.id });
   });
   it("keeps its record when the worker is renamed or revoked", async () => {
     const w = await worker(); await collect(w, await order());

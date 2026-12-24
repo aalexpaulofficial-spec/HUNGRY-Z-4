@@ -97,3 +97,21 @@ describe("report PDF", () => {
     expect(reportFilename("OFFLINE", "ತಿಂಡಿ", new Date(2026, 11, 5), new Date(2026, 11, 6))).toBe("HUNGRYZ-Canteen-OFFLINE-2026-12-05.pdf");
   });
 });
+
+describe("app orders by payment method", () => {
+  it("counts a counter order only after its payment, and shows parcel packaging on its own line", () => {
+    const waiting = order({ status: "pending_payment", payment_status: "unpaid", payment_method: "counter" });
+    const expired = order({ status: "cancelled", payment_status: "unpaid", payment_method: "counter" });
+    const parcel = order({ payment_method: "counter", subtotal: 100, parcel_charge: 10, total: 110 });
+    const upi = order({ payment_method: "razorpay", total: 50, subtotal: 50 });
+    const kept = order({ status: "uncollected", payment_method: "counter", total: 40, subtotal: 40 });
+    const report = onlineReport([waiting, expired, parcel, upi, kept], [], [], period, now);
+    expect(card(report, "Net revenue")).toBe("₹200");
+    expect(table(report, "Payment details").rows.map((r) => [r[0], r[1], r[4]])).toEqual([["Online (Razorpay)", "1", "₹50"], ["Pay at Counter", "2", "₹150"]]);
+    expect(table(report, "Sales breakdown").rows.find((r) => r[0] === "Parcel packaging")).toEqual(["Parcel packaging", "Packaging", "1", "₹10", "5.0%"]);
+    expect(table(report, "Sales breakdown").total![3]).toBe("₹200");
+    expect(report.statement.rows.map((r) => r.slice(0, 2))).toContainEqual(["Parcel packaging charges", "₹10"]);
+    expect(table(report, "Daily summary").total![1]).toBe("3");
+    expect(report.donuts[0]!.parts).toEqual([["Completed", 2], ["In progress", 1], ["Uncollected", 1], ["Cancelled", 1]]);
+  });
+});

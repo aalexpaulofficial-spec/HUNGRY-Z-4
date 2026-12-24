@@ -28,6 +28,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as AuthenticatedAppRouteImport } from './routes/_authenticated/app'
 import { Route as EventTokenTokenIdRouteImport } from './routes/event-token.$tokenId'
 import { Route as InstallCanteenRouteImport } from './routes/install.canteen'
+import { Route as InstallStaffRouteImport } from './routes/install.staff'
 import { Route as ApiPublicExpireUnpaidOrdersRouteImport } from './routes/api/public/expire-unpaid-orders'
 import { Route as ApiPublicRazorpayWebhookRouteImport } from './routes/api/public/razorpay-webhook'
 
@@ -125,6 +126,11 @@ const InstallCanteenRoute = InstallCanteenRouteImport.update({
   path: '/install/canteen',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InstallStaffRoute = InstallStaffRouteImport.update({
+  id: '/install/staff',
+  path: '/install/staff',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicExpireUnpaidOrdersRoute =
   ApiPublicExpireUnpaidOrdersRouteImport.update({
     id: '/api/public/expire-unpaid-orders',
@@ -157,6 +163,7 @@ export interface FileRoutesByFullPath {
   '/app': typeof AuthenticatedAppRoute
   '/event-token/$tokenId': typeof EventTokenTokenIdRoute
   '/install/canteen': typeof InstallCanteenRoute
+  '/install/staff': typeof InstallStaffRoute
   '/api/public/expire-unpaid-orders': typeof ApiPublicExpireUnpaidOrdersRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
 }
@@ -179,6 +186,7 @@ export interface FileRoutesByTo {
   '/app': typeof AuthenticatedAppRoute
   '/event-token/$tokenId': typeof EventTokenTokenIdRoute
   '/install/canteen': typeof InstallCanteenRoute
+  '/install/staff': typeof InstallStaffRoute
   '/api/public/expire-unpaid-orders': typeof ApiPublicExpireUnpaidOrdersRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
 }
@@ -203,6 +211,7 @@ export interface FileRoutesById {
   '/_authenticated/app': typeof AuthenticatedAppRoute
   '/event-token/$tokenId': typeof EventTokenTokenIdRoute
   '/install/canteen': typeof InstallCanteenRoute
+  '/install/staff': typeof InstallStaffRoute
   '/api/public/expire-unpaid-orders': typeof ApiPublicExpireUnpaidOrdersRoute
   '/api/public/razorpay-webhook': typeof ApiPublicRazorpayWebhookRoute
 }
@@ -227,6 +236,7 @@ export interface FileRouteTypes {
     | '/app'
     | '/event-token/$tokenId'
     | '/install/canteen'
+    | '/install/staff'
     | '/api/public/expire-unpaid-orders'
     | '/api/public/razorpay-webhook'
   fileRoutesByTo: FileRoutesByTo
@@ -249,6 +259,7 @@ export interface FileRouteTypes {
     | '/app'
     | '/event-token/$tokenId'
     | '/install/canteen'
+    | '/install/staff'
     | '/api/public/expire-unpaid-orders'
     | '/api/public/razorpay-webhook'
   id:
@@ -272,6 +283,7 @@ export interface FileRouteTypes {
     | '/_authenticated/app'
     | '/event-token/$tokenId'
     | '/install/canteen'
+    | '/install/staff'
     | '/api/public/expire-unpaid-orders'
     | '/api/public/razorpay-webhook'
   fileRoutesById: FileRoutesById
@@ -295,6 +307,7 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   EventTokenTokenIdRoute: typeof EventTokenTokenIdRoute
   InstallCanteenRoute: typeof InstallCanteenRoute
+  InstallStaffRoute: typeof InstallStaffRoute
   ApiPublicExpireUnpaidOrdersRoute: typeof ApiPublicExpireUnpaidOrdersRoute
   ApiPublicRazorpayWebhookRoute: typeof ApiPublicRazorpayWebhookRoute
 }
@@ -434,6 +447,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InstallCanteenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/install/staff': {
+      id: '/install/staff'
+      path: '/install/staff'
+      fullPath: '/install/staff'
+      preLoaderRoute: typeof InstallStaffRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/expire-unpaid-orders': {
       id: '/api/public/expire-unpaid-orders'
       path: '/api/public/expire-unpaid-orders'
@@ -481,6 +501,7 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   EventTokenTokenIdRoute: EventTokenTokenIdRoute,
   InstallCanteenRoute: InstallCanteenRoute,
+  InstallStaffRoute: InstallStaffRoute,
   ApiPublicExpireUnpaidOrdersRoute: ApiPublicExpireUnpaidOrdersRoute,
   ApiPublicRazorpayWebhookRoute: ApiPublicRazorpayWebhookRoute,
 }

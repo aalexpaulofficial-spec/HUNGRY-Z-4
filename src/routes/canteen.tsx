@@ -8,8 +8,8 @@ import { z } from "zod";
 import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
-import { createCanteenMenuImageUpload, getCanteenOwnerAccess, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
-import { ORDER_DELAY_STEPS, ORDER_TYPE_LABELS, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
+import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerConfirmCounterPayment, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
+import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
 import { cn } from "@/lib/utils";
@@ -39,6 +39,7 @@ import { BillReceipt, RECEIPT_ID, fitPageToBill, offlineBillNumber, type Offline
 import { CanteenSearch } from "@/components/canteen/CanteenSearch";
 import type { SearchBill, SearchTarget } from "@/lib/canteen-search";
 import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
+import { ParcelChargePanel } from "@/components/canteen/ParcelChargePanel";
 import { StaffPanel } from "@/components/canteen/StaffPanel";
 import { StaffDashboard } from "@/components/canteen/StaffDashboard";
 import { StaffCodeForm, StaffLoginForm } from "@/components/canteen/StaffAuth";
@@ -49,7 +50,8 @@ import "@/components/canteen/canteen.css";
 export const Route = createFileRoute("/canteen")({
   ssr: false,
   validateSearch: z.object({ code: z.string().optional(), orderId: z.string().uuid().optional(), eventId: z.string().uuid().optional(), login: z.enum(["owner", "staff"]).optional().catch(undefined) }),
-  head: () => ({
+  // Staff who install from this page get the Staff App, which opens at their own login.
+  head: ({ match }) => ({
     meta: [
       { title: "HUNGRY Z Canteen Dashboard" },
       { name: "theme-color", content: "#ffffff" },
@@ -60,8 +62,8 @@ export const Route = createFileRoute("/canteen")({
       { name: "twitter:card", content: "summary" },
     ],
     links: [
-      { rel: "manifest", href: "/manifest-canteen.webmanifest" },
-      { rel: "icon", href: "/icons/canteen-192.png", type: "image/png", sizes: "192x192" },
+      { rel: "manifest", href: `/manifest-${match.search.login === "staff" ? "staff" : "canteen"}.webmanifest` },
+      { rel: "icon", href: `/icons/${match.search.login === "staff" ? "staff" : "canteen"}-192.png`, type: "image/png", sizes: "192x192" },
     ],
   }),
   component: CanteenPage,
@@ -70,7 +72,12 @@ export const Route = createFileRoute("/canteen")({
 const field =
   "w-full rounded-2xl border border-input bg-ink-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition focus:border-primary";
 
-type Canteen = { id: string; code: string; name: string; university_name: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: AvailabilitySettings["operating_hours"]; timezone: string };
+type Canteen = { id: string; code: string; name: string; university_name: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: AvailabilitySettings["operating_hours"]; timezone: string; parcel_charge?: number };
+
+const EMPTY_LANES: Record<OrderLane, string> = {
+  payment: "No payments to confirm.", new: "No new orders right now.", awaiting: "Nothing waiting for collection.",
+  completed: "No completed orders yet.", cancelled: "No cancelled orders.", uncollected: "No uncollected orders.",
+};
 
 /** Online orders cancelled because they were never paid. The kitchen never received them, so they are not listed or counted. */
 const NOT_ABANDONED_CHECKOUT = "status.neq.cancelled,payment_status.not.in.(pending,failed)";
@@ -84,6 +91,8 @@ function CanteenPage() {
   const endStaff = useServerFn(endStaffSession);
   const siteNavigationEnabled = useBackNavigationEnabled();
   const [state, setState] = useState<"loading" | "auth" | "ok" | "pending" | "rejected" | "missing" | "error" | "staff">("loading");
+  // The installed Staff App opens at the staff login, also when an owner is logged in on the same device.
+  const [staffApp] = useState(() => askedLogin === "staff" && new URLSearchParams(window.location.search).get("hungry_app") === "staff");
   const [portal, setPortal] = useState<"owner" | "staff">(askedLogin ?? "owner");
   const [staff, setStaff] = useState<StaffAccess | null>(null);
   const [staffMessage, setStaffMessage] = useState("");
@@ -136,6 +145,7 @@ function CanteenPage() {
         await endStaffLogin();
         return;
       }
+      if (staffApp) { setState("auth"); return; }
       const cachedOwner = (() => {
         try { return JSON.parse(localStorage.getItem(`hungry:offline-canteen:${sessionUser.id}`) ?? "null") as { ownerUserId: string; canteen: Canteen } | null; }
         catch { return null; }
@@ -159,7 +169,7 @@ function CanteenPage() {
       }
       const q = supabase
         .from("canteens")
-        .select("id, code, name, university_name, visibility, is_active, availability_mode, operating_hours, timezone")
+        .select("id, code, name, university_name, visibility, is_active, availability_mode, operating_hours, timezone, parcel_charge")
         .eq("owner_user_id", sessionUser.id);
       const { data: rows, error } = await q.limit(1);
       if (error) throw new Error("Could not load your canteen. Please try again.");
@@ -191,7 +201,7 @@ function CanteenPage() {
       setErr(e instanceof Error ? e.message : "Could not verify your canteen access. Please try again.");
       setState("error");
     }
-  }, [ownerAccess, staffAccess, endStaffLogin]);
+  }, [ownerAccess, staffAccess, endStaffLogin, staffApp]);
 
   useEffect(() => localizeDashboard(document.body, language), [language]);
 
@@ -235,10 +245,10 @@ function CanteenPage() {
     <CanteenAuthShell back={siteNavigationEnabled && (state === "auth" || state === "missing") ? <BackButton /> : null} home={siteNavigationEnabled}>
           {state === "auth" || state === "missing" ? (
             <div className="mt-4 space-y-4">
-              <div className="co-auth-switch" role="group" aria-label="Choose your login">
+              {!staffApp && <div className="co-auth-switch" role="group" aria-label="Choose your login">
                 <button type="button" aria-pressed={portal === "owner"} onClick={() => setPortal("owner")}><Store aria-hidden="true" /> Canteen Owner</button>
                 <button type="button" aria-pressed={portal === "staff"} onClick={() => setPortal("staff")}><Users aria-hidden="true" /> Canteen Staff</button>
-              </div>
+              </div>}
               {portal === "staff" ? <>
                 <div><h1 className="display text-2xl">Canteen Staff Login</h1><p className="mt-1 text-sm text-muted-foreground">Sign in with the Staff ID and password code we emailed you.</p></div>
                 <StaffLoginForm key={staffMessage} message={staffMessage} onSignedIn={(code) => { usedCode.current = code; setStaffMessage(""); void resolve(); }} />
@@ -551,6 +561,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       setSelectedOrderId(notificationOrderId);
     } else if (notificationEventId) {
       setTab("events");
+      revealRecord(`event-${notificationEventId}`);
     }
   }, [notificationEventId, notificationOrderId, setTab]);
   const [err, setErr] = useState("");
@@ -571,7 +582,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const [printJob, setPrintJob] = useState<ActiveReceiptPrint | null>(null);
 
   const orderStatusCounts = useMemo(() => {
-    const counts: Record<OrderLane, number> = { new: 0, awaiting: 0, completed: 0 };
+    const counts: Record<OrderLane, number> = { payment: 0, new: 0, awaiting: 0, completed: 0, cancelled: 0, uncollected: 0 };
     for (const order of orders) counts[orderLane(order)] += 1;
     return counts;
   }, [orders]);
@@ -583,7 +594,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       return orderLane(order) === orderStatusFilter && searchMatches;
     });
     // Active lanes: the order that must be collected soonest comes first.
-    if (orderStatusFilter !== "completed") list.sort((a, b) => (orderCountdownEnd(a) ?? Date.parse(a.created_at)) - (orderCountdownEnd(b) ?? Date.parse(b.created_at)));
+    if (["payment", "new", "awaiting"].includes(orderStatusFilter)) list.sort((a, b) => (orderCountdownEnd(a) ?? Date.parse(a.created_at)) - (orderCountdownEnd(b) ?? Date.parse(b.created_at)));
     return list;
   }, [orders, orderStatusFilter, search]);
   // Opening a notification jumps to that order's tab and highlights its card.
@@ -605,18 +616,22 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const move = useServerFn(ownerUpdateOrderStatus);
   const delay = useServerFn(ownerDelayOrder);
   const syncDue = useServerFn(syncDueOrders);
-  // When an approved order's countdown ends, switch it to "ready" straight away (the database
-  // job also does this every minute, so the customer is notified even if this tab is closed).
+  const confirmPayment = useServerFn(ownerConfirmCounterPayment);
+  const confirmRefund = useServerFn(confirmCounterRefund);
+  // When a countdown ends, the order becomes "ready" straight away, and a counter order nobody paid for is cancelled
+  // (the database jobs also do this, so the customer is told even if this tab is closed).
   const nextDueAt = orders.reduce<number | null>((soonest, order) => {
-    if (order.status !== "placed" && order.status !== "preparing") return soonest;
-    const end = orderCountdownEnd(order);
+    const end = order.status === "pending_payment" ? Date.now() + counterSecondsLeft(order) * 1000
+      : order.status === "placed" || order.status === "preparing" ? orderCountdownEnd(order) : null;
     return end !== null && (soonest === null || end < soonest) ? end : soonest;
   }, null);
   useEffect(() => {
     if (nextDueAt === null) return;
     const timer = window.setTimeout(() => { void syncDue().catch(() => null); }, Math.max(1500, nextDueAt - Date.now() + 1500));
     return () => window.clearTimeout(timer);
-  }, [nextDueAt, syncDue]);
+    // Compared by the second, because a payment deadline is worked out again on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nextDueAt === null ? null : Math.round(nextDueAt / 1000), syncDue]);
   const recordConfirmedPrint = useServerFn(ownerRecordConfirmedBillPrint);
   const saveAvailability = useServerFn(saveCanteenAvailability);
   const saveVisibility = useServerFn(saveOwnCanteenVisibility);
@@ -627,7 +642,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const todayOfflineBills = posState.completed.filter((sale) => new Date(sale.createdAt) >= todayStart && new Date(sale.createdAt) < tomorrowStart);
   const todayOfflineRevenue = todayOfflineBills.filter((sale) => sale.paymentStatus === "paid").reduce((sum, sale) => sum + sale.total, 0);
   const todayOnlineCollected = todayOnlineSales?.filter((order) => order.payment_status === "paid" && order.status !== "cancelled").reduce((sum, order) => sum + Number(order.total || 0), 0) ?? null;
-  const todayOnlineOrderCount = todayOnlineSales?.length ?? null;
+  // Paid orders only: a counter order that is not paid yet, or never was, is not a sale.
+  const todayOnlineOrderCount = todayOnlineSales?.filter((order) => ["paid", "refund_pending", "refunded"].includes(order.payment_status)).length ?? null;
   const onlineSalesBuckets = Array.from({ length: 8 }, (_, index) => {
     const hour = index * 3;
     const start = new Date(todayStart);
@@ -637,7 +653,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     const revenue = todayOnlineSales?.filter((order) => order.payment_status === "paid" && order.status !== "cancelled" && new Date(order.created_at) >= start && new Date(order.created_at) < end).reduce((sum, order) => sum + Number(order.total || 0), 0) ?? null;
     return { hour, start, revenue };
   });
-  const maxOnlineSales = Math.max(1, ...onlineSalesBuckets.map(({ revenue }) => revenue ?? 0));
+  const maxOnlineSales = Math.max(2, ...onlineSalesBuckets.map(({ revenue }) => revenue ?? 0));
   const sidebarSections = [
     { key: "overview", label: "Dashboard", icon: LayoutDashboard },
     { key: "menu", label: "Menu", icon: UtensilsCrossed, count: menu.length },
@@ -656,7 +672,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
 
   const photoOf = useDishPhotos(menu);
   // The panel follows the chosen order, or else the one that must be collected soonest.
-  const nextOrder = useMemo(() => orders.filter((order) => orderLane(order) !== "completed").sort((a, b) => (orderCountdownEnd(a) ?? Date.parse(a.created_at)) - (orderCountdownEnd(b) ?? Date.parse(b.created_at)))[0] ?? null, [orders]);
+  const nextOrder = useMemo(() => orders.filter((order) => ["payment", "new", "awaiting"].includes(orderLane(order))).sort((a, b) => (orderCountdownEnd(a) ?? Date.parse(a.created_at)) - (orderCountdownEnd(b) ?? Date.parse(b.created_at)))[0] ?? null, [orders]);
   const chosenOrder = orders.find((order) => order.id === selectedOrderId) ?? null;
   const trackedOrder = tab === "orders" ? chosenOrder ?? filteredOrders[0] ?? null : chosenOrder ?? nextOrder;
   const menuCategories = ["All", ...Array.from(new Set(menu.map((item) => item.category)))];
@@ -691,6 +707,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       onUncollected: () => void setStatus(order, "uncollected"),
       canMarkUncollected: order.status === "ready" && isPastClosing(availability, order.created_at),
       onDelay: (minutes) => void delayOrder(order, minutes),
+      onConfirmPayment: () => void takePayment(order),
+      onRefundGiven: () => void giveRefund(order),
     };
   }
 
@@ -806,7 +824,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     }
     const [capacityRequests, facultyEvents] = await Promise.all([
       supabase.from("faculty_event_capacity_requests").select("id", { count: "exact", head: true }).in("event_id", eventIds).eq("status", "pending"),
-      supabase.from("faculty_events").select("id", { count: "exact", head: true }).eq("canteen_id", canteen.id).eq("status", "requested"),
+      supabase.from("faculty_events").select("id", { count: "exact", head: true }).eq("canteen_id", canteen.id).in("status", ["requested", "changes_requested", "approved"]),
     ]);
     if (!capacityRequests.error && !facultyEvents.error) {
       setPendingEventRequests((capacityRequests.count ?? 0) + (facultyEvents.count ?? 0));
@@ -1073,6 +1091,42 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     }
   }
 
+  /** The money is in the canteen's hands. The database starts the countdown and shows the order to the counter's staff. */
+  async function takePayment(o: Order) {
+    if (!confirmInLanguage(`Did you receive ₹${o.total} for ${o.order_number}? Preparation starts now and this cannot be undone.`)) return;
+    setBusyOrder(o.id);
+    setOrderMsg("");
+    try {
+      const { alreadyPaid } = await confirmPayment({ data: { orderId: o.id } });
+      const { data } = await supabase.from("orders").select("*").eq("id", o.id).maybeSingle();
+      if (data) setOrders((current) => current.map((order) => order.id === o.id ? data as unknown as Order : order));
+      setOrderMsg(alreadyPaid ? `${o.order_number}: this payment was already confirmed.` : `${o.order_number}: payment confirmed. The order is under New Paid Orders.`);
+      void refreshActiveOrderCount();
+    } catch (e) {
+      setOrderMsg(e instanceof Error ? e.message : "Could not confirm this payment. Please try again.");
+      const { data } = await supabase.from("orders").select("*").eq("id", o.id).maybeSingle();
+      if (data) setOrders((current) => current.map((order) => order.id === o.id ? data as unknown as Order : order));
+    } finally {
+      setBusyOrder(null);
+    }
+  }
+
+  /** An admin approved this refund. The canteen took the money at the counter, so it gives it back there. */
+  async function giveRefund(o: Order) {
+    if (!confirmInLanguage(`Did you give ₹${o.total} back to the customer for ${o.order_number}? This cannot be undone.`)) return;
+    setBusyOrder(o.id);
+    setOrderMsg("");
+    try {
+      await confirmRefund({ data: { orderId: o.id } });
+      setOrders((current) => current.map((order) => order.id === o.id ? { ...order, payment_status: "refunded" } : order));
+      setOrderMsg(`${o.order_number}: refund recorded. The customer has been told.`);
+    } catch (e) {
+      setOrderMsg(e instanceof Error ? e.message : "Could not save this refund. Please try again.");
+    } finally {
+      setBusyOrder(null);
+    }
+  }
+
   async function setStatus(o: Order, status: "collected" | "cancelled" | "uncollected") {
     if (status === "cancelled" && !confirmInLanguage(`Cancel ${o.order_number}?`)) return;
     if (status === "uncollected" && !confirmInLanguage(`Mark ${o.order_number} as uncollected? This cannot be undone. The customer will be told, and no refund is started.`)) return;
@@ -1084,9 +1138,6 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       const r = await move({ data: {
         orderId: o.id,
         status,
-        // The ready counter-order action is labelled "Mark paid & collected";
-        // this flag records the staff member's explicit payment confirmation.
-        counterPaymentConfirmed: status === "collected" && o.payment_method === "counter",
       } });
       setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status } : order));
       void refreshActiveOrderCount();
@@ -1434,10 +1485,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <div className="co-split co-orders-page">
             <div className="co-orders-main">
             <div className="co-tabs" role="group" aria-label="Filter online orders">
-              {(["new", "awaiting", "completed"] as const).map((filter) => {
-                const labels = { new: "New Orders", awaiting: "Awaiting Collection", completed: "Completed" };
-                return <button key={filter} type="button" aria-pressed={orderStatusFilter === filter} onClick={() => { setOrderStatusFilter(filter); setSelectedOrderId(null); }}>{labels[filter]} <span>{orderStatusCounts[filter]}</span></button>;
-              })}
+              {ORDER_LANES.map(({ id, label }) => <button key={id} type="button" aria-pressed={orderStatusFilter === id} onClick={(e) => { setOrderStatusFilter(id); setSelectedOrderId(null); e.currentTarget.scrollIntoView?.({ behavior: "smooth", block: "nearest", inline: "center" }); }}>{label} <span>{orderStatusCounts[id]}</span></button>)}
               <span className="co-live"><i aria-hidden="true" /> Live Orders <strong>{activeOrderCount.toLocaleString("en-IN")}</strong></span>
             </div>
             {orderKeyboardOpen && <div id="online-orders-keyboard" className="co-pos-keyboard co-orders-keyboard" role="group" aria-label="On-screen order search keyboard">
@@ -1458,7 +1506,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               </div>
             </div>}
             {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
-            {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>New customer orders will appear here the moment they are paid.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{search ? "No matching orders." : orderStatusFilter === "new" ? "No new orders right now." : orderStatusFilter === "awaiting" ? "Nothing waiting for collection." : "No completed orders yet."}</p><span>{search ? "Try another search term." : "Orders move here automatically."}</span></div> : (
+            {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>Paid orders and orders to be paid at the counter appear here at once.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{search ? "No matching orders." : EMPTY_LANES[orderStatusFilter]}</p><span>{search ? "Try another search term." : "Orders move here automatically."}</span></div> : (
               <div className="co-grid" aria-label="Online orders">
                 {filteredOrders.map((order) => <OrderCard key={order.id} order={order} photoOf={photoOf} selected={trackedOrder?.id === order.id} highlighted={notificationOrderId === order.id} onSelect={() => { setSelectedOrderId(order.id); setTrackOpen(true); }} actions={orderActions(order)} />)}
               </div>
@@ -1472,6 +1520,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               <div className="co-stack">
               <CanteenAvailabilityPanel isActive={availability.is_active} visibility={availability.visibility} settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }} saving={availabilitySaving} onSave={updateAvailability} />
               <CanteenVisibilityPanel visibility={availability.visibility} saving={visibilitySaving} onSave={updateVisibility} />
+              <ParcelChargePanel charge={availability.parcel_charge ?? 0} onSaved={(parcel_charge) => setAvailability((current) => ({ ...current, parcel_charge }))} />
         {printerSettingsOpen ? (
           <section id="printer-settings-panel" className="co-printer-settings" aria-labelledby="printer-settings-title">
             <div className="co-printer-settings-heading">
@@ -1530,7 +1579,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             {analyticsMode === "online" ? <CanteenAnalytics canteenId={canteen.id} canteenName={canteen.name} liveOrders={orders as AnalyticsOrder[]} /> : <OfflinePOSAnalytics canteenId={canteen.id} canteenName={canteen.name} sales={posState.completed} />}
           </section>
         ) : tab === "events" ? (
-          <div className="co-events-page"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} /></div>
+          <div className="co-events-page"><EventCapacityPanel mode="canteen" canteenId={canteen.id} canteenName={canteen.name} userId={ownerUserId} /></div>
         ) : tab === "staff" ? (
           <StaffPanel canteenId={canteen.id} counters={staffCounters} search={search} />
         ) : tab === "menu" ? (

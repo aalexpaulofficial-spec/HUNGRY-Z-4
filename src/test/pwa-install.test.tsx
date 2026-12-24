@@ -13,7 +13,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }));
 
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
-import { CanteenInstallPage } from "@/routes/install.canteen";
+import { InstallAppPage } from "@/components/canteen/InstallAppPage";
 import { landingManifestHref } from "@/routes/index";
 import { hasCompletedStudentIntro, markStudentIntroCompleted, STUDENT_INTRO_COMPLETED_KEY } from "@/components/foodexa/MobileAppIntro";
 import {
@@ -277,7 +277,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
       userChoice: Promise.resolve({ outcome: "accepted" as const, platform: "web" }),
     }) as InstallPromptEvent;
     window.dispatchEvent(event);
-    render(<CanteenInstallPage />);
+    render(<InstallAppPage />);
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Install Canteen Dashboard" }));
@@ -298,7 +298,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
   it("confirms a menu-started installation only when Chrome fires appinstalled", async () => {
     setManifest("canteen");
     Object.defineProperty(navigator, "getInstalledRelatedApps", { configurable: true, value: vi.fn().mockResolvedValue([]) });
-    render(<CanteenInstallPage />);
+    render(<InstallAppPage />);
     expect(screen.queryByRole("button", { name: "Already Installed" })).not.toBeInTheDocument();
 
     await act(async () => { window.dispatchEvent(new Event("appinstalled")); });
@@ -309,7 +309,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
   it("waits for the Canteen prompt instead of immediately showing the Chrome fallback", async () => {
     setManifest("canteen");
     Object.defineProperty(navigator, "getInstalledRelatedApps", { configurable: true, value: vi.fn().mockResolvedValue([]) });
-    render(<CanteenInstallPage />);
+    render(<InstallAppPage />);
     expect(screen.queryByText(/Chrome did not offer the Canteen Dashboard install prompt/)).not.toBeInTheDocument();
 
     const prompt = vi.fn().mockResolvedValue(undefined);

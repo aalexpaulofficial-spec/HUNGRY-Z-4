@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { requestRefund } from "@/lib/hungry.functions";
 import { REFUND_STATUS_LABELS, refundEmail, refundMessage, refundStage } from "@/lib/order-rules";
 
-export type Refund = { id: string; order_id: string | null; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; initiated_at?: string | null; processing_at?: string | null; admin_note: string | null; refund_reference: string | null; source?: string; created_at: string };
+export type Refund = { id: string; channel?: string | null; order_id: string | null; amount: number; status: string; requested_by: string; razorpay_refund_id: string | null; initiated_at?: string | null; processing_at?: string | null; admin_note: string | null; refund_reference: string | null; source?: string; created_at: string };
 
 const Email = ({ number, reference }: { number: string; reference: string }) => <a className="font-semibold text-primary-bright underline" href={refundEmail(number, reference)}>official@flamesone.com</a>;
 
@@ -14,7 +14,7 @@ export function RefundProgress({ refund, number }: { refund: Refund; number: str
   return (
     <>
       <p className="font-semibold text-primary-bright">{owed && stage === "requested" ? "Refund under review" : REFUND_STATUS_LABELS[stage] ?? stage} · ₹{refund.amount}</p>
-      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{refundMessage(stage, owed)}</p>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{refundMessage(stage, owed, refund.channel === "counter")}</p>
       {stage === "rejected" && refund.admin_note && <p className="mt-1 text-xs text-muted-foreground" data-no-translate>{refund.admin_note}</p>}
       {stage === "rejected" && <p className="mt-1 text-xs text-muted-foreground"><span>If you have new details, email</span> <Email number={number} reference="" /></p>}
       {refund.refund_reference && <p className="mt-1 break-all text-xs text-muted-foreground"><span>Bank reference (RRN/ARN/UTR)</span>: <strong className="font-mono text-foreground">{refund.refund_reference}</strong></p>}

@@ -1,7 +1,6 @@
-const publishedEventViewerRoles = new Set(["student", "faculty", "guest"]);
-
+/** Events are for faculty accounts only. The database checks this again before it gives out a token. */
 export function isPublishedEventViewerRole(role: string | null | undefined): boolean {
-  return Boolean(role && publishedEventViewerRoles.has(role));
+  return role === "faculty";
 }
 
 export function canViewPublishedEventsInCanteen(
@@ -10,4 +9,9 @@ export function canViewPublishedEventsInCanteen(
   requestedCanteenId: string,
 ): boolean {
   return isPublishedEventViewerRole(role) && currentCanteenId === requestedCanteenId;
+}
+
+/** A faculty request can change until its quotation is sent. An event the canteen holds can change while it is published. */
+export function canEditFacultyEvent(event: { organizer: string; status: string }): boolean {
+  return (event.organizer === "canteen" ? ["published"] : ["requested", "accepted", "changes_requested"]).includes(event.status);
 }

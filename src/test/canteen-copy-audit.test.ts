@@ -11,7 +11,7 @@ beforeAll(() => loadDashboardLanguage("ta"));
 
 const SCREENS = [
   "src/routes/canteen.tsx",
-  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard", "StaffAuth", "StaffDashboard", "StaffPanel"].map((name) => `src/components/canteen/${name}.tsx`),
+  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard", "StaffAuth", "StaffDashboard", "StaffPanel", "ParcelChargePanel"].map((name) => `src/components/canteen/${name}.tsx`),
   ...["CanteenAnalytics", "CanteenAvailabilityPanel", "CanteenLocationPanel", "CanteenOwnerLoginForm", "CanteenVisibilityPanel", "EventCapacityPanel", "FeedbackDialog", "NotificationBell", "OfflinePOSAnalytics", "OrderStatusBadge"].map((name) => `src/components/foodexa/${name}.tsx`),
   "src/components/maps/LocationPicker.tsx",
   "src/components/ThemeToggle.tsx",
@@ -21,9 +21,9 @@ const SCREENS = [
   "src/lib/staff.functions.ts",
 ];
 /** Names, codes and technical words that read the same in every language. */
-const SAME_EVERYWHERE = new Set(["", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "official@flamesone.com", "www.flamesone.com", "Min", "10", "min", "Item", "Escape", "ArrowDown", "ArrowUp", "AbortError", "Notification", "PushManager", "THANK YOU FOR USING HUNGRY Z", "A FLAMESONE Product"]);
+const SAME_EVERYWHERE = new Set(["", "Asia/Kolkata", "HUNGRY Z", "x", "Rs", "- Rs", "UPI", "AM", "PM", "1234567", "official@flamesone.com", "www.flamesone.com", "Min", "10", "min", "Item", "Escape", "ArrowDown", "ArrowUp", "AbortError", "Notification", "PushManager", "THANK YOU FOR USING HUNGRY Z", "A FLAMESONE Product"]);
 /** Browser tab texts, and the headings inside downloaded Excel and PDF reports, stay in English. */
-const NOT_ON_SCREEN = /^(Manage (your HUNGRY Z canteen menu and live orders|your canteen menu and orders on HUNGRY Z)\.|HUNGRY Z ONLINE Canteen Analytics|Metric|Value|Period|Report Period|Month|Quantity Sold|Net Revenue \(₹\)|Sales Status|Sold|Zero sales|Ranking|(Best|Least) 7|Order Date|Order Total \(₹\)|Recognized Revenue \(₹\)|Month Growth %|(ONLINE|OFFLINE) (?!Top 5).+|#7 .+)$/;
+const NOT_ON_SCREEN = /^(Manage (your HUNGRY Z canteen menu and live orders|your canteen menu and orders on HUNGRY Z)\.|HUNGRY Z ONLINE Canteen Analytics|Metric|Value|Parcel Charge \(₹\)|UPI \(Razorpay\)|Period|Report Period|Month|Quantity Sold|Net Revenue \(₹\)|Sales Status|Sold|Zero sales|Ranking|(Best|Least) 7|Order Date|Order Total \(₹\)|Recognized Revenue \(₹\)|Month Growth %|(ONLINE|OFFLINE) (?!Top 5).+|#7 .+)$/;
 const SKIPPED_ATTRIBUTES = /^(className|d|viewBox|id|href|src|type|name|key|value|htmlFor|role|target|rel|style|accept|list|mode|data-.*|inputMode|autoComplete|enterKeyHint|scope|points|fill|stroke|aria-(controls|labelledby|live|haspopup|describedby|current|autocomplete|hidden))$/;
 
 /** Every readable text in a file: page text, labels, and sentences built in code. Values become 7. */
@@ -93,6 +93,14 @@ describe("Canteen Dashboard languages", () => {
     expect(DASHBOARD_TRANSLATIONS.map(([english]) => english).filter((english) => /[A-Za-z]/.test(english.replace(/\{t?\}/g, "")) && !listed.includes(english))).toEqual([]);
     expect(translateDashboardText("Monday all day", "ta")).toBe("திங்கள் நாள் முழுவதும்");
     expect(translateDashboardText("OFFLINE cash · paid", "ml")).toBe("ഓഫ്‌ലൈൻ പണം · പണമടച്ചു");
+  });
+
+  it("has every language for notifications and cards whose text is put together elsewhere", () => {
+    for (const text of ["Order awaiting payment", "Order HG-7: ₹120 to be paid at Counter 1. Confirm the payment to start preparing.", "Give a refund at the counter",
+      "HUNGRY Z approved a refund of ₹70 for order HG-7. Give the money to the customer, then confirm it in Online Orders.", "HUNGRY Z replied to your message",
+      "ONLINE · Uncollected orders", "ONLINE · Refunded orders", "ONLINE · UPI revenue", "ONLINE · Pay at Counter revenue"]) {
+      for (const language of LANGUAGES) expect(translateDashboardText(text, language).replace(/HUNGRY Z|HG-7|UPI|Counter 1/g, ""), `${language}: ${text}`).not.toMatch(/[a-z]{3}/);
+    }
   });
 
   it("keeps names and amounts, and picks the most specific sentence", () => {

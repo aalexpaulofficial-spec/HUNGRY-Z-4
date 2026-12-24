@@ -56,7 +56,7 @@ describe("dashboard support and legal dialogs", () => {
       description: "Fast and easy ordering.",
       rating: 4,
     }) }));
-    expect(await screen.findByText(/Your request was emailed to/)).toBeInTheDocument();
+    expect(await screen.findByText(/HUNGRY Z received your message/)).toBeInTheDocument();
   });
 
   it("allows canteen feedback as well as operational reports", async () => {

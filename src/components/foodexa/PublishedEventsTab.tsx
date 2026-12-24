@@ -1,22 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, MapPin, Ticket, X } from "lucide-react";
-import { issueFacultyEventToken, listPublishedFacultyEventCards, verifyFacultyEventAccessCode } from "@/lib/hungry.functions";
+import { issueFacultyEventToken, verifyFacultyEventAccessCode } from "@/lib/hungry.functions";
+import { useFacultyEvents, type FacultyEventCard } from "@/lib/use-faculty-events";
 import { EventLogoImage } from "@/components/foodexa/FacultyEventLogo";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
 import { EventFacts, EventTicket } from "@/components/foodexa/EventTicket";
 import { formatEventDate, formatFacultyEventSerial } from "@/lib/faculty-event-serial";
 
-type EventCard = {
-  id: string;
-  serial_number: number;
-  name: string;
-  description: string;
-  event_date: string | null;
-  venue: string;
-  event_logo_url: string | null;
-};
-type SelectedEvent = Pick<EventCard, "id" | "serial_number">;
+type SelectedEvent = Pick<FacultyEventCard, "id" | "serial_number">;
 type EventToken = { id: string; token_number: string; status: string };
 type VerifiedEvent = {
   id: string;
@@ -32,45 +24,27 @@ type VerifiedEvent = {
   event_logo_url: string | null;
 };
 
-export function StudentEventsTab({ canteenId, canteenName, userId, audience = "student" }: { canteenId: string; canteenName: string; userId: string; audience?: "student" | "faculty" }) {
-  const [events, setEvents] = useState<EventCard[]>([]);
+const TOKEN_STATUS: Record<string, string> = { issued: "Not served yet", collected: "Served" };
+
+/** The events a faculty member can take part in: enter the code, then get a token. */
+export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: string; canteenName: string }) {
+  const { events, loading, error: loadingError, revision } = useFacultyEvents(canteenId);
   const [selected, setSelected] = useState<SelectedEvent | null>(null);
   const [opened, setOpened] = useState<VerifiedEvent | null>(null);
   const [accessCode, setAccessCode] = useState("");
   const [verifiedCode, setVerifiedCode] = useState("");
   const [error, setError] = useState("");
-  const [loadingError, setLoadingError] = useState("");
-  const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [issuing, setIssuing] = useState(false);
-  const listEvents = useServerFn(listPublishedFacultyEventCards);
   const verifyCode = useServerFn(verifyFacultyEventAccessCode);
   const issueToken = useServerFn(issueFacultyEventToken);
   const openedEventId = opened?.id;
   const openedEventSerial = opened?.serial_number;
 
-  const load = useCallback(async () => {
-    try {
-      const rows = await listEvents({ data: { canteenId } });
-      setEvents(rows);
-      setLoadingError("");
-    } catch {
-      setLoadingError("Could not load published events. Reconnecting…");
-    } finally {
-      setLoading(false);
-    }
-  }, [canteenId, listEvents]);
-
-  useEffect(() => {
-    void load();
-    const retry = window.setInterval(() => void load(), 15000);
-    return () => window.clearInterval(retry);
-  }, [load, userId]);
-
   // Refresh only after access has been verified. This keeps each open dialog's
   // token and capacity information current without exposing it in the listing.
   useEffect(() => {
-    if (!openedEventId || openedEventSerial === undefined || !verifiedCode) return;
+    if (!revision || !openedEventId || openedEventSerial === undefined || !verifiedCode) return;
     let active = true;
     const refresh = async () => {
       try {
@@ -81,13 +55,13 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
           setOpened(null);
           setVerifiedCode("");
           setSelected({ id: openedEventId, serial_number: openedEventSerial });
-          setError("This event is no longer available. Enter the access code again.");
+          setError("This event has ended or changed. Enter the access code again.");
         }
       }
     };
-    const retry = window.setInterval(() => void refresh(), 15000);
-    return () => { active = false; window.clearInterval(retry); };
-  }, [openedEventId, openedEventSerial, verifiedCode, verifyCode]);
+    void refresh();
+    return () => { active = false; };
+  }, [revision, openedEventId, openedEventSerial, verifiedCode, verifyCode]);
 
   function closeDialogs() {
     setSelected(null);
@@ -133,12 +107,12 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
     }
   }
 
-  return <section className={`hz-published-events w-full min-w-0${audience === "faculty" ? " is-faculty" : ""}`} aria-label="Published faculty events">
-    <div className="hz-customer-section-heading"><p className="hz-customer-eyebrow">PARTICIPATE</p><h2 className="display rd-page-title">{audience === "faculty" ? "Published events" : "Faculty events"}</h2><p>{audience === "faculty" ? "Choose an event, verify its 7-digit access code, then create your participation token." : "Choose a published event and enter its access code to view details and generate a participation token."}</p></div>
+  return <section className="hz-published-events is-faculty w-full min-w-0" aria-label="Published faculty events">
+    <div className="hz-customer-section-heading"><p className="hz-customer-eyebrow">PARTICIPATE</p><h2 className="display rd-page-title">Published events</h2><p>Choose an event, verify its 7-digit access code, then create your participation token.</p></div>
     {loading && <p role="status" className="text-sm text-muted-foreground">Loading events…</p>}
     {loadingError && <p role="alert" className="rounded-2xl border border-primary/30 bg-primary/10 p-3 text-sm text-primary-bright">{loadingError}</p>}
-    {!loading && !loadingError && events.length === 0 && <div className="hz-events-empty"><span><Ticket aria-hidden="true" /></span><div><h3>No published events yet</h3><p>{audience === "faculty" ? "When the canteen publishes an event, it will appear here. To organize one, use the Plan an event section below." : "New events from this canteen will appear here when they are published."}</p></div></div>}
-    {events.length > 0 && <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">{events.map((event) => <article key={event.id} className="rd-event-card min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-5">
+    {!loading && !loadingError && events.length === 0 && <div className="hz-events-empty"><span><Ticket aria-hidden="true" /></span><div><h3>No published events yet</h3><p>When the canteen publishes an event, it will appear here. To organize one, use the Plan an event section below.</p></div></div>}
+    {events.length > 0 && <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-3">{events.map((event) => <article key={event.id} id={`published-${event.id}`} className="rd-event-card min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-5">
       {event.event_logo_url
         ? <EventLogoImage src={event.event_logo_url} alt={`${event.name} event image`} />
         : <div aria-hidden="true" className="grid aspect-[16/10] w-full place-items-center rounded-2xl border border-border bg-ink-soft text-primary"><Ticket className="h-8 w-8" /></div>}
@@ -187,7 +161,7 @@ export function StudentEventsTab({ canteenId, canteenName, userId, audience = "s
           {opened.is_event_creator && opened.tokens_remaining !== null && <p className="ev-places">{opened.tokens_remaining} places remaining</p>}
           {opened.is_event_creator && !opened.capacity_available && opened.my_tokens.length === 0 && <p role="status" className="rd-warn mt-4">This event has reached its token capacity.</p>}
           {opened.my_tokens.length > 0 ? <>
-            {opened.my_tokens.map((item) => <EventTicket key={item.id} serial={formatFacultyEventSerial(opened.serial_number)} number={item.token_number} canteen={canteenName} numberLabel="Your event token number" />)}
+            {opened.my_tokens.map((item) => <EventTicket key={item.id} serial={formatFacultyEventSerial(opened.serial_number)} number={item.token_number} canteen={canteenName} status={TOKEN_STATUS[item.status]} numberLabel="Your event token number" />)}
             <div className="ev-follow"><p>Subscribe on YouTube</p><SocialIconLinks className="gap-3" /></div>
           </> : <button type="button" disabled={issuing || (opened.is_event_creator && !opened.capacity_available)} onClick={() => void generateToken()} className="rd-btn mt-5 w-full">{issuing ? "Generating…" : opened.is_event_creator && !opened.capacity_available ? "Event full" : "Generate Token"}</button>}
           {error && <p role="alert" className="rd-notice mt-4">{error}</p>}

@@ -12,6 +12,7 @@ export type OrderBill = {
   lines: { name: string; qty: number; price: number }[];
   subtotal: number;
   discount: number;
+  parcelCharge?: number;
   couponCode: string | null;
   total: number;
 };
@@ -204,7 +205,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
     y += rowHeight;
   }
 
-  const totalsHeight = order.discount > 0 ? 260 : 216;
+  const totalsHeight = (order.discount > 0 ? 260 : 216) + (order.parcelCharge ? 38 : 0);
   if (y + totalsHeight > PAGE_HEIGHT - 150) {
     ({ canvas, context } = createCanvas(canvasFactory));
     pages.push(canvas);
@@ -244,6 +245,7 @@ function renderBillPages(order: OrderBill, canvasFactory: () => HTMLCanvasElemen
   };
   drawTotal("Subtotal", formatRupees(order.subtotal));
   if (order.discount > 0) drawTotal(order.couponCode ? `Discount (${order.couponCode})` : "Discount", `-${formatRupees(order.discount)}`);
+  if (order.parcelCharge) drawTotal("Parcel packaging charge", formatRupees(order.parcelCharge));
   drawTotal("Platform fee", formatRupees(0));
   drawTotal("TOTAL", formatRupees(order.total), true);
 

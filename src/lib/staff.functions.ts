@@ -31,7 +31,7 @@ const PROBLEMS: Record<string, string> = {
   already_collected: "This order was already collected.",
   order_closed: "This order can't be collected any more.",
   wrong_code: "That pickup code doesn't match this order. Ask the customer to show it again.",
-  payment_needed: "Confirm that you received the payment first.",
+  payment_needed: "The canteen owner has not confirmed this payment yet.",
 };
 const problemOf = (error: Failure) => /STAFF:([a-z_]+)/.exec(error?.message ?? "")?.[1] ?? "";
 function check(error: Failure, fallback: string) {
@@ -210,9 +210,9 @@ export const endStaffSession = createServerFn({ method: "POST" })
 /** The database checks the worker, canteen, counter and pickup code, and collects the order only once. */
 export const staffCollectOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), pickupCode: z.string().trim().min(1).max(12), paymentTaken: z.boolean().optional().default(false) }).parse(input))
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), pickupCode: z.string().trim().min(1).max(12) }).parse(input))
   .handler(async ({ data, context }) => {
-    const { error } = await (await staffDb()).rpc("hungry_staff_collect_order", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId, p_pickup_code: data.pickupCode, p_payment_taken: data.paymentTaken });
+    const { error } = await (await staffDb()).rpc("hungry_staff_collect_order", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId, p_pickup_code: data.pickupCode, p_payment_taken: false });
     check(error, "Could not mark this order as collected. Please try again.");
     // The same customer update an owner's hand-over sends. A mail problem never undoes the hand-over.
     try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(data.orderId, "collected"); }

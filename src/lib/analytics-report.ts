@@ -2,7 +2,7 @@
 import { formatAnalyticsDateRange } from "@/lib/analytics-date-range";
 
 export type ReportOrder = {
-  id: string; order_number: string; created_at: string; total: number; subtotal: number; discount: number; status: string; payment_status: string; payment_method: string;
+  id: string; order_number: string; created_at: string; total: number; subtotal: number; discount: number; parcel_charge?: number; status: string; payment_status: string; payment_method: string;
   lines: { id?: string; name: string; price?: number; qty: number }[]; completion_workflow?: string | null; food_received_confirmed_at?: string | null;
 };
 export type ReportRefund = { order_id: string | null; amount: number; status: string; source?: string | null; razorpay_refund_id?: string | null; processed_at?: string | null; created_at: string };
@@ -111,9 +111,13 @@ export function onlineReport(all: ReportOrder[], refunds: ReportRefund[], menu: 
   const completed = orders.filter(isComplete).length, cancelled = orders.filter((o) => o.status === "cancelled").length, uncollected = orders.filter((o) => o.status === "uncollected").length;
   const unpaidCancelled = orders.filter((o) => o.status === "cancelled" && ["pending", "failed", "unpaid"].includes(o.payment_status)).length;
   const active = orders.length - completed - cancelled - uncollected;
-  const counts = (o: ReportOrder) => o.status !== "cancelled" && o.payment_status !== "failed";
+  const counts = (o: ReportOrder) => o.status !== "cancelled" && o.status !== "pending_payment" && o.payment_status !== "failed";
   const categories = new Map(menu.map((m) => [m.id, m.category]));
-  const items = sell(earning.map((r) => ({ net: r.net, lines: r.o.lines })), (id) => (id && categories.get(id)) || "Uncategorised");
+  // Packaging is income of its own, so dishes never look dearer than they are.
+  const packaging = (r: (typeof rows)[number]) => (Number(r.o.total) > 0 ? (r.net * (Number(r.o.parcel_charge) || 0)) / Number(r.o.total) : 0);
+  const packed = earning.filter((r) => packaging(r) > 0);
+  const items = sell(earning.map((r) => ({ net: r.net - packaging(r), lines: r.o.lines })), (id) => (id && categories.get(id)) || "Uncategorised");
+  if (packed.length) items.push({ name: "Parcel packaging", category: "Packaging", quantity: packed.length, amount: sum(packed, packaging) });
   const byCategory = [...items.reduce((map, i) => { const c = map.get(i.category) ?? { quantity: 0, amount: 0 }; map.set(i.category, { quantity: c.quantity + i.quantity, amount: c.amount + i.amount }); return map; }, new Map<string, { quantity: number; amount: number }>())].sort(([, a], [, b]) => b.amount - a.amount);
   const statuses = new Map<string, number>();
   for (const o of orders) { const name = PAYMENT_NAMES[o.payment_status] ?? words(o.payment_status); statuses.set(name, (statuses.get(name) ?? 0) + 1); }
@@ -128,7 +132,8 @@ export function onlineReport(all: ReportOrder[], refunds: ReportRefund[], menu: 
       { label: "Cancelled orders", value: number(cancelled), ...(unpaidCancelled ? { hint: `${number(unpaidCancelled)} never paid` } : {}) }, { label: "Average order value", value: rupees(earning.length ? Math.round(net / earning.length) : 0) },
     ],
     statement: { title: "How the revenue is calculated", rows: [
-      ["Food ordered, before discounts", rupees(sum(paid, (r) => r.received + (Number(r.o.discount) || 0)))], ["Discounts", rupees(-sum(paid, (r) => Number(r.o.discount) || 0))],
+      ["Food ordered, before discounts", rupees(sum(paid, (r) => r.received + (Number(r.o.discount) || 0) - (Number(r.o.parcel_charge) || 0)))],
+      ...(paid.some((r) => Number(r.o.parcel_charge) > 0) ? [["Parcel packaging charges", rupees(sum(paid, (r) => Number(r.o.parcel_charge) || 0))] as [string, string]] : []), ["Discounts", rupees(-sum(paid, (r) => Number(r.o.discount) || 0))],
       ["Payments received", rupees(received), true], ["Refunds confirmed", rupees(-refunded)], ["Refunds in progress", rupees(-owed)], ["Net revenue", rupees(net), true],
     ] },
     trend: { title: `Revenue and orders by ${trend.step}`, countLabel: "Orders", points: trend.points },
@@ -140,7 +145,7 @@ export function onlineReport(all: ReportOrder[], refunds: ReportRefund[], menu: 
       { title: "Revenue by category", empty: "No paid food sales in this period.", rows: byCategory.slice(0, 7).map(([name, c]) => ({ name, amount: c.amount, detail: `${number(c.quantity)} sold` })) },
       { title: "Top food items", empty: "No paid food sales in this period.", rows: items.slice(0, 7).map((i) => ({ name: i.name, amount: i.amount, detail: `${number(i.quantity)} sold` })) },
     ],
-    hours: { title: "Orders by hour of the day", counts: hoursOf(orders.filter((o) => counts(o) && o.status !== "pending_payment").map((o) => o.created_at)) },
+    hours: { title: "Orders by hour of the day", counts: hoursOf(orders.filter((o) => counts(o)).map((o) => o.created_at)) },
     tables: [
       { title: "Payment details", columns: [{ label: "Payment method", width: 30 }, { label: "Paid orders", width: 14, right: true }, { label: "Received", width: 18, right: true }, { label: "Refunded", width: 18, right: true }, { label: "Net revenue", width: 20, right: true }], empty: "No payments in this period.",
         rows: ["Online (Razorpay)", "Pay at Counter"].map((name) => { const of = paid.filter((r) => methodName(r.o) === name); return [name, number(of.length), rupees(sum(of, (r) => r.received)), rupees(sum(of, (r) => r.refunded + r.owed)), rupees(sum(of, (r) => r.net))]; }).filter((r) => r[1] !== "0"),
@@ -157,7 +162,7 @@ export function onlineReport(all: ReportOrder[], refunds: ReportRefund[], menu: 
         rows: rows.map((r) => [r.o.order_number, moment(r.o.created_at), itemText(r.o.lines), isComplete(r.o) ? "Completed" : words(r.o.status), `${PAYMENT_NAMES[r.o.payment_status] ?? words(r.o.payment_status)}${r.received ? `, ${r.o.payment_method === "counter" ? "counter" : "online"}` : ""}`, rupees(Number(r.o.total) || 0), rupees(r.net)]),
         total: ["Total", "", `${number(orders.length)} orders`, "", "", rupees(sum(orders, (o) => Number(o.total) || 0)), rupees(net)] },
     ],
-    notes: ["Orders and their refunds are listed by the date of the order.", "Net revenue is every payment received, less confirmed refunds and refunds in progress. Razorpay's own fees are not deducted.", "Offline POS bills have their own report."],
+    notes: ["Orders and their refunds are listed by the date of the order.", "Net revenue is every payment received, less confirmed refunds and refunds in progress. Razorpay's own fees apply to online payments only and are not deducted here.", "Pay at Counter money was paid directly to the canteen and confirmed by the canteen.", "Offline POS bills have their own report."],
   };
 }
 

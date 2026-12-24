@@ -255,6 +255,7 @@ export type Database = {
       }
       canteens: {
         Row: {
+          parcel_charge: number
           address: string | null
           latitude: number | null
           longitude: number | null
@@ -276,6 +277,7 @@ export type Database = {
           visibility: string
         }
         Insert: {
+          parcel_charge?: number
           address?: string | null
           latitude?: number | null
           longitude?: number | null
@@ -297,6 +299,7 @@ export type Database = {
           visibility?: string
         }
         Update: {
+          parcel_charge?: number
           address?: string | null
           latitude?: number | null
           longitude?: number | null
@@ -666,6 +669,10 @@ export type Database = {
       }
       orders: {
         Row: {
+          parcel_charge: number
+          payment_due_at: string | null
+          payment_confirmed_by: string | null
+          cancel_reason: string | null
           canteen_id: string
           completion_workflow: string | null
           food_received_confirmed_at: string | null
@@ -691,6 +698,8 @@ export type Database = {
           payment_status: string
           pickup_code: string
           prep_minutes: number
+          preparing_started_at: string | null
+          prep_delay_minutes: number
           razorpay_order_id: string | null
           status: string
           subtotal: number
@@ -699,6 +708,10 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          parcel_charge?: number
+          payment_due_at?: string | null
+          payment_confirmed_by?: string | null
+          cancel_reason?: string | null
           canteen_id: string
           completion_workflow?: string | null
           food_received_confirmed_at?: string | null
@@ -724,6 +737,8 @@ export type Database = {
           payment_status?: string
           pickup_code: string
           prep_minutes: number
+          preparing_started_at?: string | null
+          prep_delay_minutes?: number
           razorpay_order_id?: string | null
           status?: string
           subtotal?: number
@@ -732,6 +747,10 @@ export type Database = {
           user_id: string
         }
         Update: {
+          parcel_charge?: number
+          payment_due_at?: string | null
+          payment_confirmed_by?: string | null
+          cancel_reason?: string | null
           canteen_id?: string
           completion_workflow?: string | null
           food_received_confirmed_at?: string | null
@@ -757,6 +776,8 @@ export type Database = {
           payment_status?: string
           pickup_code?: string
           prep_minutes?: number
+          preparing_started_at?: string | null
+          prep_delay_minutes?: number
           razorpay_order_id?: string | null
           status?: string
           subtotal?: number
@@ -919,6 +940,8 @@ export type Database = {
       }
       refunds: {
         Row: {
+          channel: string
+          returned_by: string | null
           failure_reason: string | null
           from_app: boolean
           initiated_at: string | null
@@ -948,6 +971,8 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          channel?: string
+          returned_by?: string | null
           failure_reason?: string | null
           from_app?: boolean
           initiated_at?: string | null
@@ -977,6 +1002,8 @@ export type Database = {
           user_id: string
         }
         Update: {
+          channel?: string
+          returned_by?: string | null
           failure_reason?: string | null
           from_app?: boolean
           initiated_at?: string | null
@@ -1051,6 +1078,10 @@ export type Database = {
       }
       support_requests: {
         Row: {
+          status: string
+          reply: string | null
+          replied_at: string | null
+          replied_by: string | null
           canteen_id: string | null
           category: string
           created_at: string
@@ -1067,6 +1098,10 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          status?: string
+          reply?: string | null
+          replied_at?: string | null
+          replied_by?: string | null
           canteen_id?: string | null
           category: string
           created_at?: string
@@ -1083,6 +1118,10 @@ export type Database = {
           user_id: string
         }
         Update: {
+          status?: string
+          reply?: string | null
+          replied_at?: string | null
+          replied_by?: string | null
           canteen_id?: string | null
           category?: string
           created_at?: string
@@ -1145,15 +1184,21 @@ export type Database = {
         Relationships: []
       }
       faculty_events: {
-          Row: { id: string; faculty_user_id: string; canteen_id: string; name: string; event_code: string; serial_number: number; token_prefix: string; description: string; event_date: string | null; venue: string; faculty_note: string; estimated_budget: number; served_food_quantities: Json; served_food_updated_at: string | null; event_logo_path: string | null; archived_at: string | null; food_requirements: Json; food_request_message: string; food_confirmation: Json; canteen_note: string; initial_capacity: number; approved_capacity: number; next_token_sequence: number; status: string; created_at: string; updated_at: string }
-          Insert: { id?: string; faculty_user_id: string; canteen_id: string; name: string; event_code: string; serial_number?: number; token_prefix: string; description?: string; event_date?: string | null; venue?: string; faculty_note?: string; estimated_budget?: number; served_food_quantities?: Json; served_food_updated_at?: string | null; event_logo_path?: string | null; archived_at?: string | null; food_requirements?: Json; food_request_message?: string; food_confirmation?: Json; canteen_note?: string; initial_capacity: number; approved_capacity: number; next_token_sequence?: number; status?: string; created_at?: string; updated_at?: string }
-          Update: { id?: string; faculty_user_id?: string; canteen_id?: string; name?: string; event_code?: string; serial_number?: number; token_prefix?: string; description?: string; event_date?: string | null; venue?: string; faculty_note?: string; estimated_budget?: number; served_food_quantities?: Json; served_food_updated_at?: string | null; event_logo_path?: string | null; archived_at?: string | null; food_requirements?: Json; food_request_message?: string; food_confirmation?: Json; canteen_note?: string; initial_capacity?: number; approved_capacity?: number; next_token_sequence?: number; status?: string; created_at?: string; updated_at?: string }
+          Row: { id: string; organizer: string; completed_at: string | null; faculty_user_id: string; canteen_id: string; name: string; event_code: string; serial_number: number; token_prefix: string; description: string; event_date: string | null; venue: string; faculty_note: string; estimated_budget: number; served_food_quantities: Json; served_food_updated_at: string | null; event_logo_path: string | null; archived_at: string | null; food_requirements: Json; food_request_message: string; food_confirmation: Json; canteen_note: string; initial_capacity: number; approved_capacity: number; next_token_sequence: number; status: string; created_at: string; updated_at: string }
+          Insert: { id?: string; organizer?: string; completed_at?: string | null; faculty_user_id: string; canteen_id: string; name: string; event_code: string; serial_number?: number; token_prefix: string; description?: string; event_date?: string | null; venue?: string; faculty_note?: string; estimated_budget?: number; served_food_quantities?: Json; served_food_updated_at?: string | null; event_logo_path?: string | null; archived_at?: string | null; food_requirements?: Json; food_request_message?: string; food_confirmation?: Json; canteen_note?: string; initial_capacity: number; approved_capacity: number; next_token_sequence?: number; status?: string; created_at?: string; updated_at?: string }
+          Update: { id?: string; organizer?: string; completed_at?: string | null; faculty_user_id?: string; canteen_id?: string; name?: string; event_code?: string; serial_number?: number; token_prefix?: string; description?: string; event_date?: string | null; venue?: string; faculty_note?: string; estimated_budget?: number; served_food_quantities?: Json; served_food_updated_at?: string | null; event_logo_path?: string | null; archived_at?: string | null; food_requirements?: Json; food_request_message?: string; food_confirmation?: Json; canteen_note?: string; initial_capacity?: number; approved_capacity?: number; next_token_sequence?: number; status?: string; created_at?: string; updated_at?: string }
         Relationships: []
       }
       faculty_event_capacity_requests: {
         Row: { id: string; event_id: string; faculty_user_id: string; additional_tokens: number; proposed_capacity: number; revised_food_quantities: Json; confirmed_food_quantities: Json; confirmed_food_prices: Json; status: string; canteen_note: string; responded_by: string | null; created_at: string; responded_at: string | null }
         Insert: { id?: string; event_id: string; faculty_user_id: string; additional_tokens: number; proposed_capacity: number; revised_food_quantities?: Json; confirmed_food_quantities?: Json; confirmed_food_prices?: Json; status?: string; canteen_note?: string; responded_by?: string | null; created_at?: string; responded_at?: string | null }
         Update: { id?: string; event_id?: string; faculty_user_id?: string; additional_tokens?: number; proposed_capacity?: number; revised_food_quantities?: Json; confirmed_food_quantities?: Json; confirmed_food_prices?: Json; status?: string; canteen_note?: string; responded_by?: string | null; created_at?: string; responded_at?: string | null }
+        Relationships: []
+      }
+      faculty_event_signals: {
+        Row: { canteen_id: string; changed_at: string }
+        Insert: { canteen_id: string; changed_at?: string }
+        Update: { canteen_id?: string; changed_at?: string }
         Relationships: []
       }
       faculty_event_tokens: {
@@ -1235,8 +1280,17 @@ export type Database = {
         hungry_submit_faculty_event_quotation: { Args: { p_event_id: string; p_canteen_owner_id: string; p_quantities: Json; p_prices: Json; p_note?: string }; Returns: number }
         hungry_review_faculty_event_quotation: { Args: { p_event_id: string; p_faculty_user_id: string; p_approve: boolean; p_note?: string }; Returns: string }
         hungry_issue_faculty_event_token: { Args: { p_event_id: string; p_event_code: string; p_customer_user_id: string; p_canteen_id: string }; Returns: { token_number: string; approved_capacity: number; issued_tokens: number; tokens_remaining: number; already_issued: boolean }[] }
+        hungry_complete_faculty_event: { Args: { p_event_id: string; p_canteen_owner_id: string }; Returns: string }
         hungry_collect_faculty_event_token: { Args: { p_token_id: string; p_canteen_owner_id: string }; Returns: string }
         hungry_update_faculty_event_served_quantities: { Args: { p_event_id: string; p_canteen_owner_id: string; p_quantities: Json }; Returns: Json }
+      hungry_checkout_order: {
+        Args: { p_user: string; p_canteen: string; p_customer_name: string; p_lines: Json; p_order_type: string; p_payment_method: string; p_expected_subtotal: number; p_coupon_id: string | null; p_discount: number; p_idempotency_key: string; p_order_number: string; p_pickup_code: string; p_expected_parcel_charge: number }
+        Returns: { order_id: string; already_existed: boolean }[]
+      }
+      hungry_confirm_counter_payment: { Args: { p_order: string; p_owner: string; p_pickup_code: string }; Returns: string }
+      hungry_cancel_counter_order: { Args: { p_order: string; p_reason: string }; Returns: boolean }
+      hungry_cancel_overdue_counter_orders: { Args: Record<string, never>; Returns: number }
+      hungry_finish_counter_refund: { Args: { p_order: string; p_actor: string }; Returns: Json }
       hungry_place_order: {
         Args: {
           p_canteen: string

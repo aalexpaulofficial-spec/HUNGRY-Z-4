@@ -17,7 +17,8 @@ import { couponCodeSchema } from "@/lib/coupons";
 import { canteenLocationSchema } from "@/lib/geo";
 import type { CanteenApplicationStatus } from "@/lib/canteen-owner-flow";
 import { canAccessOwnerCanteen } from "@/lib/canteen-owner-flow";
-import { canViewPublishedEventsInCanteen, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
+import { canEditFacultyEvent, canViewPublishedEventsInCanteen, isPublishedEventViewerRole } from "@/lib/faculty-event-access";
+import type { Database } from "@/integrations/supabase/types";
 import { generateOwnerCredentialPair, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerCredentialPair } from "@/lib/owner-credentials";
 import {
   ORDER_TYPES,
@@ -145,6 +146,21 @@ export const submitCanteenApplication = createServerFn({ method: "POST" })
     }
   });
 
+/** Event dates are Indian calendar days. */
+const todayInIndia = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const eventTokenPrefix = (name: string) => name.match(/[A-Za-z]/)?.[0]?.toUpperCase() ?? "E";
+/** Today's menu price of each dish. Refuses a dish that is not on the menu, or whose name is there twice. */
+async function eventMenuPrices(db: Awaited<ReturnType<typeof admin>>, canteenId: string, names: string[]) {
+  if (!names.length) return {};
+  const { data: menuItems, error } = await db.from("menu_items").select("name,price").eq("canteen_id", canteenId).eq("available", true);
+  if (error) throw new Error("Could not verify the requested event menu.");
+  return Object.fromEntries(names.map((name) => {
+    const found = menuItems.filter((item) => item.name === name);
+    if (found.length !== 1) throw new Error("Choose food item names that match one available item in your joined canteen menu.");
+    return [name, found[0]!.price];
+  }));
+}
+
 const eventFoodQuantities = z.record(z.string().trim().min(1).max(120), z.number().int().min(0).max(100000));
 export const createFacultyEvent = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -167,13 +183,8 @@ export const createFacultyEvent = createServerFn({ method: "POST" })
     if (profileError || profile?.role !== "faculty" || !profile.current_canteen_id) throw new Error("Join your participating canteen before creating an event.");
     const { data: canteen } = await db.from("canteens").select("id,is_active").eq("id", profile.current_canteen_id).maybeSingle();
     if (!canteen?.is_active) throw new Error("Your participating canteen is unavailable.");
-    const { data: menuItems, error: menuError } = await db.from("menu_items").select("name").eq("canteen_id", profile.current_canteen_id).eq("available", true);
-    if (menuError) throw new Error("Could not verify the requested event menu.");
-    const requestedNames = Object.keys(data.foodRequirements);
-    if (requestedNames.some((name) => menuItems?.filter((item) => item.name === name).length !== 1)) {
-      throw new Error("Choose food item names that match one available item in your joined canteen menu.");
-    }
-    const prefix = data.name.trim().match(/[A-Za-z]/)?.[0]?.toUpperCase() ?? "E";
+    if (data.eventDate < todayInIndia()) throw new Error("Choose today or a later date.");
+    await eventMenuPrices(db, profile.current_canteen_id, Object.keys(data.foodRequirements));
     const { data: row, error } = await db.from("faculty_events").insert({
       faculty_user_id: context.userId,
       canteen_id: profile.current_canteen_id,
@@ -184,13 +195,63 @@ export const createFacultyEvent = createServerFn({ method: "POST" })
       food_request_message: data.foodRequestMessage,
       food_requirements: data.foodRequirements,
       event_code: data.eventCode,
-      token_prefix: prefix,
+      token_prefix: eventTokenPrefix(data.name),
       initial_capacity: data.initialCapacity,
       approved_capacity: data.initialCapacity,
       status: "requested",
     }).select("id,event_code,serial_number").single();
     if (error || !row) throw new Error(error?.message.includes("faculty_events_event_code_key") ? "That 7-digit Event Code is already in use." : "Could not create the event. Please try again.");
     return row;
+  });
+
+/** An event the canteen holds for faculty. There is no request to answer, so it is published at once. */
+export const createCanteenEvent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({
+    canteenId: z.string().uuid(),
+    name: z.string().trim().min(2).max(120),
+    eventCode: z.string().regex(/^[0-9]{7}$/),
+    description: z.string().trim().max(1000).default(""),
+    eventDate: z.string().date(),
+    venue: z.string().trim().min(2).max(200),
+    capacity: z.number().int().min(1).max(9999),
+    food: z.record(z.string().trim().min(1).max(120), z.number().int().min(1).max(100000)).default({}),
+  }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: canteen } = await db.from("canteens").select("id").eq("id", data.canteenId).eq("owner_user_id", context.userId).eq("is_active", true).maybeSingle();
+    if (!canteen) throw new Error("Only the canteen owner can create this event.");
+    if (data.eventDate < todayInIndia()) throw new Error("Choose today or a later date.");
+    const prices = await eventMenuPrices(db, canteen.id, Object.keys(data.food));
+    const { data: row, error } = await db.from("faculty_events").insert({
+      faculty_user_id: context.userId,
+      organizer: "canteen",
+      canteen_id: canteen.id,
+      name: data.name,
+      description: data.description,
+      event_date: data.eventDate,
+      venue: data.venue,
+      food_requirements: data.food,
+      food_confirmation: { quantities: data.food, prices },
+      estimated_budget: Object.entries(data.food).reduce((sum, [name, quantity]) => sum + quantity * prices[name]!, 0),
+      event_code: data.eventCode,
+      token_prefix: eventTokenPrefix(data.name),
+      initial_capacity: data.capacity,
+      approved_capacity: data.capacity,
+      status: "published",
+    }).select("id,event_code,serial_number").single();
+    if (error || !row) throw new Error(error?.message.includes("faculty_events_event_code_key") ? "That 7-digit Event Code is already in use." : "Could not create the event. Please try again.");
+    return row;
+  });
+
+export const completeFacultyEvent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { error } = await db.rpc("hungry_complete_faculty_event", { p_event_id: data.eventId, p_canteen_owner_id: context.userId });
+    if (error) throw new Error("Could not complete this event. Please refresh and try again.");
+    return { ok: true };
   });
 
 export const updateFacultyEvent = createServerFn({ method: "POST" })
@@ -202,14 +263,33 @@ export const updateFacultyEvent = createServerFn({ method: "POST" })
     eventDate: z.string().date(),
     venue: z.string().trim().min(2).max(200),
     foodRequestMessage: z.string().trim().max(500).default(""),
-    foodRequirements: eventFoodQuantities,
+    foodRequirements: eventFoodQuantities.default({}),
+    capacity: z.number().int().min(1).max(9999).optional(),
   }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: event, error: readError } = await db.from("faculty_events").select("id,faculty_user_id").eq("id", data.eventId).maybeSingle();
+    const { data: event, error: readError } = await db.from("faculty_events").select("id,faculty_user_id,organizer,status,event_date,canteen_id,food_requirements").eq("id", data.eventId).is("archived_at", null).maybeSingle();
     if (readError || event?.faculty_user_id !== context.userId) throw new Error("You cannot change this event.");
-    const { error } = await db.from("faculty_events").update({ name: data.name, description: data.description, event_date: data.eventDate, venue: data.venue, food_request_message: data.foodRequestMessage, food_requirements: data.foodRequirements, updated_at: new Date().toISOString() }).eq("id", data.eventId).in("status", ["requested", "accepted", "changes_requested"]);
-    if (error) throw new Error("Could not update the event.");
+    if (!canEditFacultyEvent(event)) throw new Error("This event can no longer be changed. Ask the canteen for help.");
+    if (data.eventDate !== event.event_date && data.eventDate < todayInIndia()) throw new Error("Choose today or a later date.");
+    const details = { name: data.name, description: data.description, event_date: data.eventDate, venue: data.venue, updated_at: new Date().toISOString() };
+    let update: Database["public"]["Tables"]["faculty_events"]["Update"] = details;
+    if (event.organizer === "canteen") {
+      if (data.capacity) {
+        const { count, error: countError } = await db.from("faculty_event_tokens").select("id", { count: "exact", head: true }).eq("event_id", event.id).neq("status", "cancelled");
+        if (countError) throw new Error("Could not update the event.");
+        if ((count ?? 0) > data.capacity) throw new Error(`${count} tokens are already issued. Choose at least that many places.`);
+        update = { ...details, initial_capacity: data.capacity, approved_capacity: data.capacity };
+      }
+    } else {
+      const foodRequirements = Object.fromEntries(Object.entries(data.foodRequirements).filter(([, quantity]) => quantity > 0));
+      const added = Object.keys(foodRequirements).filter((name) => !Object.hasOwn(event.food_requirements as object, name));
+      if (!Object.keys(foodRequirements).length && !data.foodRequestMessage) throw new Error("Select at least one food item or enter a message to the canteen.");
+      if (added.length) await eventMenuPrices(db, event.canteen_id, added);
+      update = { ...details, food_request_message: data.foodRequestMessage, food_requirements: foodRequirements };
+    }
+    const { data: saved, error } = await db.from("faculty_events").update(update).eq("id", data.eventId).eq("status", event.status).select("id").maybeSingle();
+    if (error || !saved) throw new Error("Could not update the event.");
     return { ok: true };
   });
 
@@ -218,8 +298,6 @@ export const deleteFacultyEvent = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ eventId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: profile, error: profileError } = await db.from("profiles").select("role").eq("id", context.userId).maybeSingle();
-    if (profileError || profile?.role !== "faculty") throw new Error("Only the faculty member who created an event can delete it.");
     const { data: event, error: readError } = await db.from("faculty_events").select("id,faculty_user_id,archived_at").eq("id", data.eventId).maybeSingle();
     if (readError || event?.faculty_user_id !== context.userId) throw new Error("You cannot delete this event.");
     if (event.archived_at) return { deleted: true };
@@ -250,11 +328,10 @@ export const requestFacultyEventCapacity = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({
     eventId: z.string().uuid(),
     additionalTokens: z.number().int().min(1).max(9999),
-    revisedFoodQuantities: eventFoodQuantities,
   }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: event, error } = await db.from("faculty_events").select("id,faculty_user_id,approved_capacity,status").eq("id", data.eventId).maybeSingle();
+    const { data: event, error } = await db.from("faculty_events").select("id,faculty_user_id,approved_capacity,status,food_confirmation").eq("id", data.eventId).is("archived_at", null).maybeSingle();
     if (error || event?.faculty_user_id !== context.userId || event.status !== "published") throw new Error("Additional capacity can be requested after the event is published.");
     const { data: pending } = await db.from("faculty_event_capacity_requests").select("id").eq("event_id", data.eventId).eq("status", "pending").maybeSingle();
     if (pending) throw new Error("A capacity request is already awaiting the canteen.");
@@ -265,7 +342,8 @@ export const requestFacultyEventCapacity = createServerFn({ method: "POST" })
       faculty_user_id: context.userId,
       additional_tokens: data.additionalTokens,
       proposed_capacity: proposedCapacity,
-      revised_food_quantities: data.revisedFoodQuantities,
+      // What the canteen agreed to cook, including dishes it added by hand.
+      revised_food_quantities: (event.food_confirmation as { quantities?: Record<string, number> } | null)?.quantities ?? {},
     }).select("id").single();
     if (insertError || !request) throw new Error(insertError?.message.includes("faculty_event_one_pending_capacity_request") ? "A capacity request is already awaiting the canteen." : "Could not send the capacity request.");
     return { ok: true, requestId: request.id, proposedCapacity };
@@ -322,22 +400,7 @@ export const reviewFacultyEventQuotation = createServerFn({ method: "POST" })
     return { status: status as string };
   });
 
-/** Returns event-card summaries only to members of the currently selected canteen. */
-export const countPublishedFacultyEvents = createServerFn({ method: "GET" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ canteenId: z.string().uuid() }).parse(input))
-  .handler(async ({ data, context }) => {
-    const db = await admin();
-    const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
-    if (profileError || !profile || !canViewPublishedEventsInCanteen(profile.role, profile.current_canteen_id, data.canteenId)) {
-      throw new Error("Join this canteen to view its published event listings.");
-    }
-    const { count, error } = await db.from("faculty_events").select("id", { count: "exact", head: true })
-      .eq("canteen_id", data.canteenId).eq("status", "published").is("archived_at", null);
-    if (error) throw new Error("Could not load published events. Please try again.");
-    return count ?? 0;
-  });
-
+/** The published events of a canteen, for its faculty members only. */
 export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ canteenId: z.string().uuid() }).parse(input))
@@ -345,11 +408,11 @@ export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
     if (profileError || !profile || !canViewPublishedEventsInCanteen(profile.role, profile.current_canteen_id, data.canteenId)) {
-      throw new Error("Join this canteen to view its published event listings.");
+      throw new Error("Events are for faculty members of this canteen.");
     }
     const { data: rows, error } = await db.from("faculty_events").select("id,serial_number,name,description,event_date,venue,event_logo_path")
       .eq("canteen_id", data.canteenId).eq("status", "published").is("archived_at", null)
-      .order("created_at", { ascending: false });
+      .order("event_date").order("created_at");
     if (error) throw new Error("Could not load published events. Please try again.");
     return Promise.all((rows ?? []).map(async (row) => {
       let eventLogoUrl: string | null = null;
@@ -377,7 +440,7 @@ export const verifyFacultyEventAccessCode = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
     if (profileError || !profile || !isPublishedEventViewerRole(profile.role) || !profile.current_canteen_id) {
-      throw new Error("Sign in with a Student, Faculty, or Guest account and join the event canteen.");
+      throw new Error("Events are for faculty members of this canteen.");
     }
 
     const { data: event, error: eventError } = await db.from("faculty_events")
@@ -462,7 +525,7 @@ export const issueFacultyEventToken = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
-    if (profileError || !profile?.current_canteen_id || !["student", "faculty", "guest"].includes(profile.role)) throw new Error("Join the participating canteen before generating an event token.");
+    if (profileError || !profile?.current_canteen_id || !isPublishedEventViewerRole(profile.role)) throw new Error("Events are for faculty members of this canteen.");
     const { data: tokens, error } = await db.rpc("hungry_issue_faculty_event_token", {
       p_event_id: data.eventId,
       p_event_code: data.eventCode,
@@ -733,6 +796,17 @@ export const saveCanteenAvailability = createServerFn({ method: "POST" })
       .select("id,availability_mode,timezone,operating_hours,is_active,visibility").maybeSingle();
     if (error) throw new Error("Could not save availability. Make sure database/011_canteen_availability.sql has been applied, then try again.");
     if (!canteen) throw new Error("Your approved canteen could not be found for this owner account.");
+    return canteen;
+  });
+
+/** What the canteen adds to each parcel order for packaging. Orders already placed keep their price. */
+export const saveParcelCharge = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ parcelCharge: z.number().int().min(0).max(200, "The parcel charge can be up to ₹200.") }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: canteen, error } = await db.from("canteens").update({ parcel_charge: data.parcelCharge }).eq("owner_user_id", context.userId).eq("is_active", true).select("id,parcel_charge").maybeSingle();
+    if (error || !canteen) throw new Error("Could not save the parcel charge. Please try again.");
     return canteen;
   });
 
@@ -1164,7 +1238,7 @@ export const openRefundRequest = createServerFn({ method: "POST" })
     }
     const { data: o } = await db.from("orders").select("*").eq("order_number", data.orderNumber).maybeSingle();
     if (!o) throw new Error("No order has this Order ID.");
-    if (!canOpenRefund(o)) throw new Error("Only an order paid online, and not already refunded, can be refunded here.");
+    if (!canOpenRefund(o)) throw new Error("Only a paid order that is not already refunded can be refunded here.");
     if (paymentId) {
       const { data: payment } = await db.from("payments").select("id").eq("order_id", o.id).eq("razorpay_payment_id", paymentId).maybeSingle();
       if (!payment) throw new Error(wrongPayment);
@@ -1408,18 +1482,20 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
       db.from("profiles").select("full_name,email,role,current_canteen_id").eq("id", context.userId).maybeSingle(),
       db.from("canteens").select("id,name,contact_email").eq("owner_user_id", context.userId).maybeSingle(),
     ]);
-    if (!profile && !canteen) throw new Error("Your HUNGRY Z account could not be verified. Please sign in again.");
+    const staff = profile || canteen ? null : await (await import("@/lib/staff.server")).workingStaff(context.userId, context.claims);
+    if (!profile && !canteen && !staff) throw new Error("Your HUNGRY Z account could not be verified. Please sign in again.");
     const isOwner = !!canteen;
-    const senderName = canteen ? canteen.name : profile!.full_name;
-    const senderEmail = canteen ? canteen.contact_email : profile!.email;
-    const role = canteen ? "Canteen owner" : profile!.role;
+    const senderName = canteen ? canteen.name : staff ? staff.name : profile!.full_name;
+    const senderEmail = canteen ? canteen.contact_email : staff ? staff.email : profile!.email;
+    const role = canteen ? "Canteen owner" : staff ? "Canteen staff" : profile!.role;
+    const canteenId = canteen?.id ?? staff?.canteenId ?? profile?.current_canteen_id ?? null;
 
     if (data.category === "Rate Us" && !data.rating) throw new Error("Choose a star rating before sending.");
     if (data.category !== "Rate Us" && data.rating !== undefined) throw new Error("A star rating is only accepted with Rate Us feedback.");
     let orderNumber = "";
     if (data.orderId) {
       const { data: order } = await db.from("orders").select("id,user_id,canteen_id,order_number").eq("order_number", data.orderId).maybeSingle();
-      if (!order || (isOwner ? order.canteen_id !== canteen!.id : order.user_id !== context.userId)) {
+      if (!order || (isOwner || staff ? order.canteen_id !== canteenId : order.user_id !== context.userId)) {
         throw new Error("That Order ID could not be found for your account. Check it and try again.");
       }
       orderNumber = order.order_number;
@@ -1447,7 +1523,7 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
       const { data: savedRequest, error } = await db.from("support_requests").insert({
         submission_id: data.submissionId,
         user_id: context.userId,
-        canteen_id: canteen?.id ?? profile?.current_canteen_id ?? null,
+        canteen_id: canteenId,
         sender_name: senderName,
         sender_email: senderEmail ?? "",
         sender_role: role,
@@ -1460,25 +1536,61 @@ export const submitSupportRequest = createServerFn({ method: "POST" })
       supportRequestId = savedRequest.id;
     }
 
+    // The message is saved and listed in Admin > Support, so a mail problem from here on is never the sender's problem.
     const templates = await import("@/lib/email-templates");
     const { sendEmailOnce } = await import("@/lib/mailer.server");
-    const support = await sendEmailOnce(
-      "support_request",
-      templates.SUPPORT_EMAIL,
-      templates.supportRequestEmail({ senderName, senderEmail, role, canteen: canteen?.name ?? "", category: data.category, orderId: data.orderId, description: data.description, submittedAt, ...(data.rating === undefined ? {} : { rating: data.rating }) }),
-      `support:${data.submissionId}`,
-    );
-    if (!support.sent) {
-      await db.from("support_requests").update({ email_status: "failed" }).eq("id", supportRequestId);
-      throw new Error("Your request was saved, but HUNGRY Z could not deliver it to support. Please try again or email official@flamesone.com directly.");
-    }
-    const { error: savedStatusError } = await db.from("support_requests").update({ email_status: "sent", email_sent_at: submittedAt }).eq("id", supportRequestId);
-    if (savedStatusError) console.error("[support] request email sent but status update failed", savedStatusError.message);
+    const { data: about } = canteenId ? await db.from("canteens").select("name,code").eq("id", canteenId).maybeSingle() : { data: null };
+    const needsAnswer = !["Rate Us", "Feedback"].includes(data.category);
+    const support = needsAnswer
+      ? await sendEmailOnce(
+          "support_request",
+          templates.ADMIN_ALERT_EMAIL,
+          templates.supportRequestEmail({ senderName, senderEmail, role, canteen: about ? `${about.name} (${about.code})` : "", category: data.category, orderId: orderNumber, description: data.description, submittedAt }),
+          `support:${data.submissionId}`,
+        )
+      : { sent: true };
+    const { error: savedStatusError } = await db.from("support_requests").update(support.sent ? { email_status: "sent", ...(needsAnswer ? { email_sent_at: submittedAt } : {}) } : { email_status: "failed" }).eq("id", supportRequestId);
+    if (savedStatusError) console.error("[support] could not save the email result", savedStatusError.message);
 
-    const confirmation = senderEmail
-      ? await sendEmailOnce("support_confirmation", senderEmail, templates.supportConfirmationEmail({ senderName, category: data.category, submittedAt, orderId: data.orderId }), `support:${data.submissionId}`)
+    const confirmation = senderEmail && needsAnswer
+      ? await sendEmailOnce("support_confirmation", senderEmail, templates.supportConfirmationEmail({ senderName, role, category: data.category, submittedAt, orderId: orderNumber }), `support:${data.submissionId}`)
       : { sent: false };
-    return { sent: true, confirmationSent: confirmation.sent, duplicate: support.reason === "already_sent" };
+    return { sent: true, confirmationSent: confirmation.sent };
+  });
+
+/** An admin answers a message. The answer is emailed and shown in the sender's notifications. */
+export const replySupportRequest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), reply: z.string().trim().min(2, "Write your answer first.").max(3000) }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const db = await admin();
+    const { data: request, error } = await db.from("support_requests").select("*").eq("id", data.id).maybeSingle();
+    if (error || !request) throw new Error("This message could not be found. Refresh and try again.");
+    if (request.reply === data.reply) throw new Error("This answer was already sent.");
+    const repliedAt = new Date().toISOString();
+    // Two admins answering at the same moment: only the first answer is saved and sent.
+    let update = db.from("support_requests").update({ reply: data.reply, status: "answered", replied_at: repliedAt, replied_by: context.userId }).eq("id", request.id);
+    update = request.replied_at ? update.eq("replied_at", request.replied_at) : update.is("replied_at", null);
+    const { data: saved, error: saveError } = await update.select("id").maybeSingle();
+    if (saveError || !saved) throw new Error("Another admin has just answered this message. Refresh to see it.");
+    if (!request.sender_email) return { emailed: false };
+    const { supportReplyEmail } = await import("@/lib/email-templates");
+    const { sendEmailOnce } = await import("@/lib/mailer.server");
+    const email = await sendEmailOnce("support_reply", request.sender_email, supportReplyEmail({ senderName: request.sender_name, role: request.sender_role, category: request.category, orderId: request.order_number, message: request.description, reply: data.reply }), `support-reply:${request.id}:${repliedAt}`);
+    return { emailed: email.sent };
+  });
+
+export const setSupportRequestClosed = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), closed: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const db = await admin();
+    const { data: request } = await db.from("support_requests").select("replied_at").eq("id", data.id).maybeSingle();
+    const { data: saved, error } = await db.from("support_requests").update({ status: data.closed ? "closed" : request?.replied_at ? "answered" : "open" }).eq("id", data.id).select("id").maybeSingle();
+    if (error || !saved) throw new Error("Could not update this message. Please try again.");
+    return { ok: true };
   });
 
 export const joinCanteenByCode = createServerFn({ method: "POST" })
@@ -1689,18 +1801,20 @@ async function priceCart(userId: string, rawLines: { id: string; qty: number }[]
       discount = r.result.discount;
     } else if (!r.result.ok) couponError = r.result.message;
   }
-  return { profile: p, canteenId: c!.id, lines, subtotal, discount, total: subtotal - discount, coupon, couponError };
+  return { profile: p, canteenId: c!.id, lines, subtotal, discount, total: subtotal - discount, coupon, couponError, parcelCharge: c!.parcel_charge ?? 0 };
 }
 
 export const quoteOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ lines: linesSchema, couponCode: couponCodeSchema.nullable().optional() }).parse(input))
+  .inputValidator((input: unknown) => z.object({ lines: linesSchema, couponCode: couponCodeSchema.nullable().optional(), orderType: z.enum(ORDER_TYPES).optional().default("dine_in") }).parse(input))
   .handler(async ({ data, context }) => {
     const q = await priceCart(context.userId, data.lines, data.couponCode);
+    const parcelCharge = data.orderType === "parcel" ? q.parcelCharge : 0;
     return {
       subtotal: q.subtotal,
       discount: q.discount,
-      total: q.total,
+      parcelCharge,
+      total: q.total + parcelCharge,
       coupon: q.coupon ? { code: q.coupon.code, description: q.coupon.description } : null,
       couponError: q.couponError,
     };
@@ -1722,32 +1836,29 @@ export const placeOrder = createServerFn({ method: "POST" })
         paymentMethod: z.enum(PAYMENT_METHODS),
         couponCode: couponCodeSchema.nullable().optional(),
         idempotencyKey: z.string().regex(/^[A-Za-z0-9-]{8,64}$/),
-        eventId: z.string().uuid().optional(),
-        eventCode: z.string().regex(/^[0-9]{7}$/).optional(),
+        /** What the customer saw. The database refuses the order if the canteen has changed it since. */
+        parcelCharge: z.number().int().min(0).max(200).optional().default(0),
       })
-      .refine((v) => Boolean(v.eventId) === Boolean(v.eventCode), { message: "Enter the event code to get a token." })
       .parse(input),
   )
   .handler(async ({ data, context }) => {
     if (!isPaymentAllowed(data.orderType, data.paymentMethod)) throw new Error("Choose a valid payment method for this order.");
     const db = await admin();
     const { razorpayKeys } = await import("@/lib/razorpay.server");
-    if (data.eventId && data.paymentMethod !== "counter") throw new Error("Event tokens require Pay at Counter.");
     if (data.paymentMethod === "razorpay" && !razorpayKeys().configured)
-      throw new Error("Online payment isn't available yet. Please choose Pay at counter.");
+      throw new Error("Online payment isn't available yet. Please choose Pay at Counter.");
     await db.rpc("hungry_expire_stale_orders", { p_minutes: 30 });
 
     // Same checkout submitted twice: return the original order instead of creating a new one.
     const { data: existing } = await db.from("orders").select("id").eq("user_id", context.userId).eq("idempotency_key", data.idempotencyKey).maybeSingle();
-    let orderId = data.eventId ? null : (existing?.id ?? null);
+    let orderId = existing?.id ?? null;
     let created = false;
-    let eventToken: string | null = null;
 
     if (!orderId) {
       const q = await priceCart(context.userId, data.lines, data.couponCode);
       if (data.couponCode && !q.coupon) throw new Error(q.couponError ?? "This coupon can't be used.");
       for (let attempt = 0; attempt < 3 && !orderId; attempt++) {
-        const orderArgs = {
+        const { data: rows, error } = await db.rpc("hungry_checkout_order", {
           p_user: context.userId,
           p_canteen: q.canteenId,
           p_customer_name: q.profile.full_name,
@@ -1755,28 +1866,21 @@ export const placeOrder = createServerFn({ method: "POST" })
           p_order_type: data.orderType,
           p_payment_method: data.paymentMethod,
           p_expected_subtotal: q.subtotal,
-          p_coupon_id: (q.coupon?.id ?? null) as string, // NULL = no coupon
+          p_coupon_id: q.coupon?.id ?? null,
           p_discount: q.discount,
           p_idempotency_key: data.idempotencyKey,
           p_order_number: "HG-" + generateCanteenCode().slice(0, 6),
           p_pickup_code: pickupCode(),
-        };
-        const { data: rows, error } = data.eventId
-          ? await db.rpc("hungry_place_event_order", { ...orderArgs, p_event_id: data.eventId, p_event_code: data.eventCode! })
-          : await db.rpc("hungry_place_order", orderArgs);
+          p_expected_parcel_charge: data.orderType === "parcel" ? data.parcelCharge : 0,
+        });
         if (error) {
-          if (error.message.includes("EVENT:full")) throw new Error("EVENT FULL");
-          if (error.message.includes("EVENT:invalid_or_closed")) throw new Error("This event is not available. Check its Event Code.");
-          if (error.message.includes("EVENT:not_participant")) throw new Error("Join the participating canteen to get this event token.");
-          if (error.message.includes("EVENT:counter_payment_required")) throw new Error("Event tokens require Pay at Counter.");
           if (error.message.includes("orders_order_number_key")) continue; // rare number clash — retry
           throw new Error(friendlyOrderError(error.message) ?? "Could not place order. Please try again.");
         }
-        const row = (rows as { order_id: string; already_existed: boolean; token_number?: string }[] | null)?.[0];
+        const row = rows?.[0];
         if (!row) throw new Error("Could not place order. Please try again.");
         orderId = row.order_id;
         created = !row.already_existed;
-        eventToken = row.token_number ?? null;
       }
       if (!orderId) throw new Error("Could not place order. Please try again.");
     }
@@ -1789,15 +1893,17 @@ export const placeOrder = createServerFn({ method: "POST" })
       try {
         const payment = await orders.checkoutParams(order);
         const email = await orders.sendPaymentPendingNotice(order.id);
-        return { orderId: order.id, payment, emailSent: "skipped" in email ? undefined : email.sent, eventToken };
+        return { orderId: order.id, payment, emailSent: "skipped" in email ? undefined : email.sent };
       } catch (e) {
         console.error("[placeOrder] could not create Razorpay order", e instanceof Error ? e.message : e);
         if (created) await db.rpc("hungry_release_order", { p_order: order.id, p_payment_status: "failed" });
-        throw new Error("We couldn't start the payment and nothing was charged. Please try again or choose Pay at counter.");
+        throw new Error("We couldn't start the payment and nothing was charged. Please try again or choose Pay at Counter.");
       }
     }
-    const email = await orders.sendOrderConfirmation(order.id, { essential: !!data.eventId });
-    return { orderId: order.id, payment: null, emailSent: email.skipped ? undefined : email.sent && email.ownerSent !== false, eventToken };
+    // A counter order is confirmed later, when the canteen has received the payment.
+    if (order.status === "pending_payment") return { orderId: order.id, payment: null, emailSent: undefined };
+    const email = await orders.sendOrderConfirmation(order.id);
+    return { orderId: order.id, payment: null, emailSent: email.skipped ? undefined : email.sent && email.ownerSent !== false };
   });
 
 async function ownOrder(userId: string, orderId: string) {
@@ -1815,7 +1921,7 @@ export const getOwnOrderDetails = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: order } = await db
       .from("orders")
-      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,total,coupon_code,payment,payment_method,payment_status,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at")
+      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes")
       .eq("id", data.orderId)
       .eq("user_id", context.userId)
       .maybeSingle();
@@ -1893,7 +1999,12 @@ export const cancelPendingOrder = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const o = await ownOrder(context.userId, data.orderId);
-    if (o.status !== "pending_payment") throw new Error("Only unpaid online orders can be cancelled here.");
+    if (o.status !== "pending_payment") throw new Error("Only unpaid orders can be cancelled here.");
+    if (o.payment_method === "counter") {
+      const { data: cancelled, error } = await (await admin()).rpc("hungry_cancel_counter_order", { p_order: o.id, p_reason: "customer" });
+      if (error || !cancelled) throw new Error("This order has just been updated. Please check its status.");
+      return { ok: true, notificationsSent: true };
+    }
     const { state } = await checkPayment(o);
     if (state !== "unpaid" && state !== "cancelled") throw new Error("Your payment was received, so this order can't be cancelled here.");
     const db = await admin();
@@ -1913,7 +2024,6 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
     z.object({
       orderId: z.string().uuid(),
       status: z.enum(["collected", "cancelled", "uncollected"]),
-      counterPaymentConfirmed: z.boolean().optional().default(false),
     }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -1927,7 +2037,10 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
 
     if (data.status === "cancelled") {
       if (isPaymentLocked(o)) throw new Error("This order is paid, so it can't be cancelled. For an exceptional refund, contact official@flamesone.com.");
-      const { data: released, error: releaseError } = await db.rpc("hungry_release_order", { p_order: o.id });
+      if (o.status === "pending_payment" && o.payment_method !== "counter") throw new Error("That status change isn't allowed.");
+      const { data: released, error: releaseError } = o.status === "pending_payment"
+        ? await db.rpc("hungry_cancel_counter_order", { p_order: o.id, p_reason: "canteen" })
+        : await db.rpc("hungry_release_order", { p_order: o.id });
       if (releaseError || released !== true) throw new Error("This order changed before it could be cancelled. Refresh and try again.");
       const notifications = await orders.sendOrderStatusUpdate(o.id, "cancelled");
       return { ok: true, notificationsSent: notifications.sent };
@@ -1939,18 +2052,37 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
       const notifications = await orders.sendOrderStatusUpdate(o.id, "uncollected");
       return { ok: true, notificationsSent: notifications.sent };
     }
-    const patch: { status: string; completion_workflow?: string | null; payment_status?: string; paid_at?: string } = {
-      status: data.status,
-      completion_workflow: "manual",
-    };
-    if (data.status === "collected" && o.payment_method === "counter" && data.counterPaymentConfirmed) {
-      patch.payment_status = "paid";
-      patch.paid_at = new Date().toISOString();
-    }
-    const { data: updated } = await db.from("orders").update(patch).eq("id", o.id).eq("status", o.status).select("id").maybeSingle();
+    if (o.payment_status !== "paid") throw new Error(isPaymentLocked(o) ? "This order is being refunded, so it can't be collected." : "Confirm the counter payment first.");
+    const { data: updated } = await db.from("orders").update({ status: data.status, completion_workflow: "manual" }).eq("id", o.id).eq("status", o.status).eq("payment_status", "paid").select("id").maybeSingle();
     if (!updated) throw new Error("This order was just updated. Refresh and try again.");
     const notifications = await orders.sendOrderStatusUpdate(o.id, data.status);
     return { ok: true, notificationsSent: notifications.sent };
+  });
+
+/** The canteen received the money at the counter. The database starts the countdown, tells the customer and does this only once. */
+export const ownerConfirmCounterPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: result, error } = await db.rpc("hungry_confirm_counter_payment", { p_order: data.orderId, p_owner: context.userId, p_pickup_code: pickupCode() });
+    if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not confirm this payment. Please try again.");
+    if (result === "paid") {
+      // The payment is saved. A mail problem must never look like a payment problem.
+      try { await (await import("@/lib/orders.server")).sendOrderConfirmation(data.orderId); }
+      catch (e) { console.error("[ownerConfirmCounterPayment] email", e instanceof Error ? e.message : e); }
+    }
+    return { alreadyPaid: result === "already_paid" };
+  });
+
+/** The money of an approved counter refund was given back. The database checks that this is the canteen's owner or an admin. */
+export const confirmCounterRefund = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { finishCounterRefund } = await import("@/lib/refunds.server");
+    await finishCounterRefund(data.orderId, context.userId);
+    return { ok: true };
   });
 
 /** Adds minutes to an approved order that is running late and tells the customer once. */
@@ -1971,16 +2103,18 @@ export const ownerDelayOrder = createServerFn({ method: "POST" })
 
 /**
  * Switches orders whose preparation countdown has ended to "ready" right away, instead of
- * waiting for the once-a-minute database job. Safe to call repeatedly from any signed-in user:
- * it only moves orders whose time is really up.
+ * waiting for the database job, and cancels counter orders whose 10 minutes to pay are over. Safe to call
+ * repeatedly from any signed-in user: it only moves orders whose time is really up.
  */
 export const syncDueOrders = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     const db = await admin();
-    const { data, error } = await (db.rpc as unknown as (fn: string) => Promise<{ data: number | null; error: { message: string } | null }>)("hungry_mark_due_orders_ready");
+    const run = db.rpc.bind(db) as unknown as (fn: string) => Promise<{ data: number | null; error: { message: string } | null }>;
+    const [{ data, error }, overdue] = await Promise.all([run("hungry_mark_due_orders_ready"), run("hungry_cancel_overdue_counter_orders")]);
+    if (overdue.error) console.error("[syncDueOrders]", overdue.error.message);
     if (error) return { ok: false, updated: 0 };
-    return { ok: true, updated: data ?? 0 };
+    return { ok: true, updated: (data ?? 0) + (overdue.data ?? 0) };
   });
 
 export const ownerRecordConfirmedBillPrint = createServerFn({ method: "POST" })

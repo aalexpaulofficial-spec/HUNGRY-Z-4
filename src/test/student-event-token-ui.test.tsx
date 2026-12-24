@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StudentEventsTab } from "@/components/foodexa/StudentEventsTab";
+import { PublishedEventsTab } from "@/components/foodexa/PublishedEventsTab";
 
 const { listEvents, verifyCode, issueToken } = vi.hoisted(() => ({ listEvents: vi.fn(), verifyCode: vi.fn(), issueToken: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { channel: () => ({ on() { return this; }, subscribe() { return this; } }), removeChannel: vi.fn() } }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/hungry.functions", () => ({
   listPublishedFacultyEventCards: listEvents,
@@ -34,8 +35,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("faculty event access-code gate", () => {
-  it.each(["student", "faculty", "guest"])("requires code verification for %s before showing details or tokens", async (role) => {
-    render(<StudentEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" userId={`${role}-1`} />);
+  it("requires code verification before showing details or tokens", async () => {
+    render(<PublishedEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" />);
     fireEvent.click(await screen.findByRole("button", { name: "View event EVENT #001" }));
 
     expect(await screen.findByRole("dialog", { name: "Verify Event Access" })).toBeInTheDocument();
@@ -54,7 +55,7 @@ describe("faculty event access-code gate", () => {
   });
 
   it("keeps event details and token generation hidden after an invalid code", async () => {
-    render(<StudentEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" userId="student-1" />);
+    render(<PublishedEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" />);
     fireEvent.click(await screen.findByRole("button", { name: "View event EVENT #001" }));
     fireEvent.change(await screen.findByLabelText("7-digit Event Access Code"), { target: { value: "7654321" } });
     fireEvent.click(screen.getByRole("button", { name: "Verify Code" }));
@@ -69,7 +70,7 @@ describe("faculty event access-code gate", () => {
 
   it("generates a unique token only after verification and no longer shows additional-token controls", async () => {
     verifyCode.mockResolvedValueOnce(eventDetails()).mockResolvedValueOnce(eventDetails([{ id: "00000000-0000-4000-8000-000000000042", token_number: "0042", status: "issued" }]));
-    render(<StudentEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" userId="student-1" />);
+    render(<PublishedEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" />);
     fireEvent.click(await screen.findByRole("button", { name: "View event EVENT #001" }));
     fireEvent.change(await screen.findByLabelText("7-digit Event Access Code"), { target: { value: "1234567" } });
     fireEvent.click(screen.getByRole("button", { name: "Verify Code" }));
@@ -91,7 +92,7 @@ describe("faculty event access-code gate", () => {
   });
 
   it("shows the event created by this Faculty member in their selected canteen listing", async () => {
-    render(<StudentEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" userId="faculty-creator" />);
+    render(<PublishedEventsTab canteenId="00000000-0000-0000-0000-000000000001" canteenName="FLAMES" />);
     expect(await screen.findByRole("heading", { name: "Hackathon" })).toBeInTheDocument();
     expect(listEvents).toHaveBeenCalledWith({ data: { canteenId: "00000000-0000-0000-0000-000000000001" } });
     fireEvent.click(screen.getByRole("button", { name: "View event EVENT #001" }));

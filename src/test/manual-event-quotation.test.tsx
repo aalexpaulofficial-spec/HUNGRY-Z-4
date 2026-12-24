@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const fixtures = vi.hoisted(() => ({ events: [] as Record<string, unknown>[], realtimeCallbacks: [] as Array<() => unknown>, upload: vi.fn(async () => ({ data: { path: "" }, error: null })), signed: vi.fn(async (_paths: string[]) => ({ data: [] as Array<{ path: string; signedUrl: string }>, error: null as Error | null })), remove: vi.fn(async () => ({ data: [], error: null })) }));
+const fixtures = vi.hoisted(() => ({ events: [] as Record<string, unknown>[], tokens: [] as Record<string, unknown>[], realtimeCallbacks: [] as Array<() => unknown>, upload: vi.fn(async () => ({ data: { path: "" }, error: null })), signed: vi.fn(async (_paths: string[]) => ({ data: [] as Array<{ path: string; signedUrl: string }>, error: null as Error | null })), remove: vi.fn(async () => ({ data: [], error: null })) }));
 
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/hungry.functions", () => ({
-  collectFacultyEventToken: vi.fn(), createFacultyEvent: vi.fn(), publishFacultyEvent: vi.fn(),
+  collectFacultyEventToken: vi.fn(), createFacultyEvent: vi.fn(), createCanteenEvent: vi.fn(), completeFacultyEvent: vi.fn(), publishFacultyEvent: vi.fn(),
   deleteFacultyEvent: vi.fn(),
   requestFacultyEventCapacity: vi.fn(), resolveAdditionalFacultyEventTokens: vi.fn(), resolveFacultyEventCapacity: vi.fn(),
   reviewFacultyEventQuotation: vi.fn(), reviewFacultyEventRequest: vi.fn(), submitFacultyEventQuotation: vi.fn(),
@@ -14,7 +14,7 @@ vi.mock("@/lib/hungry.functions", () => ({
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     from: (table: string) => {
-      const result = table === "faculty_events" ? { data: fixtures.events, error: null }
+      const result: { data: unknown[]; error: null } = table === "faculty_events" ? { data: fixtures.events, error: null }
         : table === "menu_items" ? { data: [], error: null }
           : { data: [], error: null };
       const query: Record<string, unknown> = {};
@@ -22,6 +22,8 @@ vi.mock("@/integrations/supabase/client", () => ({
       query.eq = vi.fn(() => query);
       query.is = vi.fn(() => query);
       query.order = vi.fn(() => query);
+      // The database never gives more than 1,000 rows at a time.
+      query.range = vi.fn((from: number, to: number) => { if (table === "faculty_event_tokens") result.data = fixtures.tokens.slice(from, Math.min(to + 1, from + 1000)); return query; });
       query.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
       return query;
     },
@@ -32,9 +34,9 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 import { EventCapacityPanel } from "@/components/foodexa/EventCapacityPanel";
-import { createFacultyEvent, deleteFacultyEvent, reviewFacultyEventQuotation, submitFacultyEventQuotation, updateFacultyEventLogo, updateFacultyEventServedQuantities } from "@/lib/hungry.functions";
+import { completeFacultyEvent, createCanteenEvent, createFacultyEvent, deleteFacultyEvent, reviewFacultyEventQuotation, submitFacultyEventQuotation, updateFacultyEvent, updateFacultyEventLogo, updateFacultyEventServedQuantities } from "@/lib/hungry.functions";
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); canvasSpies.splice(0).forEach((spy) => spy.mockRestore()); fixtures.events = []; fixtures.realtimeCallbacks = []; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); canvasSpies.splice(0).forEach((spy) => spy.mockRestore()); fixtures.events = []; fixtures.tokens = []; fixtures.realtimeCallbacks = []; });
 const canvasSpies: { mockRestore: () => void }[] = [];
 
 function event(overrides: Record<string, unknown> = {}) {
@@ -54,7 +56,7 @@ describe("manual quotation for message-only faculty requests", () => {
     render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" userId="faculty-1" />);
     expect(await screen.findByRole("button", { name: "Delete Event" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Delete Event" }));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Existing tokens, orders and audit history will be preserved."));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("people who hold a token will be told that it is cancelled"));
     await waitFor(() => expect(deleteFacultyEvent).toHaveBeenCalledWith({ data: { eventId: "event-1" } }));
     expect(await screen.findByText("Event deleted.")).toBeInTheDocument();
     confirm.mockRestore();
@@ -65,6 +67,71 @@ describe("manual quotation for message-only faculty requests", () => {
     render(<EventCapacityPanel mode="canteen" canteenId="canteen-1" canteenName="FLAMES" />);
     await screen.findByText("MAKE 10 CHICKEN BIRYANI");
     expect(screen.queryByRole("button", { name: "Delete Event" })).not.toBeInTheDocument();
+  });
+
+  it("lets the canteen create its own event for faculty, and shows its code once", async () => {
+    vi.mocked(createCanteenEvent).mockResolvedValue({ id: "event-9", event_code: "7654321", serial_number: 9 } as never);
+    render(<EventCapacityPanel mode="canteen" canteenId="canteen-1" canteenName="FLAMES" userId="owner-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Create event" }));
+    fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Food Festival" } });
+    fireEvent.change(screen.getByLabelText("Event date"), { target: { value: "2099-12-01" } });
+    fireEvent.change(screen.getByLabelText("Event venue"), { target: { value: "Main Hall" } });
+    fireEvent.change(screen.getByLabelText("7-digit Event Code"), { target: { value: "7654321" } });
+    fireEvent.click(screen.getByRole("button", { name: "Publish event" }));
+    await waitFor(() => expect(createCanteenEvent).toHaveBeenCalledWith({ data: expect.objectContaining({ canteenId: "canteen-1", name: "Food Festival", eventCode: "7654321", eventDate: "2099-12-01" }) }));
+    expect(createFacultyEvent).not.toHaveBeenCalled();
+    expect(await screen.findByRole("status")).toHaveTextContent("Event Code 7654321");
+  });
+
+  it("completes a published event only after the canteen confirms", async () => {
+    fixtures.events = [event({ status: "published", organizer: "faculty" })];
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    vi.mocked(completeFacultyEvent).mockResolvedValue({ status: "closed" } as never);
+    render(<EventCapacityPanel mode="canteen" canteenId="canteen-1" canteenName="FLAMES" userId="owner-1" />);
+    const button = await screen.findByRole("button", { name: "Complete event" });
+    fireEvent.click(button);
+    expect(completeFacultyEvent).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(completeFacultyEvent).toHaveBeenCalledWith({ data: { eventId: "event-1" } }));
+    confirm.mockRestore();
+  });
+
+  it("starts a changed quotation from the one that was sent, also after a refresh", async () => {
+    fixtures.events = [event({ status: "changes_requested", food_requirements: { DOSA: 5 }, food_confirmation: { quantities: { DOSA: 5, "Chicken Biryani": 10 }, prices: { DOSA: 7, "Chicken Biryani": 250 } } })];
+    vi.mocked(submitFacultyEventQuotation).mockResolvedValue({ estimatedBudget: 2435 } as never);
+    render(<EventCapacityPanel mode="canteen" canteenId="canteen-1" canteenName="FLAMES" userId="owner-1" />);
+    expect(await screen.findByLabelText("Manual food item 1")).toHaveValue("Chicken Biryani");
+    fireEvent.change(screen.getByLabelText("Manual price per item 1"), { target: { value: "240" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send quotation to Faculty" }));
+    await waitFor(() => expect(submitFacultyEventQuotation).toHaveBeenCalledWith({ data: { eventId: "event-1", quantities: { DOSA: 5, "Chicken Biryani": 10 }, prices: { DOSA: 7, "Chicken Biryani": 240 }, note: "" } }));
+  });
+
+  it("counts every token of a large event and finds one by its number", async () => {
+    fixtures.events = [event({ status: "published", organizer: "faculty", approved_capacity: 1500 })];
+    fixtures.tokens = Array.from({ length: 1203 }, (_, index) => ({ id: `t${index}`, event_id: "event-1", status: "issued", token_number: String(index + 1).padStart(4, "0"), customer_id: "x", created_at: "2026-12-01T00:00:00Z" }));
+    render(<EventCapacityPanel mode="canteen" canteenId="canteen-1" canteenName="FLAMES" userId="owner-1" />);
+    expect(await screen.findByText((_content, node) => node?.tagName !== "SECTION" && node?.textContent === "1203/1500 tokens issued")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Find a token number for Revival Meeting"), { target: { value: "1203" } });
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /mark served/i })).toHaveLength(1));
+  }, 30_000);
+
+  it("keeps an error on the screen when the list refreshes by itself", async () => {
+    render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" userId="faculty-1" />);
+    fireEvent.submit((await screen.findByRole("button", { name: "Send event request" })).closest("form")!);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Select at least one food item");
+    await act(async () => { await fixtures.realtimeCallbacks[0]!(); });
+    expect(screen.getByRole("alert")).toHaveTextContent("Select at least one food item");
+  });
+
+  it("saves changes to a request that has only a message", async () => {
+    fixtures.events = [event({ status: "requested", organizer: "faculty" })];
+    vi.mocked(updateFacultyEvent).mockResolvedValue({ ok: true } as never);
+    render(<EventCapacityPanel mode="faculty" canteenId="canteen-1" canteenName="FLAMES" userId="faculty-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change event details" }));
+    const venue = document.querySelector<HTMLInputElement>("input[name=venue]")!;
+    fireEvent.change(venue, { target: { value: "New Hall" } });
+    fireEvent.submit(venue.closest("form")!);
+    await waitFor(() => expect(updateFacultyEvent).toHaveBeenCalledWith({ data: expect.objectContaining({ venue: "New Hall", foodRequirements: {}, foodRequestMessage: "MAKE 10 CHICKEN BIRYANI" }) }));
   });
 
   it("lets the canteen edit manual lines, totals them, and sends the quotation", async () => {
@@ -175,7 +242,7 @@ describe("manual quotation for message-only faculty requests", () => {
 
     fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Faculty Fellowship" } });
     fireEvent.change(screen.getByLabelText("About your event (optional)"), { target: { value: "Annual gathering" } });
-    fireEvent.change(screen.getByLabelText("Event date"), { target: { value: "2026-12-01" } });
+    fireEvent.change(screen.getByLabelText("Event date"), { target: { value: "2099-12-01" } });
     fireEvent.change(screen.getByLabelText("Event venue"), { target: { value: "Main Hall" } });
     fireEvent.change(screen.getByLabelText("7-digit Event Code"), { target: { value: "7654321" } });
     fireEvent.change(screen.getByLabelText("Message to Canteen (Optional)"), { target: { value: "Prepare lunch" } });

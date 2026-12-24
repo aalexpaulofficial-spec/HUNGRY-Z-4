@@ -81,7 +81,7 @@ export function StudentsSection() {
               ))}
             </h2>
             <p className="mt-8 max-w-md text-base text-muted-foreground">
-              Browse participating canteens, choose Dine In or Parcel, pay with an available method and follow your order to pickup. For a published event, enter its seven-digit code to request a four-digit token while capacity remains.
+              Browse participating canteens, choose Dine In or Parcel, pay with an available method and follow your order to pickup.
             </p>
             <div className="mt-10 flex flex-wrap gap-8">
               {[

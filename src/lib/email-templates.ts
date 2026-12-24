@@ -16,6 +16,7 @@ export type EmailKind =
   | "canteen_order_status"
   | "support_request"
   | "support_confirmation"
+  | "support_reply"
   | "payment_failed"
   | "refund_requested"
   | "refund_processing"
@@ -50,16 +51,22 @@ export function withEmailTextFooter(content: EmailContent): EmailContent {
 export const esc = (s: string | number | null | undefined) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-const wrap = (title: string, body: string) =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;background:#ffffff;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','SF Pro Text','Segoe UI',Poppins,'Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:0 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:collapse;background:#ffffff"><tr><td align="center" style="padding:44px 24px 4px"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;max-width:100%;border:0;-ms-interpolation-mode:bicubic;margin:0 auto 12px"><p style="margin:0;color:#1d1d1f;font-size:13px;font-weight:600;letter-spacing:4px;line-height:1.4">HUNGRY Z</p></td></tr><tr><td style="padding:28px 32px 12px;color:#1d1d1f;font-size:16px;line-height:1.65"><h1 style="margin:0 0 18px;color:#1d1d1f;font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-0.5px">${esc(title)}</h1>${body}</td></tr><tr><td style="padding:20px 32px 0"><div style="border-top:1px solid #e5e5ea;font-size:0;line-height:0">&nbsp;</div></td></tr><tr><td align="center" style="padding:26px 24px 44px;color:#6e6e73;font-size:12px;line-height:1.6"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;max-width:100%;border:0;-ms-interpolation-mode:bicubic;margin:0 auto 10px"><p style="margin:0 0 6px;color:#1d1d1f;font-size:13px;line-height:1.5">— Team HUNGRY Z</p><p style="margin:0 0 16px;color:#6e6e73;font-size:12px;line-height:1.6">Need help? <a href="mailto:official@flamesone.com" style="color:#6e6e73;text-decoration:underline">official@flamesone.com</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in" style="color:#6e6e73;text-decoration:underline">hungryz.in</a></p><p style="margin:0;font-size:12px;line-height:1.8"><a href="${HUNGRY_SOCIAL_LINKS.youtube}" style="color:#444;text-decoration:underline">YouTube</a></p><p style="margin:14px 0 0;font-size:12px;line-height:1.6"><a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p><p style="margin:10px 0 0;color:#a1a1a6;font-size:11px">NO QUEUES. SAVE TIME. SAVE FOOD.</p></td></tr></table></td></tr></table>`;
+/** Admin emails: the red header, white card and black button of the Admin Dashboard. Titles arrive already escaped. */
+const adminWrap = (title: string, body: string) =>
+  `<style>@import url('https://fonts.googleapis.com/css2?family=Aclonica&family=Inter:wght@400;500;600;700&display=swap');</style>` +
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f6f6" style="border-collapse:collapse;background:#f6f6f6;color:#0a0a0b;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;border-collapse:separate"><tr><td bgcolor="#d92400" style="padding:24px 26px 28px;background:#d92400;border-radius:28px"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;border:0;border-radius:50%;background:#ffffff"></td><td style="padding-left:12px;color:#ffffff;font-size:15px;font-weight:600">HUNGRY Z Admin</td></tr></table><h1 style="margin:22px 0 0;color:#ffffff;font-family:Aclonica,Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:27px;line-height:1.25;font-weight:400">${title}</h1></td></tr><tr><td style="height:14px;font-size:0;line-height:0">&nbsp;</td></tr><tr><td bgcolor="#ffffff" style="padding:26px;background:#ffffff;border:1px solid #ebebee;border-radius:24px;color:#0a0a0b;font-size:15px;line-height:1.65">${body}</td></tr><tr><td align="center" style="padding:22px 20px 8px;color:#6f6f73;font-size:12px;line-height:1.7"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;border:0;margin:0 auto 10px"><p style="margin:0 0 6px;color:#0a0a0b;font-size:13px;font-weight:700">— Team HUNGRY Z</p><p style="margin:0">Internal message for HUNGRY Z administrators. Please do not forward it.</p><p style="margin:6px 0 0"><a href="mailto:official@flamesone.com" style="color:#d92400;text-decoration:underline">official@flamesone.com</a> &nbsp;·&nbsp; <a href="${HUNGRY_SOCIAL_LINKS.youtube}" style="color:#444;text-decoration:underline">YouTube</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p></td></tr></table></td></tr></table>`;
 /** Canteen owner emails: the same red and white look as the Canteen Dashboard. */
 const CANTEEN_LOGO = "https://www.hungryz.in/icons/canteen-192.png?v=1";
-const canteenWrap = (title: string, body: string) =>
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f1f1" style="border-collapse:collapse;background:#f6f1f1;color:#1c1213;font-family:Manrope,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:separate"><tr><td bgcolor="#ffffff" style="padding:26px 28px 22px;background:#ffffff;border-radius:10px 10px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td><img src="${CANTEEN_LOGO}" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;border:0;border-radius:50%"></td><td style="padding-left:12px;line-height:1.3"><b style="color:#1a0f10;font-size:18px">HUNGRY Z</b><br/><span style="color:#756d6e;font-size:12px">Canteen Dashboard</span></td></tr></table></td></tr><tr><td bgcolor="#fdecee" style="padding:22px 28px;background:#fdecee;border-left:4px solid #e60012"><h1 style="margin:0;color:#1a0f10;font-size:24px;line-height:1.3;font-weight:700">${esc(title)}</h1></td></tr><tr><td bgcolor="#ffffff" style="padding:26px 28px 30px;background:#ffffff;border-radius:0 0 10px 10px;color:#1c1213;font-size:15px;line-height:1.65">${body}</td></tr><tr><td align="center" style="padding:24px 20px 8px;color:#756d6e;font-size:12px;line-height:1.7"><img src="${CANTEEN_LOGO}" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;border:0;border-radius:50%;margin:0 auto 10px"><p style="margin:0 0 6px;color:#1a0f10;font-size:13px;font-weight:700">— Team HUNGRY Z</p><p style="margin:0 0 6px">HUNGRY Z — A <a href="https://www.flamesone.com/" style="color:#c4000f;font-weight:700;text-decoration:none">FLAMESONE</a> Product</p><p style="margin:0 0 10px">Need help? <a href="mailto:official@flamesone.com" style="color:#c4000f;text-decoration:underline">official@flamesone.com</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in" style="color:#c4000f;text-decoration:underline">hungryz.in</a> &nbsp;·&nbsp; <a href="${HUNGRY_SOCIAL_LINKS.youtube}" style="color:#444;text-decoration:underline">YouTube</a></p><p style="margin:0"><a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p><p style="margin:10px 0 0;color:#c4000f;font-size:11px;font-weight:700">NO QUEUES. SAVE TIME. SAVE FOOD.</p></td></tr></table></td></tr></table>`;
+const canteenWrap = (title: string, body: string, area = "Canteen Dashboard", chip = "") =>
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f1f1" style="border-collapse:collapse;background:#f6f1f1;color:#1c1213;font-family:Manrope,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:separate"><tr><td bgcolor="#ffffff" style="padding:26px 28px 22px;background:#ffffff;border-radius:10px 10px 0 0"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td><img src="${CANTEEN_LOGO}" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;border:0;border-radius:50%"></td><td style="padding-left:12px;line-height:1.3"><b style="color:#1a0f10;font-size:18px">HUNGRY Z</b><br/><span style="color:#756d6e;font-size:12px">${area}</span></td></tr></table></td></tr><tr><td bgcolor="#fdecee" style="padding:22px 28px;background:#fdecee;border-left:4px solid #e60012"><h1 style="margin:0;color:#1a0f10;font-size:24px;line-height:1.3;font-weight:700">${esc(title)}</h1>${chip}</td></tr><tr><td bgcolor="#ffffff" style="padding:26px 28px 30px;background:#ffffff;border-radius:0 0 10px 10px;color:#1c1213;font-size:15px;line-height:1.65">${body}</td></tr><tr><td align="center" style="padding:24px 20px 8px;color:#756d6e;font-size:12px;line-height:1.7"><img src="${CANTEEN_LOGO}" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;border:0;border-radius:50%;margin:0 auto 10px"><p style="margin:0 0 6px;color:#1a0f10;font-size:13px;font-weight:700">— Team HUNGRY Z</p><p style="margin:0 0 6px">HUNGRY Z — A <a href="https://www.flamesone.com/" style="color:#c4000f;font-weight:700;text-decoration:none">FLAMESONE</a> Product</p><p style="margin:0 0 10px">Need help? <a href="mailto:official@flamesone.com" style="color:#c4000f;text-decoration:underline">official@flamesone.com</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in" style="color:#c4000f;text-decoration:underline">hungryz.in</a> &nbsp;·&nbsp; <a href="${HUNGRY_SOCIAL_LINKS.youtube}" style="color:#444;text-decoration:underline">YouTube</a></p><p style="margin:0"><a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p><p style="margin:10px 0 0;color:#c4000f;font-size:11px;font-weight:700">NO QUEUES. SAVE TIME. SAVE FOOD.</p></td></tr></table></td></tr></table>`;
+/** Canteen staff emails: the Staff Dashboard's header, with the worker's counter in it. */
+const staffWrap = (title: string, body: string, counter = "") => canteenWrap(title, body, "Staff Dashboard",
+  counter ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px"><tr><td bgcolor="#ffffff" style="padding:9px 16px;background:#ffffff;border-radius:8px;color:#756d6e;font-size:12px;line-height:1.4">Assigned counter<br/><b style="color:#d3000f;font-size:16px">${esc(counter)}</b></td></tr></table>` : "");
+const canteenButton = (href: string, label: string) => `<p style="margin:26px 0"><a href="${esc(href)}" style="display:block;background:#e60012;color:#ffffff;padding:15px 26px;border-radius:6px;text-align:center;text-decoration:none;font-size:16px;font-weight:600">${esc(label)}</a></p>`;
 const ownerCode = (code: string) => `<p style="margin:8px 0;font-size:28px;letter-spacing:7px;font-family:'SF Mono',Menlo,Consolas,monospace;font-weight:700;background:#fdecee;color:#1a0f10;padding:14px 20px;border-radius:8px;text-align:center">${code}</p>`;
 const HERO_ART = `<img src="https://www.hungryz.in/email-burger.png?v=1" alt="" width="220" height="167" style="display:block;width:220px;height:auto;max-width:70%;border:0;margin:18px auto 0">`;
 /** Customer emails: red gradient hero with the headline (and burger on happy news), white card below.
- *  Titles arrive already escaped. Admin emails keep `wrap`; owner emails use `canteenWrap`. */
+ *  Titles arrive already escaped. Admins get `adminWrap`, owners `canteenWrap`, canteen staff `staffWrap`. */
 const userWrap = (title: string, body: string, art = false) =>
   `<style>@import url('https://fonts.googleapis.com/css2?family=Aclonica&family=Inter:wght@400;500;600;700&display=swap');</style>` +
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f6f6f6" style="border-collapse:collapse;background:#f6f6f6;color:#0a0a0b;font-family:Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased"><tr><td align="center" style="padding:28px 12px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:560px;border-collapse:separate"><tr><td align="center" bgcolor="#d92400" style="padding:34px 24px ${art ? 0 : 38}px;background:#d92400;background:linear-gradient(180deg,#d92400 0%,#e8583c 100%);border-radius:28px 28px 0 0"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="64" height="64" style="display:block;width:64px;height:64px;max-width:100%;border:4px solid #ffffff;border-radius:50%;background:#ffffff;-ms-interpolation-mode:bicubic;margin:0 auto 12px"><p style="margin:0;color:#ffffff;font-size:14px;font-weight:600;letter-spacing:1px;line-height:1.3">HUNGRY Z</p><h1 style="margin:14px 0 0;color:#ffffff;font-family:Aclonica,Inter,-apple-system,BlinkMacSystemFont,'Segoe UI','Helvetica Neue',Helvetica,Arial,sans-serif;font-size:32px;line-height:1.2;font-weight:400;text-align:center">${title.replace(/[A-Z]+-\w+/, '<span style="white-space:nowrap">$&</span>')}</h1>${art ? HERO_ART : ""}</td></tr><tr><td bgcolor="#ffffff" style="padding:30px 28px 32px;background:#ffffff;border-radius:0 0 28px 28px;color:#0a0a0b;font-size:15px;line-height:1.65">${body.replace(/<a href="([^"]*)">/g, '<a href="$1" style="color:#d92400;text-decoration:underline">')}</td></tr><tr><td align="center" style="padding:26px 20px 12px;color:#6f6f73;font-size:12px;line-height:1.6"><img src="https://www.hungryz.in/hungryz-email-logo.png?v=4" alt="Official HUNGRY Z logo" width="42" height="42" style="display:block;width:42px;height:42px;max-width:100%;border:0;-ms-interpolation-mode:bicubic;margin:0 auto 10px"><p style="margin:0 0 6px;color:#0a0a0b;font-size:13px;font-weight:700;line-height:1.5">— Team HUNGRY Z</p><p style="margin:0 0 16px;color:#6f6f73;font-size:12px;line-height:1.6">Need help? <a href="mailto:official@flamesone.com" style="color:#d92400;text-decoration:underline">official@flamesone.com</a> &nbsp;·&nbsp; <a href="https://www.hungryz.in" style="color:#d92400;text-decoration:underline">hungryz.in</a></p><p style="margin:0 0 10px;color:#0a0a0b;font-size:13px;font-weight:700">Subscribe on YouTube</p><table role="presentation" align="center" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 auto"><tr><td align="center" style="padding:0;font-size:12px;line-height:1.5"><a href="${HUNGRY_SOCIAL_LINKS.youtube}" aria-label="FLAMESONE on YouTube" style="text-decoration:none"><img src="https://www.hungryz.in/social-youtube-email.png?v=1" alt="YouTube" width="48" height="48" style="display:block;width:48px;height:48px;border:0;margin:0 auto 2px"></a><a href="${HUNGRY_SOCIAL_LINKS.youtube}" style="color:#444;text-decoration:underline">YouTube</a></td></tr></table><p style="margin:14px 0 0;font-size:12px;line-height:1.6"><a href="https://www.hungryz.in/privacy" style="color:#555;text-decoration:underline">Privacy Policy</a><span style="color:#999"> &nbsp;|&nbsp; </span><a href="https://www.hungryz.in/terms" style="color:#555;text-decoration:underline">Terms &amp; Conditions</a></p><p style="margin:10px 0 0;color:#d92400;font-size:11px;font-weight:700">NO QUEUES. SAVE TIME. SAVE FOOD.</p></td></tr></table></td></tr></table>`;
@@ -76,7 +83,7 @@ const detailRows = (rows: [string, string, true?][]) =>
     .map(([label, value, total], index) => {
       const [top, bottom] = [index ? 7 : 18, index === rows.length - 1 ? 18 : 7];
       const look = total ? "color:#d92400;font-size:18px;font-weight:700" : "color:#0a0a0b;font-weight:500";
-      return `<tr><td style="padding:${top}px 0 ${bottom}px 20px;white-space:nowrap;vertical-align:top;${total ? look : "color:#6f6f73"}">${esc(label)}</td><td align="right" style="padding:${top}px 20px ${bottom}px 12px;${look}">${esc(value)}</td></tr>`;
+      return `<tr><td style="padding:${top}px 0 ${bottom}px 20px;${label.length > 14 ? "" : "white-space:nowrap;"}vertical-align:top;${total ? look : "color:#6f6f73"}">${esc(label)}</td><td align="right" style="padding:${top}px 20px ${bottom}px 12px;word-break:break-word;overflow-wrap:anywhere;${look}">${esc(value)}</td></tr>`;
     })
     .join("")}</table>`;
 const rupee = (n: number) => `₹${n}`;
@@ -88,6 +95,7 @@ export type OrderEmailData = {
   lines: { name: string; qty: number; price: number }[];
   subtotal: number;
   discount: number;
+  parcelCharge?: number;
   total: number;
   orderType: string;
   paymentMethod: string;
@@ -106,7 +114,9 @@ export function registrationConfirmationEmail(d: { name: string; registrationTyp
   return {
     subject: canteenOwner ? "HUNGRY Z canteen application received" : "Your HUNGRY Z account is ready",
     text: `${greeting}\n\n${confirmation}${canteenOwner ? "" : `\n\n${GIVEAWAY_TEXT}`}\n\n— Team HUNGRY Z`,
-    html: (canteenOwner ? canteenWrap : userWrap)(canteenOwner ? "Canteen application received" : "Your account is ready", `<p>${esc(greeting)}</p><p>${esc(confirmation)}</p>${canteenOwner ? "" : userButton(HUNGRY_Z_SITE_URL, "Open HUNGRY Z") + giveawayBlock}`, !canteenOwner),
+    html: canteenOwner
+      ? canteenWrap("Canteen application received", `<p>${esc(greeting)}</p><p>${esc(confirmation)}</p>`)
+      : userWrap("Your account is ready", `<p>${esc(greeting)}</p><p>${esc(confirmation)}</p>${userButton(HUNGRY_Z_SITE_URL, "Open HUNGRY Z")}${giveawayBlock}`, true),
   };
 }
 
@@ -134,7 +144,7 @@ export function welcomeEmail(d: { name: string }): EmailContent {
 export function orderConfirmationEmail(d: OrderEmailData): EmailContent {
   const method = d.paymentMethod === "razorpay" ? "UPI / Online Payment" : "Pay at Counter";
   const paymentStatus = d.paymentStatus === "paid"
-    ? "Paid (verified by Razorpay)"
+    ? d.paymentMethod === "counter" ? "Paid at the counter (confirmed by the canteen)" : "Paid (verified by Razorpay)"
     : d.paymentMethod === "counter"
       ? "Payment Pending \u2014 Pay at Counter"
       : "Payment Pending - awaiting Razorpay confirmation";
@@ -142,10 +152,10 @@ export function orderConfirmationEmail(d: OrderEmailData): EmailContent {
   const type = d.orderType === "parcel" ? "Parcel" : "Dine In";
   return {
     subject: `Order ${d.orderNumber} confirmed — pickup code ${d.pickupCode}`,
-    text: `Hi ${d.customerName},\n\nYour order ${d.orderNumber} at ${d.canteenName} is confirmed.\n\n${d.lines.map((l) => `${l.qty}x ${l.name} — ₹${l.price * l.qty}`).join("\n")}\n\nSubtotal: ₹${d.subtotal}\nDiscount: ₹${d.discount}\nTotal: ₹${d.total}\nType: ${type}\nPayment: ${paid}\n\nPickup code: ${d.pickupCode} at ${d.counter} (about ${d.prepMinutes} min).\n\n— Team HUNGRY Z`,
+    text: `Hi ${d.customerName},\n\nYour order ${d.orderNumber} at ${d.canteenName} is confirmed.\n\n${d.lines.map((l) => `${l.qty}x ${l.name} — ₹${l.price * l.qty}`).join("\n")}\n\nSubtotal: ₹${d.subtotal}\nDiscount: ₹${d.discount}${d.parcelCharge ? `\nParcel charge: ₹${d.parcelCharge}` : ""}\nTotal: ₹${d.total}\nType: ${type}\nPayment: ${paid}\n\nPickup code: ${d.pickupCode} at ${d.counter} (about ${d.prepMinutes} min).\n\n— Team HUNGRY Z`,
     html: userWrap(
       `Order ${esc(d.orderNumber)} confirmed`,
-      `<p>Hi ${esc(d.customerName)}, your order at <b>${esc(d.canteenName)}</b> is confirmed.</p>${userLinesHtml(d.lines)}${detailRows([["Subtotal", rupee(d.subtotal)], ...(d.discount ? [["Discount", `−${rupee(d.discount)}`] as [string, string]] : []), ["Total", rupee(d.total), true]])}${detailRows([["Order type:", type], ["Payment method:", method], ["Payment status:", paymentStatus]])}${codeBlock("Pickup code", d.pickupCode, `${d.counter} · ready in about ${d.prepMinutes} min.`)}`,
+      `<p>Hi ${esc(d.customerName)}, your order at <b>${esc(d.canteenName)}</b> is confirmed.</p>${userLinesHtml(d.lines)}${detailRows([["Subtotal", rupee(d.subtotal)], ...(d.discount ? [["Discount", `−${rupee(d.discount)}`] as [string, string]] : []), ...(d.parcelCharge ? [["Parcel charge", rupee(d.parcelCharge)] as [string, string]] : []), ["Total", rupee(d.total), true]])}${detailRows([["Order type:", type], ["Payment method:", method], ["Payment status:", paymentStatus]])}${codeBlock("Pickup code", d.pickupCode, `${d.counter} · ready in about ${d.prepMinutes} min.`)}`,
       true,
     ),
   };
@@ -184,11 +194,23 @@ export function canteenOrderEmail(d: { customerName: string; orderNumber: string
   };
 }
 
-export function supportRequestEmail(d: { senderName: string; senderEmail: string; role: string; canteen: string; category: string; orderId: string; description: string; submittedAt: string; rating?: number }): EmailContent {
-  const title = d.category === "Rate Us" ? `HUNGRY Z rating - ${d.rating ?? ""}/5` : `HUNGRY Z support - ${d.category}`;
-  const details = `<p>Submitted: ${esc(d.submittedAt)}<br/>Name: ${esc(d.senderName)}<br/>Email: ${esc(d.senderEmail)}<br/>Role: ${esc(d.role)}<br/>Canteen: ${esc(d.canteen || "N/A")}<br/>Order ID: ${esc(d.orderId || "N/A")}${d.rating ? `<br/>Rating: ${esc(d.rating)}/5` : ""}</p><p>${esc(d.description).replaceAll("\n", "<br/>")}</p>`;
-  return { subject: title, text: `${title}\nSubmitted: ${d.submittedAt}\nName: ${d.senderName}\nEmail: ${d.senderEmail}\nRole: ${d.role}\nCanteen: ${d.canteen || "N/A"}\nOrder ID: ${d.orderId || "N/A"}${d.rating ? `\nRating: ${d.rating}/5` : ""}\n\n${d.description}`, html: wrap(title, details) };
+const inIndia = (iso: string) => { const at = new Date(iso); return Number.isNaN(at.getTime()) ? iso : `${at.toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST`; };
+const quote = (text: string) => `<p style="margin:16px 0;padding:16px 18px;background:#f6f6f6;border-radius:16px;overflow-wrap:anywhere">${esc(text).replaceAll("\n", "<br/>")}</p>`;
+
+/** To the administrators. The answer is written in the Admin Dashboard, so the sender and the record both get it. */
+export function supportRequestEmail(d: { senderName: string; senderEmail: string; role: string; canteen: string; category: string; orderId: string; description: string; submittedAt: string }): EmailContent {
+  const role = d.role.replace(/^./, (letter) => letter.toUpperCase());
+  const facts: [string, string][] = [["From", d.senderName], ["Account", role], ["Email", d.senderEmail || "Not given"], ["Category", d.category], ["Order ID", d.orderId || "Not given"], ["Canteen", d.canteen || "None"], ["Received", inIndia(d.submittedAt)]];
+  const link = `${HUNGRY_Z_SITE_URL}/admin?tab=support`;
+  return {
+    subject: `[HUNGRY Z support] ${d.category} from ${d.senderName}`,
+    text: `${d.category} from ${d.senderName}\n\n${facts.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\n${d.description}\n\nAnswer it in the Admin Dashboard: ${link}`,
+    html: adminWrap(`${esc(d.category)} from ${esc(d.senderName)}`, `${quote(d.description)}${detailRows(facts)}${userButton(link, "Answer in Admin")}<p style="margin:14px 0 0;color:#6f6f73;font-size:13px">Answer in the Admin Dashboard. Replies to this email do not reach the sender.</p>`),
+  };
 }
+
+/** Each sender gets the design of the dashboard they wrote from. */
+const forRole = (role = "") => role === "Canteen owner" ? canteenWrap : role === "Canteen staff" ? staffWrap : (title: string, body: string) => userWrap(esc(title), body);
 
 /** Security notice after a customer deletes their own account. */
 export function accountDeletedEmail(d: { name: string }): EmailContent {
@@ -202,8 +224,22 @@ export function accountDeletedEmail(d: { name: string }): EmailContent {
   };
 }
 
-export function supportConfirmationEmail(d: { senderName: string; category: string; submittedAt: string; orderId: string }): EmailContent {
-  return { subject: `HUNGRY Z received your ${d.category.toLowerCase()}`, text: `Hi ${d.senderName},\n\nWe received your ${d.category.toLowerCase()} on ${d.submittedAt}.${d.orderId ? `\nOrder ID: ${d.orderId}` : ""}\nOur support team will review it.\n\nTeam HUNGRY Z`, html: userWrap("We received your message", `<p>Hi ${esc(d.senderName)}, we received your ${esc(d.category.toLowerCase())} on ${esc(d.submittedAt)}.</p>${d.orderId ? `<p>Order ID: <b>${esc(d.orderId)}</b></p>` : ""}<p>Our support team will review it.</p>`) };
+export function supportConfirmationEmail(d: { senderName: string; role?: string; category: string; submittedAt: string; orderId: string }): EmailContent {
+  const what = d.category.toLowerCase();
+  return {
+    subject: `HUNGRY Z received your ${what}`,
+    text: `Hi ${d.senderName},\n\nWe received your ${what} on ${inIndia(d.submittedAt)}.${d.orderId ? `\nOrder ID: ${d.orderId}` : ""}\nOur support team will read it and answer you by email and in the app.\n\n— Team HUNGRY Z`,
+    html: forRole(d.role)("We received your message", `<p>Hi ${esc(d.senderName)}, we received your ${esc(what)} on ${esc(inIndia(d.submittedAt))}.</p>${d.orderId ? `<p>Order ID: <b>${esc(d.orderId)}</b></p>` : ""}<p>Our support team will read it and answer you by email and in the app.</p>`),
+  };
+}
+
+export function supportReplyEmail(d: { senderName: string; role: string; category: string; orderId: string; message: string; reply: string }): EmailContent {
+  const about = `${d.category}${d.orderId ? ` · ${d.orderId}` : ""}`;
+  return {
+    subject: `HUNGRY Z support: ${about}`,
+    text: `Hi ${d.senderName},\n\n${d.reply}\n\nYour message:\n${d.message}\n\nNeed more help? Reply to this email.\n\n— Team HUNGRY Z`,
+    html: forRole(d.role)("We answered your message", `<p>Hi ${esc(d.senderName)},</p><p style="overflow-wrap:anywhere">${esc(d.reply).replaceAll("\n", "<br/>")}</p><p style="margin:24px 0 0;color:#6f6f73;font-size:13px">Your message (${esc(about)})</p>${quote(d.message)}<p>Need more help? Reply to this email.</p>`),
+  };
 }
 
 export function paymentFailedEmail(d: { customerName: string; orderNumber: string; total: number; reason: string }): EmailContent {
@@ -224,6 +260,8 @@ export type RefundData = {
   /** Order ID or invoice number. */
   reference: string;
   source?: string; note?: string; refundReference?: string | null; refundId?: string | null;
+  /** Paid at the canteen counter, so the money also comes back there. */
+  atCounter?: boolean;
 };
 const REFUND_HELP = "Need help? Reply to this email with your Order ID or invoice number.";
 const REFUND_TIME = "We aim to complete approved refunds within 1–5 business days. Your bank and Razorpay can take longer.";
@@ -245,10 +283,12 @@ export function refundRequestedEmail(d: RefundData): EmailContent {
   const message = d.source === "late_payment" ? `Your payment of ${rupee(d.amount)} for ${d.about} arrived after the order was cancelled, so the order was not made. Our team will approve its refund.`
     : d.source === "duplicate_payment" ? `We received a second payment of ${rupee(d.amount)} for ${d.about}. Our team will approve its refund. Your plan is not affected.`
     : `We have received your refund request of ${rupee(d.amount)} for ${d.about}. A HUNGRY Z administrator will review it.`;
+  if (d.atCounter) return refundEmail(d, `Refund request received — ${d.reference}`, "Refund request received", message, "We will tell you the decision. If it is approved, the canteen gives the money back at the counter.");
   return refundEmail(d, `${d.source === "request" || !d.source ? "Refund request received" : "Refund under review"} — ${d.reference}`, d.source === "request" || !d.source ? "Refund request received" : "Refund under review", message, next);
 }
 
 export function refundApprovedEmail(d: RefundData): EmailContent {
+  if (d.atCounter) return refundEmail(d, `Refund approved — ${d.reference}`, "Refund approved", `Your refund of ${rupee(d.amount)} for ${d.about} has been approved. You paid at the canteen counter, so the canteen gives the money back there.`, "Go to the canteen counter and show your Order ID. We will email you when the canteen confirms it.");
   return refundEmail(d, `Refund approved — ${d.reference}`, "Refund approved", `Your refund of ${rupee(d.amount)} for ${d.about} has been approved. Our team is processing it through Razorpay. It goes back to the payment method you used.`, `${REFUND_TIME} We will email you when Razorpay confirms it.`);
 }
 
@@ -257,6 +297,7 @@ export function refundInitiatedEmail(d: RefundData): EmailContent {
 }
 
 export function refundProcessedEmail(d: RefundData): EmailContent {
+  if (d.atCounter) return refundEmail(d, `Refund completed — ${d.reference}`, "Refund completed", `The canteen confirmed that it gave you ${rupee(d.amount)} for ${d.about} at the counter.`, "If you did not receive this money, reply to this email straight away.");
   return refundEmail(d, `Refund completed — ${d.reference}`, "Refund completed", `Razorpay has confirmed your refund of ${rupee(d.amount)} for ${d.about} to the payment method you used.`, `Your bank may take a little longer to show it.${d.refundReference ? " You can use the bank reference to track it." : ""}`, refundTrackingUrl(d.refundId));
 }
 
@@ -284,7 +325,7 @@ export function systemAlertEmail(d: { title: string; detail: string; once?: bool
   return {
     subject: `[HUNGRY Z alert] ${d.title}`,
     text: `${d.title}\n\n${d.detail}\n\nOpen the Admin Dashboard: ${HUNGRY_Z_SITE_URL}/admin\n${more}`,
-    html: wrap(esc(d.title), `<p>${esc(d.detail)}</p><p><a href="${HUNGRY_Z_SITE_URL}/admin">Open the Admin Dashboard</a></p><p>${more}</p>`),
+    html: adminWrap(esc(d.title), `<p style="margin:0;overflow-wrap:anywhere">${esc(d.detail)}</p>${userButton(`${HUNGRY_Z_SITE_URL}/admin`, "Open the Admin Dashboard")}<p style="margin:14px 0 0;color:#6f6f73;font-size:13px">${more}</p>`),
   };
 }
 
@@ -315,16 +356,20 @@ export function canteenDecisionEmail(kind: "approved" | "rejected", d: { canteen
 
 /** A new staff login, or a new temporary code. Only ever sent to the worker's own address. */
 export function staffAccountEmail(kind: "welcome" | "reset", d: { staffName: string; canteenName: string; counter: string; staffId: string; code: string }): EmailContent {
-  const login = `${HUNGRY_Z_SITE_URL}/canteen?login=staff`;
   const first = kind === "welcome";
   const intro = first ? `${d.canteenName} has added you to its canteen team on HUNGRY Z.` : `Your canteen owner made a new temporary password code for your staff login at ${d.canteenName}. The old code no longer works.`;
-  const steps = ["Open the Staff Login with the button in this email.", "Enter your Staff ID and temporary Staff Password Code.", "Choose your own 7-character Password Code. This is needed before you can see orders.", "Check each customer's pickup code, then mark the order as collected."];
+  // A new worker installs the app first. It opens the Staff Login and nothing else.
+  const link = first ? { url: `${HUNGRY_Z_SITE_URL}/install/staff`, label: "Download HUNGRY Z Staff App" } : { url: `${HUNGRY_Z_SITE_URL}/canteen?login=staff`, label: "Open Staff Login" };
+  const install = first ? ["Open the button in this email on the phone you use at work.", "Android: tap Install App, then Install. In Chrome you can also use the ⋮ menu, then Add to Home screen.", "iPhone or iPad: open it in Safari, tap Share, then Add to Home Screen.", "Computer: open it in Chrome or Edge and choose Install in the address bar."] : [];
+  const steps = [first ? "Open the HUNGRY Z Staff app. It starts at the Canteen Staff Login." : "Open the Staff Login with the button in this email.", "Enter your Staff ID and temporary Staff Password Code.", "Choose your own 7-character Password Code. This is needed before you can see orders.", "Check each customer's pickup code, then mark the order as collected."];
   const safety = "The temporary code works for 7 days. Keep your code private. HUNGRY Z will never ask you for it.";
+  const plain = (list: string[]) => list.map((step, index) => `${index + 1}. ${step.replace("the button in this email", "the link above")}`).join("\n");
+  const listed = (title: string, list: string[]) => `<p><b>${title}</b></p><ol style="margin:8px 0 18px;padding-left:20px">${list.map((step) => `<li style="margin:0 0 8px">${esc(step)}</li>`).join("")}</ol>`;
   const row = (label: string, value: string) => `<tr><td style="padding:9px 12px 9px 0;color:#8a8485;font-size:14px;vertical-align:top">${label}</td><td align="right" style="padding:9px 0;color:#1a0f10;font-size:14px;font-weight:600">${esc(value)}</td></tr>`;
   return {
     subject: first ? `Your staff login for ${d.canteenName}` : `Your new staff password code for ${d.canteenName}`,
-    text: `Hi ${d.staffName},\n\n${intro}\n\nStaff name: ${d.staffName}\nCanteen: ${d.canteenName}\nAssigned counter: ${d.counter}\n\nStaff ID: ${d.staffId}\nTemporary Staff Password Code: ${d.code}\n\nStaff Login: ${login}\n\n${steps.map((step, index) => `${index + 1}. ${step.replace("the button in this email", "the link above")}`).join("\n")}\n\n${safety}\n\n— Team HUNGRY Z`,
-    html: canteenWrap(first ? "Welcome to the team!" : "Your new password code",
-      `<p>Hi <b>${esc(d.staffName)}</b>,</p><p>${esc(intro)}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0;border-top:1px solid #f2eded;border-bottom:1px solid #f2eded">${row("Staff name", d.staffName)}${row("Canteen", d.canteenName)}${row("Assigned counter", d.counter)}</table><p><b>Staff ID</b></p>${ownerCode(esc(d.staffId))}<p><b>Temporary Staff Password Code</b></p>${ownerCode(esc(d.code))}<p style="margin:26px 0"><a href="${login}" style="display:block;background:#e60012;color:#ffffff;padding:15px 26px;border-radius:6px;text-align:center;text-decoration:none;font-size:16px;font-weight:600">Staff Login</a></p><p><b>How to log in</b></p><ol style="margin:8px 0 18px;padding-left:20px">${steps.map((step) => `<li style="margin:0 0 8px">${esc(step)}</li>`).join("")}</ol><p style="color:#8a8485;font-size:13px">${esc(safety)}</p>`),
+    text: `Hi ${d.staffName},\n\n${intro}\n\nStaff name: ${d.staffName}\nCanteen: ${d.canteenName}\nAssigned counter: ${d.counter}\n\nStaff ID: ${d.staffId}\nTemporary Staff Password Code: ${d.code}\n\n${link.label}: ${link.url}\n\n${first ? `Install the app\n${plain(install)}\n\nHow to log in\n` : ""}${plain(steps)}\n\n${safety}\n\n— Team HUNGRY Z`,
+    html: staffWrap(first ? "Welcome to the team!" : "Your new password code",
+      `<p>Hi <b>${esc(d.staffName)}</b>,</p><p>${esc(intro)}</p><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:18px 0;border-top:1px solid #f2eded;border-bottom:1px solid #f2eded">${row("Staff name", d.staffName)}${row("Canteen", d.canteenName)}${row("Assigned counter", d.counter)}</table><p><b>Staff ID</b></p>${ownerCode(esc(d.staffId))}<p><b>Temporary Staff Password Code</b></p>${ownerCode(esc(d.code))}${canteenButton(link.url, link.label)}${first ? listed("Install the app", install) : ""}${listed("How to log in", steps)}<p style="color:#8a8485;font-size:13px">${esc(safety)}</p>`, d.counter),
   };
 }

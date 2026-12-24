@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { Banknote, Check, ChevronDown, CreditCard, ImageIcon, KeyRound, Lock, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
+import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, confirmCounterRefund, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { refundStage } from "@/lib/order-rules";
 import { AUTOMATIC_REFUNDS } from "@/lib/refund-mode";
 import { cn } from "@/lib/utils";
@@ -237,7 +237,7 @@ export function LocationRequestsPanel({ onReviewed }: { onReviewed: () => Promis
 
 /* ---------------- Refunds ---------------- */
 type RefundRow = {
-  id: string; order_id: string | null; subscription_id: string | null; user_id: string | null; amount: number; reason: string; status: string; source?: string; payment_reference?: string | null; invoice_received?: boolean;
+  id: string; order_id: string | null; subscription_id: string | null; user_id: string | null; amount: number; reason: string; status: string; source?: string; channel?: string; payment_reference?: string | null; invoice_received?: boolean;
   razorpay_payment_id?: string | null; from_app?: boolean; initiated_at?: string | null; processing_at?: string | null; failure_reason?: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; retry_of?: string | null; due_on?: string | null; decided_at?: string | null; processed_at?: string | null; created_at: string;
   orders: { order_number: string; customer_name: string; status: string } | null; subscriptions: { plan_name: string; invoice_number: string } | null; customer: string; email?: string;
 };
@@ -261,6 +261,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
   const check = useServerFn(checkRefundStatus);
   const catchUp = useServerFn(checkOpenRefunds);
   const inspect = useServerFn(inspectRefund);
+  const returned = useServerFn(confirmCounterRefund);
   const [inspected, setInspected] = useState<Record<string, { facts: [string, string][]; verdict: string }>>({});
   const [rows, setRows] = useState<RefundRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -307,7 +308,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
       <h3>Open a refund request</h3>
       <p className="is-wide">For a customer who wrote to official@flamesone.com. No money moves until you approve the request.</p>
       <label>Order ID or subscription invoice<input name="orderNumber" required minLength={4} maxLength={40} autoComplete="off" defaultValue={invoice} className="rd-input ad-upper" /></label>
-      <label>Payment reference<input name="paymentReference" required minLength={4} maxLength={80} autoComplete="off" placeholder="pay_… or UPI reference" className="rd-input" /></label>
+      <label>Payment reference<input name="paymentReference" required minLength={4} maxLength={80} autoComplete="off" placeholder="pay_…, UPI reference or “counter”" className="rd-input" /></label>
       <label className="is-wide">Reason<input name="reason" required minLength={3} maxLength={480} autoComplete="off" className="rd-input" /></label>
       <span className="is-wide"><label className="ad-check"><input type="checkbox" name="invoice" required /><span>The customer attached their invoice and it matches this purchase</span></label></span>
       <button type="submit" className="rd-btn is-wide" disabled={busy === "new"}>{busy === "new" ? "Opening…" : "Open request"}</button>
@@ -329,9 +330,10 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
             const reference = r.orders?.order_number ?? r.subscriptions?.invoice_number ?? "–";
             const purchase = r.orders ? `order ${reference}` : `the ${r.subscriptions?.plan_name ?? ""} subscription ${reference}`;
             const retry = r.status === "failed" && !retried.has(r.id);
-            const unclear = AUTOMATIC_REFUNDS && r.status === "processing" && !r.razorpay_refund_id;
+            const unclear = r.channel !== "counter" && AUTOMATIC_REFUNDS && r.status === "processing" && !r.razorpay_refund_id;
             // Approved, but nobody has refunded it in Razorpay yet.
-            const byHand = !AUTOMATIC_REFUNDS && refundStage(r) === "approved";
+            const atCounter = r.channel === "counter";
+            const byHand = !atCounter && !AUTOMATIC_REFUNDS && refundStage(r) === "approved";
             const late = r.status === "processing" && !!r.due_on && r.due_on < new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
             const owed = r.source === "late_payment" || r.source === "duplicate_payment";
             return (
@@ -344,6 +346,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                 <Facts items={[
                   ["From", r.from_app ? "Customer, in the app" : REFUND_SOURCES[r.source ?? "request"] ?? "–"],
                   ["Opened", when(r.created_at)],
+                  ...(atCounter ? [["Paid", "At the canteen counter"] as const] : []),
                   ...(r.orders ? [["Order status", <span className="capitalize">{r.orders.status.replaceAll("_", " ")}</span>] as const] : []),
                   ...(r.razorpay_payment_id ? [["Razorpay payment ID", <CopyCode label="Razorpay payment ID" value={r.razorpay_payment_id} plain />] as const] : []),
                   ...(r.payment_reference && r.payment_reference !== r.razorpay_payment_id ? [["Payment reference", <span className="ad-id">{r.payment_reference}</span>] as const] : []),
@@ -362,11 +365,12 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                   <div className="ad-actions">
                     <button type="button" className="rd-btn" disabled={busy !== null} onClick={() => setAsk({
                       title: AUTOMATIC_REFUNDS ? `Refund ₹${r.amount}?` : `Approve ₹${r.amount} refund?`,
-                      text: !AUTOMATIC_REFUNDS ? `The customer will be told that ₹${r.amount} for ${purchase} is approved.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} HUNGRY Z sends no money: you then refund it yourself in the Razorpay Dashboard. An approval cannot be undone.` : `₹${r.amount} for ${purchase} goes back to ${r.customer} through Razorpay.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} This cannot be undone.`,
-                      confirm: !AUTOMATIC_REFUNDS ? "Approve" : retry ? "Retry refund" : "Approve and refund",
+                      text: atCounter ? `The customer will be told that ₹${r.amount} for ${purchase} is approved. The customer paid the canteen directly, so the canteen gives the money back at its counter and confirms it. An approval cannot be undone.` : !AUTOMATIC_REFUNDS ? `The customer will be told that ₹${r.amount} for ${purchase} is approved.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} HUNGRY Z sends no money: you then refund it yourself in the Razorpay Dashboard. An approval cannot be undone.` : `₹${r.amount} for ${purchase} goes back to ${r.customer} through Razorpay.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} This cannot be undone.`,
+                      confirm: atCounter || !AUTOMATIC_REFUNDS ? "Approve" : retry ? "Retry refund" : "Approve and refund",
                       run: () => act(r.id, async () => {
                         const result = await approve({ data: { id: r.id } });
                         if (result.status !== "failed") setFilter("processing");
+                        if (atCounter) return `Approved. The canteen now gives ₹${r.amount} back at its counter.`;
                         if (result.status === "approved") return `Approved. Now refund ₹${r.amount} in the Razorpay Dashboard.`;
                         return result.status === "failed" ? "Razorpay marked this refund as failed. The customer has been told. You can retry it." : "Approved and sent to Razorpay. It shows as completed when Razorpay confirms it.";
                       }),
@@ -382,7 +386,11 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                 )}
                 {r.status === "requested" && owed && <p className="fx-note">This money is owed to the customer, so it can only be approved.</p>}
                 {byHand && <p className="fx-note">Copy the payment ID, open it in Razorpay and refund the full ₹{r.amount} once. This page updates when Razorpay confirms it.</p>}
-                {r.status === "processing" && (
+                {atCounter && r.status === "processing" && r.order_id && <>
+                  <p className="fx-note">The canteen gives this money back at its counter and confirms it. Confirm it here only if the canteen cannot.</p>
+                  <div className="ad-actions"><button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => setAsk({ title: "Was the money returned?", text: `Confirm only after ${r.customer} received ₹${r.amount} at the counter. The customer will be told that the refund is complete.`, confirm: "Money returned", run: () => act(r.id, async () => { await returned({ data: { orderId: r.order_id! } }); return "Refund completed. The customer has been told."; }) })}><Check aria-hidden="true" />{busy === r.id ? "Working…" : "Confirm money returned"}</button></div>
+                </>}
+                {!atCounter && r.status === "processing" && (
                   <div className="ad-actions">{byHand && <a className="rd-btn" style={{ flexBasis: "16rem" }} href={RAZORPAY_PAYMENTS} target="_blank" rel="noreferrer">Open Razorpay Dashboard</a>}<button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => void act(r.id, async () => {
                     const { status } = await check({ data: { id: r.id } });
                     if (status === "approved") return "Razorpay shows no refund for this payment yet. Refund it in the Razorpay Dashboard.";

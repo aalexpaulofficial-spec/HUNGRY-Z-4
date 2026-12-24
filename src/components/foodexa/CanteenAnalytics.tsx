@@ -21,6 +21,7 @@ export type AnalyticsOrder = {
   payment_status: string;
   payment_method: string;
   lines: OrderLine[];
+  parcel_charge?: number;
   paid_at?: string | null;
   prep_minutes?: number;
   completion_workflow?: string | null;
@@ -297,6 +298,11 @@ function orderRevenue(order: AnalyticsOrder) {
     : 0;
 }
 
+/** Counted as a sale only once it is paid. Counter orders wait for the canteen to confirm the payment. */
+function isRealOrder(order: AnalyticsOrder) {
+  return order.status !== "cancelled" && order.status !== "pending_payment" && order.payment_status !== "failed";
+}
+
 function isPrintedOrderComplete(order: AnalyticsOrder) {
   return order.status !== "cancelled" && order.completion_workflow === "printed" && Boolean(order.food_received_confirmed_at);
 }
@@ -359,7 +365,7 @@ export function CanteenAnalytics({
         const { data, error: queryError } = await supabase
           .from("orders")
           .select(
-            "id,order_number,created_at,total,discount,subtotal,status,payment_status,payment_method,lines,paid_at,prep_minutes,completion_workflow,food_received_confirmed_at",
+            "id,order_number,created_at,total,discount,subtotal,parcel_charge,status,payment_status,payment_method,lines,paid_at,prep_minutes,completion_workflow,food_received_confirmed_at",
           )
           .eq("canteen_id", canteenId)
           .order("created_at", { ascending: true })
@@ -531,7 +537,7 @@ export function CanteenAnalytics({
         revenue: 0,
         orders: 0,
       };
-      row.orders += order.status === "cancelled" || order.payment_status === "failed" ? 0 : 1;
+      row.orders += isRealOrder(order) ? 1 : 0;
       row.revenue += orderRevenue(order);
       grouped.set(key, row);
     }
@@ -542,7 +548,7 @@ export function CanteenAnalytics({
     for (const order of filteredOrders) {
       const key = dateInput(new Date(order.created_at));
       const row = grouped.get(key) ?? { key, orders: 0, revenue: 0 };
-      row.orders += order.status === "cancelled" || order.payment_status === "failed" ? 0 : 1;
+      row.orders += isRealOrder(order) ? 1 : 0;
       row.revenue += orderRevenue(order);
       grouped.set(key, row);
     }
@@ -553,7 +559,7 @@ export function CanteenAnalytics({
     for (const order of filteredOrders) {
       const key = keyForDate(new Date(order.created_at), "monthly");
       const row = grouped.get(key) ?? { key, orders: 0, revenue: 0 };
-      row.orders += order.status === "cancelled" || order.payment_status === "failed" ? 0 : 1;
+      row.orders += isRealOrder(order) ? 1 : 0;
       row.revenue += orderRevenue(order);
       grouped.set(key, row);
     }
@@ -568,21 +574,21 @@ export function CanteenAnalytics({
         ...row,
         orders: filteredOrders.filter(
           (order) =>
-            order.status !== "cancelled" &&
-            order.status !== "pending_payment" &&
-            order.payment_status !== "failed" &&
+            isRealOrder(order) &&
             new Date(order.created_at).getHours() === hour,
         ).length,
       })),
     [filteredOrders],
   );
   const paymentRows = useMemo(() => {
-    const counts = { Paid: 0, Pending: 0, Failed: 0 };
+    const counts = { Paid: 0, Pending: 0, Failed: 0, "Never paid": 0, "Refund in progress": 0, Refunded: 0 };
     for (const order of filteredOrders) {
       if (order.payment_status === "paid") counts.Paid++;
       else if (order.payment_status === "failed") counts.Failed++;
-      else if (["pending", "unpaid", "refund_pending"].includes(order.payment_status))
-        counts.Pending++;
+      else if (order.payment_status === "refund_pending") counts["Refund in progress"]++;
+      else if (order.payment_status === "refunded") counts.Refunded++;
+      else if (order.status === "cancelled") counts["Never paid"]++;
+      else counts.Pending++;
     }
     return Object.entries(counts)
       .map(([name, value]) => ({ name, value }))
@@ -629,6 +635,14 @@ export function CanteenAnalytics({
   const completed = filteredOrders.filter(isCompletedOrder).length;
   const cancelled = filteredOrders.filter((order) => order.status === "cancelled").length;
   const uncollected = filteredOrders.filter((order) => order.status === "uncollected").length;
+  const refunded = filteredOrders.filter((order) => order.payment_status === "refunded").length;
+  const parcelCharges = revenueOrders.reduce((sum, order) => sum + (Number(order.parcel_charge) || 0), 0);
+  // UPI money comes through Razorpay; counter money goes straight to the canteen.
+  const channel = (method: "razorpay" | "counter") => {
+    const of = revenueOrders.filter((order) => (order.payment_method === "counter") === (method === "counter"));
+    return { orders: of.length, revenue: of.reduce((sum, order) => sum + orderRevenue(order), 0) };
+  };
+  const upi = channel("razorpay"), counter = channel("counter");
   const pending = filteredOrders.filter((order) =>
     ["pending_payment", "placed", "preparing", "ready"].includes(order.status) && !isPrintedOrderComplete(order),
   ).length;
@@ -655,12 +669,18 @@ export function CanteenAnalytics({
             ["Metric", "Value"],
             ["ONLINE Total Orders", filteredOrders.length],
             ["ONLINE Revenue (paid, excluding cancelled/refunded)", round(revenue)],
+            ["ONLINE UPI Orders (Razorpay)", upi.orders],
+            ["ONLINE UPI Revenue (Razorpay)", round(upi.revenue)],
+            ["ONLINE Pay at Counter Orders", counter.orders],
+            ["ONLINE Pay at Counter Revenue", round(counter.revenue)],
+            ["ONLINE Parcel Packaging Charges (in revenue)", round(parcelCharges)],
             ["ONLINE Today's Orders", todayOrders.length],
             ["ONLINE Today's Revenue", round(todayRevenue)],
             ["ONLINE Average Order Value", round(average)],
             ["ONLINE Completed Orders", completed],
             ["ONLINE Cancelled Orders", cancelled],
             ["ONLINE Uncollected Orders", uncollected],
+            ["ONLINE Refunded Orders", refunded],
             ["ONLINE Pending Orders", pending],
             ["ONLINE This Month Revenue to Date", round(monthComparison.current)],
             ["ONLINE Previous Month Revenue (same period)", round(monthComparison.previous)],
@@ -766,14 +786,16 @@ export function CanteenAnalytics({
         },
         {
           name: "ONLINE Orders",
-          widths: [18, 24, 16, 16, 20, 23, 60],
+          widths: [18, 24, 16, 18, 16, 16, 20, 23, 60],
           filter: true,
           rows: [
             [
               "Order ID",
               "Order Date",
               "Status",
+              "Payment Method",
               "Payment",
+              "Parcel Charge (₹)",
               "Order Total (₹)",
               "Recognized Revenue (₹)",
               "Items",
@@ -782,7 +804,9 @@ export function CanteenAnalytics({
               order.order_number,
               new Date(order.created_at).toLocaleString(),
               order.status,
+              order.payment_method === "counter" ? "Pay at Counter" : "UPI (Razorpay)",
               order.payment_status,
+              Number(order.parcel_charge) || 0,
               Number(order.total),
               orderRevenue(order),
               (order.lines ?? []).map((line) => `${line.qty} × ${line.name}`).join(", "),
@@ -792,6 +816,8 @@ export function CanteenAnalytics({
               "",
               "",
               "",
+              "",
+              filteredOrders.reduce((sum, order) => sum + (Number(order.parcel_charge) || 0), 0),
               filteredOrders.reduce((sum, order) => sum + Number(order.total), 0),
               round(revenue),
               "",
@@ -975,6 +1001,10 @@ export function CanteenAnalytics({
           ["ONLINE · Average order value", currency(average)],
           ["ONLINE · Completed orders", completed.toLocaleString("en-IN")],
           ["ONLINE · Cancelled orders", cancelled.toLocaleString("en-IN")],
+          ["ONLINE · Uncollected orders", uncollected.toLocaleString("en-IN")],
+          ["ONLINE · Refunded orders", refunded.toLocaleString("en-IN")],
+          ["ONLINE · UPI revenue", currency(upi.revenue)],
+          ["ONLINE · Pay at Counter revenue", currency(counter.revenue)],
           ["ONLINE · Pending orders", pending.toLocaleString("en-IN")],
         ].map(([label, value]) => (
           <article key={label} className={`${cardClass} min-w-0`}>
@@ -1122,7 +1152,7 @@ export function CanteenAnalytics({
         <article className={cardClass}>
           <h3 className="display text-lg">ONLINE Payment Breakdown</h3>
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Paid, unpaid/pending and failed orders
+            Paid, pending, failed and refunded orders
           </p>
           <div className="mt-5 space-y-4">
             {paymentRows.length ? (

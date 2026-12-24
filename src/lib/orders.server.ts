@@ -15,10 +15,13 @@ import {
   type RzpPayment,
 } from "@/lib/razorpay.server";
 import { openRefund } from "@/lib/refunds.server";
-import { isPaymentLocked, paymentSecondsLeft, rupeesToPaise } from "@/lib/order-rules";
+import { counterSecondsLeft, isPaymentLocked, paymentSecondsLeft, rupeesToPaise } from "@/lib/order-rules";
 
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type OrderLine = { id: string; name: string; price: number; qty: number };
+
+/** A payment in our Razorpay account that no order or subscription here belongs to. Trying again never helps. */
+export const UNKNOWN_PAYMENT = "No HUNGRY Z order matches this payment.";
 
 export async function getOrder(id: string): Promise<Order | null> {
   const { data } = await db.from("orders").select("*").eq("id", id).maybeSingle();
@@ -73,6 +76,7 @@ export async function sendOrderConfirmation(orderId: string, opts: { essential?:
       lines: o.lines as unknown as OrderLine[],
       subtotal: o.subtotal,
       discount: o.discount,
+      parcelCharge: o.parcel_charge ?? 0,
       total: o.total,
       orderType: o.order_type,
       paymentMethod: o.payment_method,
@@ -118,6 +122,7 @@ export async function sendPaymentPendingNotice(orderId: string) {
     lines: order.lines as unknown as OrderLine[],
     subtotal: order.subtotal,
     discount: order.discount,
+    parcelCharge: order.parcel_charge ?? 0,
     total: order.total,
     orderType: order.order_type,
     paymentMethod: order.payment_method,
@@ -228,6 +233,15 @@ async function upsertPayment(order: Order, p: RzpPayment, signatureVerified: boo
   return data.id;
 }
 
+/** Razorpay takes one payment per order. If a second one is ever captured, an admin must know: that money is the customer's. */
+async function alertDoublePayment(order: Order, paymentId: string) {
+  try {
+    const { data } = await db.from("payments").select("razorpay_payment_id").eq("order_id", order.id).eq("status", "captured");
+    const ids = [...new Set([...(data ?? []).map((row) => row.razorpay_payment_id), paymentId])];
+    if (ids.length > 1) await raiseAlert({ key: `double-payment:${order.id}`, category: "payments", title: "An order was paid twice", detail: `${order.order_number}: Razorpay captured ${ids.length} payments of ₹${order.total} (${ids.join(", ")}). Check them in the Razorpay Dashboard.` });
+  } catch { /* The order itself is paid and must not be held up. */ }
+}
+
 export type PaymentOutcome = { state: "paid" | "processing" | "failed" | "refunding"; orderId: string; emailSent?: boolean; notificationsSent?: boolean };
 
 /**
@@ -236,7 +250,7 @@ export type PaymentOutcome = { state: "paid" | "processing" | "failed" | "refund
  */
 export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpayPaymentId: string; signatureVerified: boolean }): Promise<PaymentOutcome> {
   const { data: order } = await db.from("orders").select("*").eq("razorpay_order_id", p.razorpayOrderId).maybeSingle();
-  if (!order) throw new Error("No HUNGRY Z order matches this payment.");
+  if (!order) throw new Error(UNKNOWN_PAYMENT);
   // Cancelled, and its money is already under refund: nothing new to confirm.
   if (order.status === "cancelled" && isPaymentLocked(order)) return { state: "refunding", orderId: order.id };
   let pay = await fetchRazorpayPayment(p.razorpayPaymentId);
@@ -276,6 +290,7 @@ export async function confirmOnlinePayment(p: { razorpayOrderId: string; razorpa
     result = restored.data;
   }
   if (result === "paid" || result === "already_paid") {
+    if (result === "already_paid") await alertDoublePayment(order, pay.id);
     const email = await sendOrderConfirmation(order.id);
     return { state: "paid", orderId: order.id, emailSent: email.skipped ? undefined : email.sent && email.ownerSent };
   }
@@ -319,6 +334,15 @@ export async function syncOrderPayment(order: Order): Promise<OrderPaymentCheck>
  * If Razorpay cannot be reached this throws and the order is left alone, to be checked again.
  */
 export async function settleOrderPayment(order: Order, timeUp = false): Promise<OrderPaymentCheck & { secondsLeft: number }> {
+  if (order.payment_method === "counter") {
+    // Nothing to ask Razorpay: the canteen confirms this payment, and the database ends it at the deadline.
+    const left = counterSecondsLeft(order);
+    if (order.status === "pending_payment" && left <= 0) {
+      await db.rpc("hungry_cancel_overdue_counter_orders");
+      order = (await getOrder(order.id)) ?? order;
+    }
+    return { ...(await syncOrderPayment(order)), secondsLeft: left };
+  }
   const check = await syncOrderPayment(order);
   const secondsLeft = paymentSecondsLeft(order.created_at);
   // With timeUp the database clock decides, so a small difference between servers never delays it.
@@ -360,7 +384,7 @@ export async function recordFailedPayment(p: { razorpayOrderId: string; razorpay
   }
   if (pay.status !== "failed") return { state: "processing" as const };
   const { data: order } = await db.from("orders").select("*").eq("razorpay_order_id", p.razorpayOrderId).maybeSingle();
-  if (!order) throw new Error("No HUNGRY Z order matches this payment.");
+  if (!order) throw new Error(UNKNOWN_PAYMENT);
 
   const row = {
     order_id: order.id,

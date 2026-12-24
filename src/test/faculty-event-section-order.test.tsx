@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/components/foodexa/StudentEventsTab", () => ({
-  StudentEventsTab: () => <section aria-label="Faculty Events">published events, remaining tokens, Event Code, Open Event</section>,
+vi.mock("@/components/foodexa/PublishedEventsTab", () => ({
+  PublishedEventsTab: () => <section aria-label="Faculty Events">published events, remaining tokens, Event Code, Open Event</section>,
 }));
 vi.mock("@/components/foodexa/EventCapacityPanel", () => ({
   EventCapacityPanel: () => <section aria-label="Manage My Events">Create a Faculty Event and event management</section>,

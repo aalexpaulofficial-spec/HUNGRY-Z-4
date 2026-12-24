@@ -55,7 +55,7 @@ vi.mock("@/integrations/supabase/client.server", () => {
     };
     return q;
   };
-  const rpc = async (name: string, params: Row) => {
+  const rpc = async (name: string, params: Row = {}) => {
     const keys = Object.keys(params);
     const r = await run(`SELECT ${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(",")}) AS r`, keys.map((k) => params[k]));
     return r.data ? { data: r.data[0]!["r"], error: null } : r;
@@ -191,6 +191,21 @@ describe("Razorpay payment workflow", () => {
     expect(await (await webhook("payment.captured", pay, { id: "evt_same" })).json()).toEqual({ ok: true, duplicate: true });
   });
 
+  it("tells the admin once when one order was really paid twice, and never for repeats of one payment", async () => {
+    h.emails.length = 0;
+    const { id, checkout } = await newOrder();
+    const first = pays(checkout.razorpayOrderId, "captured");
+    for (let i = 0; i < 3; i++) await webhook("payment.captured", first);
+    expect(h.emails.filter((kind) => kind === "admin_alert")).toHaveLength(0);
+    const second = pays(checkout.razorpayOrderId, "captured");
+    for (let i = 0; i < 3; i++) expect((await webhook("payment.captured", second)).status).toBe(200);
+    expect(h.emails.filter((kind) => kind === "admin_alert")).toHaveLength(1);
+    expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
+    const [alert] = await q(`SELECT detail FROM admin_activity WHERE alert_key=$1`, [`double-payment:${id}`]);
+    expect(alert!["detail"]).toContain(first.id);
+    expect(alert!["detail"]).toContain(second.id);
+  });
+
   it("emails the admin once when webhooks keep arriving with another secret, never for unsigned requests", async () => {
     const alerts = () => h.emails.filter((kind) => kind === "admin_alert").length;
     const { Route } = await import("@/routes/api/public/razorpay-webhook");
@@ -203,6 +218,18 @@ describe("Razorpay payment workflow", () => {
     for (let i = 0; i < 4; i++) await webhook("payment.captured", { id: "pay_FORGED1", order_id: "order_FORGED1" }, { secret: "old" });
     expect(alerts()).toBe(1);
     expect(await q(`SELECT event_id FROM payment_events WHERE razorpay_payment_id='pay_FORGED1'`)).toHaveLength(0);
+  });
+
+  it("accepts a payment that has no HUNGRY Z order, once, and tells the admin", async () => {
+    h.emails.length = 0;
+    const stray = pays("order_ELSEWHERE", "captured");
+    for (let i = 0; i < 3; i++) {
+      const answer = await webhook("payment.captured", stray);
+      expect([answer.status, await answer.json()]).toEqual([200, { ok: true, unmatched: true }]);
+    }
+    expect((await webhook("payment.failed", { ...stray, status: "failed" })).status).toBe(200);
+    expect(h.emails.filter((kind) => kind === "admin_alert")).toHaveLength(1);
+    expect(await q(`SELECT count(*)::int n FROM payment_events WHERE razorpay_payment_id=$1 AND processed_at IS NULL`, [stray.id])).toEqual([{ n: 0 }]);
   });
 
   it("emails the admin at once when Razorpay refuses the API keys", async () => {
@@ -411,7 +438,7 @@ describe("Razorpay payment workflow", () => {
       const { requestOwnRefund, rejectRefund } = await refunds();
       const { id, checkout } = await newOrder();
       const ask = (user: string) => requestOwnRefund(user, { orderId: id, reason: "The food was never made" });
-      await expect(ask(userId)).rejects.toThrow("Only an order paid online");
+      await expect(ask(userId)).rejects.toThrow("Only a paid order");
       const pay = pays(checkout.razorpayOrderId, "captured");
       await webhook("payment.captured", pay);
       await expect(ask(adminId)).rejects.toThrow("Order not found");
@@ -692,11 +719,19 @@ describe("Razorpay payment workflow", () => {
 
     it("never touches Pay at Counter orders", async () => {
       const { id } = await newOrder();
-      await q(`UPDATE orders SET payment_method='counter', payment_status='unpaid', status='placed' WHERE id=$1`, [id]);
-      await age(id, 600);
+      await q(`UPDATE orders SET payment_method='counter', payment_status='unpaid' WHERE id=$1`, [id]);
+      await age(id, 300);
       expect(await runSchedule()).toBe(0);
       expect((await q(`SELECT hungry_cancel_unpaid_order($1) r`, [id]))[0]!["r"]).toBe(false);
-      expect(await orderState(id)).toEqual({ status: "placed", payment_status: "unpaid" });
+      expect(await orderState(id)).toEqual({ status: "pending_payment", payment_status: "unpaid" });
+      // Nor does the customer's own check, before the counter deadline of 10 minutes.
+      const { settleOrderPayment, getOrder } = await import("@/lib/orders.server");
+      const check = await settleOrderPayment((await getOrder(id))!);
+      expect(check.state).toBe("unpaid");
+      expect(check.secondsLeft).toBeGreaterThan(290);
+      await q(`UPDATE orders SET payment_due_at = now() - interval '1 second' WHERE id=$1`, [id]);
+      expect((await settleOrderPayment((await getOrder(id))!)).state).toBe("cancelled");
+      expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "unpaid" });
     });
 
     it("puts the order back when the payment lands just after the limit, once", async () => {

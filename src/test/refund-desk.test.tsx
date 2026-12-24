@@ -55,6 +55,19 @@ describe("the refund desk", () => {
     await waitFor(() => expect(called("approve")).toEqual([{ id: "a" }]));
     expect(await screen.findByText(/Approved and sent to Razorpay/)).toBeInTheDocument();
   });
+  it("sends a counter payment's refund to the canteen's counter, never to Razorpay", async () => {
+    await show([row("a", "requested", { channel: "counter" }), row("b", "processing", { channel: "counter" })]);
+    expect(screen.queryByRole("link", { name: "Open Razorpay Dashboard" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check with Razorpay" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(screen.getByText(/the canteen gives the money back at its counter/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Approve" }).at(-1)!);
+    expect(await screen.findByText("Approved. The canteen now gives ₹120 back at its counter.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm money returned" }));
+    expect(called("confirmCounterRefund")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Money returned" }));
+    await waitFor(() => expect(called("confirmCounterRefund")).toEqual([{ orderId: "o" }]));
+  });
   it("needs a reason to reject", async () => {
     await show([row("a", "requested")]);
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));

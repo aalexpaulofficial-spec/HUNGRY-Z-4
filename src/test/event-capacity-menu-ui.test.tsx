@@ -5,7 +5,7 @@ import { createFacultyEvent } from "@/lib/hungry.functions";
 
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/hungry.functions", () => ({
-  createFacultyEvent: vi.fn(), publishFacultyEvent: vi.fn(), requestFacultyEventCapacity: vi.fn(),
+  createFacultyEvent: vi.fn(), createCanteenEvent: vi.fn(), completeFacultyEvent: vi.fn(), publishFacultyEvent: vi.fn(), requestFacultyEventCapacity: vi.fn(),
   deleteFacultyEvent: vi.fn(),
   resolveAdditionalFacultyEventTokens: vi.fn(),
   resolveFacultyEventCapacity: vi.fn(), reviewFacultyEventRequest: vi.fn(), updateFacultyEvent: vi.fn(),
@@ -27,6 +27,7 @@ vi.mock("@/integrations/supabase/client", () => ({
       query.eq = vi.fn(() => query);
       query.is = vi.fn(() => query);
       query.order = vi.fn(() => query);
+      query.range = vi.fn(() => query);
       query.then = (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) => Promise.resolve(result).then(resolve, reject);
       return query;
     },
@@ -39,7 +40,7 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 function fillEventBasics() {
   fireEvent.change(screen.getByLabelText("Event name"), { target: { value: "Campus Meetup" } });
-  fireEvent.change(screen.getByLabelText("Event date"), { target: { value: "2026-12-01" } });
+  fireEvent.change(screen.getByLabelText("Event date"), { target: { value: "2099-12-01" } });
   fireEvent.change(screen.getByLabelText("Event venue"), { target: { value: "Main Hall" } });
   fireEvent.change(screen.getByLabelText("7-digit Event Code"), { target: { value: "1000002" } });
 }

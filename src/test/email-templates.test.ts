@@ -27,6 +27,12 @@ describe("HUNGRY Z order email content", () => {
     expect(email.html).toContain("Payment method:");
   });
 
+  it("lets long labels and values wrap, so no email is wider than a phone", () => {
+    const { html } = orderConfirmationEmail({ ...order, orderNumber: "HG-123456" });
+    expect(html).toContain("overflow-wrap:anywhere");
+    for (const [cell, label] of html.matchAll(/<td style="[^"]*white-space:nowrap[^"]*">([^<]*)<\/td>/g)) expect(label!.length, cell).toBeLessThan(15);
+  });
+
   it("shows only verified paid status for a captured online payment", () => {
     const email = orderConfirmationEmail({ ...order, orderType: "parcel", paymentMethod: "razorpay", paymentStatus: "paid" });
     expect(email.text).toContain("Type: Parcel");
@@ -115,7 +121,7 @@ describe("canteen staff emails", () => {
   const worker = { staffName: "Ravi <b>K</b>", canteenName: "South Canteen", counter: "Counter 2", staffId: "KP4RW7T", code: "TESTPW9" };
   it("gives a new worker everything needed to log in", () => {
     const email = staffAccountEmail("welcome", worker);
-    for (const part of [email.text, email.html]) for (const value of ["South Canteen", "Counter 2", "KP4RW7T", "TESTPW9", "https://www.hungryz.in/canteen?login=staff", "Choose your own 7-character Password Code"]) expect(part).toContain(value);
+    for (const part of [email.text, email.html]) for (const value of ["South Canteen", "Counter 2", "KP4RW7T", "TESTPW9", "https://www.hungryz.in/install/staff", "Choose your own 7-character Password Code"]) expect(part).toContain(value);
     expect(email.html).toContain("FLAMESONE");
     expect(email.html).not.toContain("<b>K</b>");
     expect(email.subject).not.toContain("TESTPW9");

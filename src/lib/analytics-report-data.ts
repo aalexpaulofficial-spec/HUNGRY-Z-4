@@ -18,7 +18,7 @@ async function everyRow<T>(page: (from: number, to: number) => PromiseLike<{ dat
 export async function loadOnlineReportData(canteenId: string, start: Date, end: Date) {
   const from = start.toISOString(), to = end.toISOString();
   const [orders, refunds, menu] = await Promise.all([
-    everyRow<ReportOrder>((a, b) => supabase.from("orders").select("id,order_number,created_at,total,discount,subtotal,status,payment_status,payment_method,lines,completion_workflow,food_received_confirmed_at").eq("canteen_id", canteenId).gte("created_at", from).lt("created_at", to).order("created_at").order("id").range(a, b)),
+    everyRow<ReportOrder>((a, b) => supabase.from("orders").select("id,order_number,created_at,total,discount,subtotal,parcel_charge,status,payment_status,payment_method,lines,completion_workflow,food_received_confirmed_at").eq("canteen_id", canteenId).gte("created_at", from).lt("created_at", to).order("created_at").order("id").range(a, b)),
     everyRow<ReportRefund>((a, b) => supabase.from("refunds").select("order_id,amount,status,razorpay_refund_id,processed_at,created_at,orders!inner(canteen_id,created_at)").eq("orders.canteen_id", canteenId).gte("orders.created_at", from).lt("orders.created_at", to).order("created_at").order("id").range(a, b)),
     everyRow<{ id: string; category: string }>((a, b) => supabase.from("menu_items").select("id,category").eq("canteen_id", canteenId).order("id").range(a, b)),
   ]);

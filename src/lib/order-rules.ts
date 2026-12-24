@@ -13,17 +13,21 @@ export const ORDER_TYPE_LABELS: Record<OrderType, string> = {
 };
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
-  razorpay: "UPI / Online Payment",
-  counter: "Pay at counter",
+  razorpay: "Pay with UPI",
+  counter: "Pay at Counter",
 };
+
+export const ORDER_TYPE_HINTS: Record<OrderType, string> = { dine_in: "Eat at the canteen", parcel: "Takeaway food" };
+export const PAYMENT_METHOD_HINTS: Record<PaymentMethod, string> = { razorpay: "Online payment through Razorpay", counter: "Direct payment at the canteen" };
 
 export function orderPaymentMethodLabel(method: string): string {
   return method === "razorpay" ? "UPI / Online Payment" : "Pay at Counter";
 }
 
-export function orderPaymentStatusLabel(status: string): string {
+export function orderPaymentStatusLabel(status: string, orderStatus?: string): string {
   if (status === "paid") return "Paid";
-  if (["unpaid", "pending"].includes(status)) return "Pending";
+  // Nothing more will be paid for a cancelled order, so it is not "Pending".
+  if (["unpaid", "pending"].includes(status)) return orderStatus === "cancelled" ? "Not paid" : "Pending";
   if (status === "failed") return "Failed";
   if (status === "refund_pending") return "Refund Pending";
   if (status === "refunded") return "Refunded";
@@ -71,7 +75,9 @@ export function refundStage(r: { status: string; razorpay_refund_id?: string | n
 }
 
 /** What the customer reads under a refund's status. Owed: the payment came in after the order was cancelled. */
-export function refundMessage(status: string, owed = false): string {
+export function refundMessage(status: string, owed = false, atCounter = false): string {
+  if (atCounter && status !== "requested" && status !== "rejected")
+    return status === "processed" ? "The canteen has given your money back at the counter." : "Your refund is approved. Collect the money at the canteen counter. Show your Order ID.";
   if (status === "requested") return owed ? "Your payment arrived after this order was cancelled. Our team will approve its refund. You don't need to do anything." : "We are reviewing your request. We'll tell you the decision here and by email.";
   if (status === "approved") return "Your refund is approved. Our team is processing it through Razorpay.";
   if (status === "initiated" || status === "processing") return "Your refund is with Razorpay. We aim to complete it within 1–5 business days. Your bank and Razorpay can take longer.";
@@ -94,30 +100,41 @@ export function isPaymentLocked(o: { payment_status: string }): boolean {
   return ["paid", "refund_pending", "refunded"].includes(o.payment_status);
 }
 
-/** Orders an admin can open a refund request for, after the customer's email. */
+/** Orders a refund can be asked for: paid through Razorpay, or paid at the counter and confirmed by the canteen. */
 export function canOpenRefund(o: { payment_method: string; payment_status: string }): boolean {
-  return o.payment_method === "razorpay" && o.payment_status === "paid";
+  return o.payment_status === "paid";
 }
 
 /**
- * Canteen order flow. The countdown starts automatically when an order is paid/placed and the
- * database switches it to "ready" (time to collect) when the countdown ends. Staff only ever
- * mark an order collected, cancel one that is not paid yet, or mark a ready order uncollected after
- * closing time. Printing never changes status.
+ * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
+ * starts when an order is paid, and the database switches it to "ready" (time to collect) when the countdown ends.
+ * The canteen only ever confirms a counter payment, marks an order collected, cancels one that is not paid yet, or
+ * marks a ready order uncollected after closing time. Printing never changes status.
  */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
+  pending_payment: ["cancelled"],
   placed: ["collected", "cancelled"],
   preparing: ["collected", "cancelled"],
   ready: ["collected", "cancelled", "uncollected"],
 };
 
-export type OrderLane = "new" | "awaiting" | "completed";
+export type OrderLane = "payment" | "new" | "awaiting" | "completed" | "cancelled" | "uncollected";
+export const ORDER_LANES: { id: OrderLane; label: string }[] = [
+  { id: "payment", label: "Awaiting Payment" }, { id: "new", label: "New Paid Orders" }, { id: "awaiting", label: "Awaiting Collection" },
+  { id: "completed", label: "Completed Orders" }, { id: "cancelled", label: "Cancelled Orders" }, { id: "uncollected", label: "Uncollected Orders" },
+];
 
-/** Online orders board columns: New → Awaiting Collection (bill printed) → Completed. */
-export function orderLane(o: { status: string; bill_print_confirmed_at?: string | null; completion_workflow?: string | null; food_received_confirmed_at?: string | null }): OrderLane {
-  if (["collected", "uncollected", "cancelled"].includes(o.status)) return "completed";
-  if (o.completion_workflow === "printed" && o.food_received_confirmed_at) return "completed";
-  return o.bill_print_confirmed_at ? "awaiting" : "new";
+/** A counter order whose payment the canteen has not confirmed yet. */
+export function needsCounterPayment(o: { status: string; payment_method?: string | null; payment_status?: string | null }): boolean {
+  return o.payment_method === "counter" && !["paid", "refund_pending", "refunded"].includes(o.payment_status ?? "") && ["pending_payment", "placed", "preparing", "ready"].includes(o.status);
+}
+
+/** Where an online order is listed on the canteen's board. */
+export function orderLane(o: { status: string; payment_method?: string | null; payment_status?: string | null; completion_workflow?: string | null; food_received_confirmed_at?: string | null }): OrderLane {
+  if (o.status === "cancelled" || o.status === "uncollected") return o.status;
+  if (o.status === "collected" || (o.completion_workflow === "printed" && o.food_received_confirmed_at)) return "completed";
+  if (o.status === "pending_payment" || needsCounterPayment(o)) return "payment";
+  return o.status === "ready" ? "awaiting" : "new";
 }
 
 /** Minutes the canteen can add when an approved order is running late. */
@@ -157,6 +174,11 @@ const SQL_ERRORS: Record<string, string> = {
   coupon_exhausted: "This coupon has reached its usage limit.",
   coupon_already_used: "You've already used this coupon.",
   subscription_required: SUBSCRIPTION_NEEDED,
+  too_many_unpaid: "You already have 3 orders waiting for payment at the counter. Pay for one or cancel one first.",
+  not_canteen_owner: "Only this canteen's owner can do this.",
+  not_counter_order: "This order is paid online, not at the counter.",
+  order_closed: "This order was already cancelled, so its payment can't be confirmed. Ask the customer to order again.",
+  payment_needed: "Confirm the counter payment first.",
 };
 
 /** Turns a database rule violation ("HUNGRY:code") into a friendly message. */
@@ -169,4 +191,11 @@ export function friendlyOrderError(message: string | undefined | null): string |
 export const ONLINE_PAYMENT_SECONDS = 60;
 export function paymentSecondsLeft(createdAt: string, now = Date.now()) {
   return Math.max(0, Math.ceil(ONLINE_PAYMENT_SECONDS - (now - new Date(createdAt).getTime()) / 1000));
+}
+
+/** A counter order is cancelled this long after it was placed unless the canteen confirms the payment. */
+export const COUNTER_PAYMENT_SECONDS = 600;
+export function counterSecondsLeft(o: { created_at: string; payment_due_at?: string | null }, now = Date.now()) {
+  const due = o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
+  return Math.max(0, Math.ceil((due - now) / 1000));
 }

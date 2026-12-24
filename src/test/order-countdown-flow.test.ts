@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canOwnerMove, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { ORDER_LANES, canOwnerMove, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 
 describe("automatic countdown → time to collect → mark collected flow", () => {
   it("only lets the canteen mark collected or cancel; there is no approve, preparing or ready button", () => {
@@ -11,16 +11,31 @@ describe("automatic countdown → time to collect → mark collected flow", () =
       expect(canOwnerMove(from, "cancelled")).toBe(true);
     }
     expect(canOwnerMove("collected", "cancelled")).toBe(false);
+    // Waiting for its payment: it can only be cancelled. Only Confirm Payment starts it.
     expect(canOwnerMove("pending_payment", "collected")).toBe(false);
+    expect(canOwnerMove("pending_payment", "placed")).toBe(false);
+    expect(canOwnerMove("pending_payment", "cancelled")).toBe(true);
   });
 
-  it("sorts orders into New, Awaiting Collection and Completed; printing never completes an order", () => {
-    expect(orderLane({ status: "placed", bill_print_confirmed_at: null })).toBe("new");
-    expect(orderLane({ status: "ready", bill_print_confirmed_at: null })).toBe("new");
-    expect(orderLane({ status: "placed", bill_print_confirmed_at: "2026-12-18T10:00:00Z" })).toBe("awaiting");
-    expect(orderLane({ status: "ready", bill_print_confirmed_at: "2026-12-18T10:00:00Z" })).toBe("awaiting");
-    expect(orderLane({ status: "collected", bill_print_confirmed_at: null })).toBe("completed");
-    expect(orderLane({ status: "cancelled" })).toBe("completed");
+  it("sorts orders into the six lanes by payment and status; printing a bill never moves an order", () => {
+    const paid = { payment_status: "paid", payment_method: "counter" }, unpaid = { payment_status: "unpaid", payment_method: "counter" };
+    expect(orderLane({ status: "pending_payment", ...unpaid })).toBe("payment");
+    // An older counter order that started before this rule still needs its payment first.
+    expect(orderLane({ status: "ready", ...unpaid })).toBe("payment");
+    expect(orderLane({ status: "placed", ...paid })).toBe("new");
+    expect(orderLane({ status: "preparing", payment_status: "paid", payment_method: "razorpay" })).toBe("new");
+    expect(orderLane({ status: "ready", ...paid })).toBe("awaiting");
+    expect(orderLane({ status: "collected", ...paid })).toBe("completed");
+    expect(orderLane({ status: "cancelled", ...unpaid })).toBe("cancelled");
+    expect(orderLane({ status: "uncollected", ...paid })).toBe("uncollected");
+    expect(ORDER_LANES.map((lane) => lane.label)).toEqual(["Awaiting Payment", "New Paid Orders", "Awaiting Collection", "Completed Orders", "Cancelled Orders", "Uncollected Orders"]);
+  });
+
+  it("counts the 10 minutes from the server's deadline, so a refresh never restarts it", () => {
+    const created_at = "2026-12-23T10:00:00.000Z", now = Date.parse(created_at) + 4 * 60_000;
+    expect(counterSecondsLeft({ created_at, payment_due_at: "2026-12-23T10:10:00.000Z" }, now)).toBe(360);
+    expect(counterSecondsLeft({ created_at }, now)).toBe(360);
+    expect(counterSecondsLeft({ created_at }, now + 60 * 60_000)).toBe(0);
   });
 
   it("times the countdown from the server start time and includes any delay minutes", () => {

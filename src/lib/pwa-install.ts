@@ -1,4 +1,4 @@
-export type HungryApp = "student" | "canteen";
+export type HungryApp = "student" | "canteen" | "staff";
 export type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
@@ -18,11 +18,13 @@ type PwaInstallWindow = Window & {
 const appIdentity: Record<HungryApp, { id: string; manifest: string }> = {
   student: { id: "/?hungry_app=student", manifest: "/manifest-student.webmanifest" },
   canteen: { id: "/canteen?hungry_app=canteen", manifest: "/manifest-canteen.webmanifest" },
+  staff: { id: "/canteen?hungry_app=staff", manifest: "/manifest-staff.webmanifest" },
 };
 
 const installedStorageKey: Record<HungryApp, string> = {
   student: "hungry:pwa:installed:student",
   canteen: "hungry:pwa:installed:canteen",
+  staff: "hungry:pwa:installed:staff",
 };
 
 export function markAppInstalled(app: HungryApp, installed: boolean) {
@@ -55,13 +57,14 @@ function getPageManifestApp(): HungryApp | null {
   const href = document.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.href ?? "";
   if (href.includes("manifest-student")) return "student";
   if (href.includes("manifest-canteen")) return "canteen";
+  if (href.includes("manifest-staff")) return "staff";
   return null;
 }
 
 if (typeof window !== "undefined") {
   const earlyPrompts = (window as PwaInstallWindow).__hungryPwaInstallState?.prompts;
   if (earlyPrompts) {
-    for (const app of ["student", "canteen"] as const) {
+    for (const app of ["student", "canteen", "staff"] as const) {
       const prompt = earlyPrompts[app];
       if (prompt) {
         deferredInstallPrompts.set(app, prompt);
@@ -118,7 +121,7 @@ export function clearDeferredInstallPrompt(prompt?: InstallPromptEvent, app?: Hu
     }
     const prompts = typeof window !== "undefined" ? (window as PwaInstallWindow).__hungryPwaInstallState?.prompts : undefined;
     if (prompts) {
-      for (const name of ["student", "canteen"] as const) {
+      for (const name of ["student", "canteen", "staff"] as const) {
         if (prompts[name] === prompt) delete prompts[name];
       }
     }
@@ -141,6 +144,7 @@ export function clearDeferredInstallPrompt(prompt?: InstallPromptEvent, app?: Hu
     if (prompts) {
       delete prompts.student;
       delete prompts.canteen;
+      delete prompts.staff;
     }
   }
   installPromptSubscribers.forEach((subscriber) => subscriber());
@@ -181,14 +185,14 @@ export async function isAppInstalled(app: HungryApp): Promise<boolean> {
 
 export function getInstallFallback(app: HungryApp) {
   const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
-  const appName = app === "canteen" ? "HUNGRY Z Canteen Dashboard" : "HUNGRY Z";
+  const appName = app === "canteen" ? "HUNGRY Z Canteen Dashboard" : app === "staff" ? "HUNGRY Z Staff" : "HUNGRY Z";
   const isAppleMobile = /iphone|ipad|ipod/i.test(ua) ||
     (typeof navigator !== "undefined" && navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   if (isAppleMobile) {
     return `In Safari, tap Share, then Add to Home Screen. ${appName} will show as installed after it opens from your Home Screen.`;
   }
-  if (app === "canteen" && typeof document !== "undefined" && getPageManifestApp() !== "canteen") {
-    return "This Chrome version cannot install a second PWA directly from this page. The dashboard has not been installed.";
+  if (app !== "student" && typeof document !== "undefined" && getPageManifestApp() !== app) {
+    return `This Chrome version cannot install a second PWA directly from this page. ${app === "canteen" ? "The dashboard" : "The Staff App"} has not been installed.`;
   }
   if (/android/i.test(ua)) {
     if (/SamsungBrowser/i.test(ua)) return "In Samsung Internet, open the menu, choose Add page to, then Home screen.";

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { allowedPaymentMethods, canOwnerMove, canOpenRefund, friendlyOrderError, isPaymentAllowed, isPaymentLocked, mergeLines, rupeesToPaise, PAYMENT_NOTICE } from "@/lib/order-rules";
+import { allowedPaymentMethods, canOwnerMove, canOpenRefund, friendlyOrderError, isPaymentAllowed, isPaymentLocked, mergeLines, orderPaymentStatusLabel, rupeesToPaise, PAYMENT_NOTICE } from "@/lib/order-rules";
 
 describe("order & payment rules", () => {
   it("parcel orders can pay online with Razorpay or at the counter", () => {
@@ -11,14 +11,20 @@ describe("order & payment rules", () => {
     expect(isPaymentAllowed("dine_in", "razorpay")).toBe(true);
     expect(isPaymentAllowed("dine_in", "counter")).toBe(true);
   });
+  it("never calls a cancelled order that was not paid pending", () => {
+    for (const status of ["unpaid", "pending"]) expect(orderPaymentStatusLabel(status, "cancelled")).toBe("Not paid");
+    expect(orderPaymentStatusLabel("unpaid", "pending_payment")).not.toBe("Not paid");
+    expect(orderPaymentStatusLabel("refunded", "cancelled")).not.toBe("Not paid");
+  });
   it("Razorpay amounts are in paise", () => {
     expect(rupeesToPaise(225)).toBe(22500);
     expect(() => rupeesToPaise(-1)).toThrow();
   });
-  it("admins can open a refund only for a paid online order", () => {
+  it("a refund can be opened only for a paid order, online or at the counter", () => {
     expect(canOpenRefund({ payment_method: "razorpay", payment_status: "paid" })).toBe(true);
     expect(canOpenRefund({ payment_method: "razorpay", payment_status: "refunded" })).toBe(false);
-    expect(canOpenRefund({ payment_method: "counter", payment_status: "paid" })).toBe(false);
+    expect(canOpenRefund({ payment_method: "counter", payment_status: "paid" })).toBe(true);
+    expect(canOpenRefund({ payment_method: "counter", payment_status: "unpaid" })).toBe(false);
   });
   it("a successful payment locks the order against cancellation", () => {
     for (const payment_status of ["paid", "refund_pending", "refunded"]) expect(isPaymentLocked({ payment_status })).toBe(true);

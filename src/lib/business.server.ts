@@ -8,7 +8,7 @@ const db = supabaseAdmin as unknown as { from: (table: string) => any; rpc: (nam
 
 /** Amounts in paise. */
 export type BusinessReport = {
-  food: { collected: number; payments: number; refunded: number; counter: number; settled: number };
+  food: { collected: number; payments: number; refunded: number; counter: number; counter_payments: number; counter_refunded: number; settled: number };
   subscriptions: { collected: number; payments: number; refunded: number; gst: number; active: number; plans: { id: PlanId; payments: number; amount: number }[] };
   fees: { food: number; subscriptions: number; estimated: boolean };
   expenses: number;

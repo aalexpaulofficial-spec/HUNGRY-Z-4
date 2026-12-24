@@ -29,8 +29,9 @@ async function normalizeCatastrophicSsrResponse(response: Response, request: Req
   const body = await response.clone().text();
   if (!isH3SwallowedErrorBody(body)) return response;
 
-  console.error(consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`));
-  await alertServerError(request);
+  const error = consumeLastCapturedError() ?? new Error(`h3 swallowed SSR error: ${body}`);
+  console.error(error);
+  await alertServerError(request, error);
   return new Response(renderErrorPage(), {
     status: 500,
     headers: { "content-type": "text/html; charset=utf-8" },
@@ -54,7 +55,7 @@ export default {
       return await normalizeCatastrophicSsrResponse(response, request);
     } catch (error) {
       console.error(error);
-      await alertServerError(request);
+      await alertServerError(request, error);
       return new Response(renderErrorPage(), {
         status: 500,
         headers: { "content-type": "text/html; charset=utf-8" },

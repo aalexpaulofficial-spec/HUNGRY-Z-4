@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useServerFn } from "@tanstack/react-start";
-import { Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, Ticket, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, BadgeCheck, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent, Cookie } from "lucide-react";
+import { CalendarDays, Search, Receipt, User, Plus, Minus, Clock, Check, LogOut, Repeat, MapPin, Store, Download, ChevronLeft, ChevronRight, SlidersHorizontal, UtensilsCrossed, ShieldCheck, FileText, Star, MessageSquareWarning, Home, Heart, Package, PackageCheck, Bell, Mail, Share2, MessageSquare, Info, BadgeCheck, RotateCcw, Trash2, Loader2, CreditCard, Wallet, AlignLeft, ShoppingCart, ChevronDown, X, ChefHat, TicketPercent, Cookie } from "lucide-react";
 import { CategoryArt } from "@/components/foodexa/FoodArt";
 import { AuthFrame, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART } from "@/components/foodexa/UserKit";
 import { CanteenDefaultBanner } from "@/components/foodexa/CanteenDefaultBanner";
@@ -24,7 +24,6 @@ import {
   checkOrderPayment,
   acknowledgeCollectedOrderThankYou,
   confirmOwnPrintedOrderFoodReceived,
-  countPublishedFacultyEvents,
   ensureWelcomeEmail,
   getOwnOrderDetails,
   getPaymentConfig,
@@ -43,9 +42,12 @@ import {
   verifyRazorpayPayment,
 } from "@/lib/hungry.functions";
 import {
+  ORDER_TYPE_HINTS,
   ORDER_TYPE_LABELS,
+  PAYMENT_METHOD_HINTS,
   PAYMENT_METHOD_LABELS,
-
+  counterSecondsLeft,
+  needsCounterPayment,
   allowedPaymentMethods,
   PAYMENT_NOTICE,
   isPaymentLocked,
@@ -71,7 +73,8 @@ import { downloadOrderBillPdf } from "@/lib/order-bill-pdf";
 import { CanteenHours } from "@/components/foodexa/CanteenHours";
 import { canteenHours, describeTodayHours, type WeeklyHours } from "@/lib/canteen-availability";
 import { FacultyEventSections } from "@/components/foodexa/FacultyEventSections";
-import { StudentEventsTab } from "@/components/foodexa/StudentEventsTab";
+import { useFacultyEvents, type FacultyEventCard } from "@/lib/use-faculty-events";
+import { formatEventDate } from "@/lib/faculty-event-serial";
 import { SubscribeDialog, SubscriptionPage, useMySubscription, type SubscriptionState } from "@/components/foodexa/Subscription";
 import { isSubscriptionNeeded, subscriptionDate } from "@/lib/subscription-plans";
 import { z } from "zod";
@@ -97,7 +100,7 @@ export const Route = createFileRoute("/_authenticated/app")({
 });
 
 type Profile = { id: string; full_name: string; role: string; registration_number: string | null; email: string; current_canteen_id: string | null; welcome_email_sent_at: string | null; created_at?: string | null };
-type Canteen = { id: string; name: string; university_name: string; campus_location: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: WeeklyHours; timezone: string };
+type Canteen = { id: string; name: string; university_name: string; campus_location: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: WeeklyHours; timezone: string; parcel_charge?: number };
 type CartLine = { item: MenuItem; qty: number };
 function isSavedCart(value: unknown): value is CartLine[] {
   return Array.isArray(value) && value.every((line) => {
@@ -116,11 +119,11 @@ function isSavedCart(value: unknown): value is CartLine[] {
 }
 type Order = {
   id: string; user_id: string; order_number: string; pickup_code: string; customer_name: string; canteen_name?: string; lines: { name: string; qty: number; price: number }[];
-  subtotal: number; discount: number; total: number; coupon_code: string | null; payment: string; payment_method: string; payment_status: string;
+  subtotal: number; discount: number; parcel_charge?: number; total: number; coupon_code: string | null; payment: string; payment_method: string; payment_status: string;
   order_type: string; created_at: string; prep_minutes: number; counter: string; status: string; canteen_id: string;
   bill_print_confirmed_at: string | null; bill_print_thank_you_seen_at: string | null; completion_workflow: string | null;
   food_received_confirmed_at: string | null; collection_thank_you_seen_at: string | null;
-  paid_at?: string | null;
+  paid_at?: string | null; payment_due_at?: string | null; cancel_reason?: string | null;
   preparing_started_at?: string | null; prep_delay_minutes?: number | null;
 };
 type Tab = "home" | "menu" | "saved" | "events" | "orders" | "you" | "scan";
@@ -193,7 +196,6 @@ function OrderingApp() {
   const [foodReceiptError, setFoodReceiptError] = useState("");
   const [qrOrderMessage, setQrOrderMessage] = useState("");
   const [qrOrder, setQrOrder] = useState<Order | null>(null);
-  const [publishedEventCount, setPublishedEventCount] = useState(0);
   const [availabilityNow, setAvailabilityNow] = useState(() => new Date());
   useScreenBack(tab !== "home", () => setTab("home"));
   useScreenBack(!!detail, closeDetail);
@@ -221,7 +223,6 @@ function OrderingApp() {
   useScreenBack(subscribePopup, closeSubscribePopup);
   const welcome = useServerFn(ensureWelcomeEmail);
   const getOwnOrder = useServerFn(getOwnOrderDetails);
-  const getPublishedEventCount = useServerFn(countPublishedFacultyEvents);
   const acknowledgeOrderThankYou = useServerFn(acknowledgeCollectedOrderThankYou);
   const confirmFoodReceived = useServerFn(confirmOwnPrintedOrderFoodReceived);
 
@@ -242,7 +243,7 @@ function OrderingApp() {
       // with a canteen code again after a mobile refresh.
       const { data: p, error: profileError } = await supabase
         .from("profiles")
-        .select("*, canteen:canteens!profiles_current_canteen_id_fkey(id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone)")
+        .select("*, canteen:canteens!profiles_current_canteen_id_fkey(id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone, parcel_charge)")
         .eq("id", uidv)
         .maybeSingle();
       if (profileError) throw profileError;
@@ -306,7 +307,7 @@ function OrderingApp() {
     };
     // Public, private and maintenance must be right even if a live update was missed while the connection was down.
     const loadCanteen = async () => {
-      const { data } = await supabase.from("canteens").select("id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone").eq("id", canteenId).maybeSingle();
+      const { data } = await supabase.from("canteens").select("id, name, university_name, campus_location, visibility, is_active, availability_mode, operating_hours, timezone, parcel_charge").eq("id", canteenId).maybeSingle();
       if (alive && data) setCanteen((c) => (c?.id === data.id ? { ...c, ...(data as unknown as Canteen) } : c));
     };
     loadMenu();
@@ -344,24 +345,9 @@ function OrderingApp() {
     };
   }, [canteenId]);
 
-  useEffect(() => {
-    if (!canteenId) { setPublishedEventCount(0); return; }
-    let alive = true;
-    const loadPublishedEvents = async () => {
-      try {
-        const count = await getPublishedEventCount({ data: { canteenId } });
-        if (alive) setPublishedEventCount(count);
-      } catch {
-        if (alive) setPublishedEventCount(0);
-      }
-    };
-    void loadPublishedEvents();
-    const channel = supabase.channel(`published-event-count-${canteenId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "faculty_events", filter: `canteen_id=eq.${canteenId}` }, loadPublishedEvents)
-      .subscribe();
-    const retry = window.setInterval(() => void loadPublishedEvents(), 60000);
-    return () => { alive = false; window.clearInterval(retry); void supabase.removeChannel(channel); };
-  }, [canteenId, getPublishedEventCount]);
+  // Events are for faculty only. Students and guests never see the section, a link to it or its notices.
+  const isFaculty = profile?.role === "faculty";
+  const { events: facultyEvents } = useFacultyEvents(canteenId, isFaculty);
 
   const userId = profile?.id;
   useRedesignBodyScope();
@@ -371,7 +357,7 @@ function OrderingApp() {
     if (!userId) throw new Error("Please sign in again to view this order.");
     const { order } = await getOwnOrder({ data: { orderId } });
     if (order.user_id !== userId) throw new Error("Order not found or unavailable for this account.");
-    const freshOrder = order as Order;
+    const freshOrder = order as unknown as Order;
     setQrOrder(freshOrder);
     setOrders((current) => [freshOrder, ...current.filter((existing) => existing.id !== freshOrder.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50));
     if (freshOrder.status !== "pending_payment") clearPendingPaymentOrder(userId);
@@ -560,8 +546,8 @@ function OrderingApp() {
   }
 
   useEffect(() => {
-    if (notificationEventId) setTab("events");
-  }, [notificationEventId, setTab]);
+    if (notificationEventId && isFaculty) setTab("events");
+  }, [notificationEventId, isFaculty, setTab]);
 
   // Opened from a subscription notification or its email.
   useEffect(() => { if (openSubscription) setSubscriptionPage(true); }, [openSubscription]);
@@ -575,7 +561,7 @@ function OrderingApp() {
     setQrOrder(null);
     getOwnOrder({ data: { orderId: qrOrderId } })
       .then(({ order }) => {
-        if (active && order.user_id === userId) setQrOrder(order as Order);
+        if (active && order.user_id === userId) setQrOrder(order as unknown as Order);
       })
       .catch(() => {
         if (active) setQrOrderMessage("Order not found or unavailable for this account.");
@@ -657,7 +643,7 @@ function OrderingApp() {
   const todayHours = ordering && canteen.availability_mode === "open" ? "Taking orders now" : describeTodayHours(canteen, availabilityNow);
   const hoursCard = maintenance ? <p role="status" className="rd-closed-note">{MAINTENANCE_MESSAGE}</p> : <CanteenHours canteen={canteen} now={availabilityNow} />;
   const aiVisible = HUNGRY_AI_VISIBLE && canUseHungryAi(profile.role);
-  const home = tab === "home" || (tab === "scan" && !aiVisible);
+  const home = tab === "home" || (tab === "scan" && !aiVisible) || (tab === "events" && !isFaculty);
   const browsing = home || tab === "menu" || tab === "saved";
   const pageTitle = tab === "menu" ? (menuCategory === "All" ? "Menu" : menuCategory) : tab === "saved" ? "Favourites" : tab === "orders" ? "My Orders" : tab === "events" ? "Events" : tab === "you" ? "Profile" : "HUNGRY AI";
   const goTab = (next: Tab) => { setMenuIntent(null); setTab(next); window.scrollTo({ top: 0 }); };
@@ -670,7 +656,8 @@ function OrderingApp() {
     { id: "cart", label: "Cart", aria: cartLabel, Icon: ShoppingCart, active: false, badge: count, onClick: openCart },
     { id: "search", label: "Menu", aria: "Search the menu", Icon: Search, active: tab === "menu", onClick: () => goMenu("All", "search") },
     { id: "saved", label: "Saved", aria: "Favourites", Icon: Heart, active: tab === "saved", onClick: () => goTab("saved") },
-    { id: "you", label: "Profile", Icon: User, active: tab === "you" || tab === "orders" || tab === "events", onClick: () => goTab("you") },
+    ...(isFaculty ? [{ id: "events", label: "Events", Icon: CalendarDays, active: tab === "events", badge: facultyEvents.length, onClick: () => goTab("events") }] : []),
+    { id: "you", label: "Profile", Icon: User, active: tab === "you" || tab === "orders", onClick: () => goTab("you") },
   ];
 
   return (
@@ -695,13 +682,11 @@ function OrderingApp() {
 
         <main key={home ? "home" : tab} className={cn("hz-customer-content min-w-0", home && "is-home")}>
           {browsing && !home && !ordering && hoursCard}
-          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={hoursCard} />}
-          {tab === "events" && (profile.role === "faculty"
-            ? <FacultyEventSections canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} />
-            : <div className="space-y-8"><StudentEventsTab canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} /></div>)}
+          {browsing && <HomeTab view={tab === "menu" ? "menu" : tab === "saved" ? "saved" : "home"} name={profile.full_name} orders={orders} menu={liveMenu} canteen={canteen} onOpen={setDetail} onAdd={add} goMenu={goMenu} intent={menuIntent} selectedCategory={menuCategory} onCategoryChange={setMenuCategory} favourites={favourites} onToggleFavourite={toggleFavourite} cart={cart} onSeeOrders={() => goTab("orders")} onOpenOrder={(o) => setOpenOrderId(o.id)} notice={hoursCard} events={isFaculty ? <HomeEvents events={facultyEvents} onOpen={() => goTab("events")} /> : null} />}
+          {tab === "events" && isFaculty && <FacultyEventSections key={canteen.id} canteenId={canteen.id} canteenName={canteen.name} userId={profile.id} focusEventId={notificationEventId} />}
           {tab === "orders" && <OrdersTab orders={orders} menu={menu} onOpen={(o) => setOpenOrderId(o.id)} onBrowse={() => goMenu("All")} />}
           {tab === "scan" && aiVisible && <ScannerTab userId={profile.id} />}
-          {tab === "you" && <YouTab subscription={subscription} onSubscription={() => setSubscriptionPage(true)} profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={() => goTab("events")} eventCount={publishedEventCount} />}
+          {tab === "you" && <YouTab subscription={subscription} onSubscription={() => setSubscriptionPage(true)} profile={profile} canteen={canteen} ordering={ordering} orderCount={orders.length} favouriteCount={liveMenu.filter((m) => favourites.includes(m.id)).length} onSwitch={() => setSwitching(true)} onSignOut={signOut} onOrders={() => goTab("orders")} onSaved={() => goTab("saved")} onEvents={isFaculty ? () => goTab("events") : undefined} eventCount={facultyEvents.length} />}
         </main>
 
         <nav aria-label="Main navigation" className="oz-nav">
@@ -720,7 +705,7 @@ function OrderingApp() {
         { Icon: Receipt, label: "My Orders", onClick: () => goTab("orders") },
         { Icon: UtensilsCrossed, label: "Full Menu", onClick: () => goMenu("All") },
         { Icon: Heart, label: "Favourites", onClick: () => goTab("saved") },
-        { Icon: Ticket, label: "Campus Events", badge: publishedEventCount, onClick: () => goTab("events") },
+        ...(isFaculty ? [{ Icon: CalendarDays, label: "Faculty Events", badge: facultyEvents.length, onClick: () => goTab("events") }] : []),
         { Icon: BadgeCheck, label: "My Subscription", onClick: () => setSubscriptionPage(true) },
         { Icon: Bell, label: "Notifications", onClick: openNotificationsPanel },
         { Icon: Repeat, label: "Switch Canteen", onClick: () => setSwitching(true) },
@@ -1055,7 +1040,26 @@ function FilterChip({ label, value, onChange, options }: { label: string; value:
 }
 
 /** Home (hero, categories, popular dishes); view="menu" is the dish list and view="saved" the favourites. */
-export function HomeTab({ menu, canteen, onOpen, onAdd, goMenu, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite, orders = [], onSeeOrders, onOpenOrder, notice, cart = [], intent = null, view = "home" }: { menu: MenuItem[]; canteen: Canteen; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string, intent?: MenuIntent) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void; orders?: Order[]; onSeeOrders?: () => void; onOpenOrder?: (o: Order) => void; notice?: React.ReactNode; cart?: CartLine[]; intent?: MenuIntent; name?: string; view?: "home" | "menu" | "saved" }) {
+/** Faculty see what their canteen has published without having to look for it. */
+export function HomeEvents({ events, onOpen }: { events: FacultyEventCard[]; onOpen: () => void }) {
+  return (
+    <section aria-label="Faculty Events">
+      <div className="fx-head"><h2 className="fx-h">Faculty Events</h2><button type="button" onClick={onOpen}>{events.length ? "See All" : "Plan an event"}</button></div>
+      <div className="oz-events">
+        {events.slice(0, 3).map((event) => (
+          <button key={event.id} type="button" onClick={onOpen}>
+            <span className="oz-events-img">{event.event_logo_url ? <img src={event.event_logo_url} alt="" loading="lazy" /> : <CalendarDays aria-hidden="true" />}</span>
+            <span className="min-w-0"><b data-no-translate>{event.name}</b><em>{[event.event_date && formatEventDate(event.event_date), event.venue].filter(Boolean).join(" · ")}</em></span>
+            <ChevronRight aria-hidden="true" />
+          </button>
+        ))}
+        {!events.length && <p>No published events yet. New events from your canteen appear here.</p>}
+      </div>
+    </section>
+  );
+}
+
+export function HomeTab({ menu, canteen, onOpen, onAdd, goMenu, selectedCategory, onCategoryChange, favourites = [], onToggleFavourite, orders = [], onSeeOrders, onOpenOrder, notice, events, cart = [], intent = null, view = "home" }: { menu: MenuItem[]; canteen: Canteen; onOpen: (i: MenuItem) => void; onAdd: (i: MenuItem) => void; goMenu: (category?: string, intent?: MenuIntent) => void; selectedCategory?: string; favourites?: string[]; onToggleFavourite?: (i: MenuItem) => void; onCategoryChange?: (category: string) => void; orders?: Order[]; onSeeOrders?: () => void; onOpenOrder?: (o: Order) => void; events?: React.ReactNode; notice?: React.ReactNode; cart?: CartLine[]; intent?: MenuIntent; name?: string; view?: "home" | "menu" | "saved" }) {
   const [q, setQ] = useState("");
   const [foodType, setFoodType] = useState<FoodType>("all");
   const [sort, setSort] = useState<SortBy>("default");
@@ -1146,6 +1150,8 @@ export function HomeTab({ menu, canteen, onOpen, onAdd, goMenu, selectedCategory
           <OrderTimePill order={running} />
         </button>
       )}
+
+      {events}
 
       {!menu.length ? (
         <>
@@ -1288,18 +1294,20 @@ type PayResult = { ok: boolean; message: string };
 function failedPaymentMessage(reason?: string) {
   const detail = reason?.replace(/[\r\n\t]+/g, " ").trim().slice(0, 180);
   if (detail && !/^payment (failed|was declined)\.?$/i.test(detail)) {
-    return `Payment failed: ${detail}. You can retry below or pay at the counter.`;
+    return `Payment failed: ${detail}. You can retry below, or order again and choose Pay at Counter.`;
   }
-  return "Razorpay could not complete this payment. You can retry below or pay at the counter.";
+  return "Razorpay could not complete this payment. You can retry below, or order again and choose Pay at Counter.";
 }
 
 const PAYMENT_TIMED_OUT = "Payment wasn't completed within 1 minute, so this order was cancelled. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you.";
 
-/** What to tell the customer once Razorpay has given a final answer. */
-function settledPayment(state: PaymentCheck["state"]): PayResult | null {
+const COUNTER_TIMED_OUT = "The canteen didn't confirm a payment within 10 minutes, so this order was cancelled. Nothing was charged.";
+
+/** What to tell the customer once the payment has a final answer. */
+function settledPayment(state: PaymentCheck["state"], atCounter = false): PayResult | null {
   if (state === "paid") return { ok: true, message: "Payment successful. Order received — your countdown has started." };
   if (state === "refunding") return { ok: false, message: "Your payment arrived after the time limit. Our team will refund it, so please don't pay again." };
-  if (state === "cancelled") return { ok: false, message: PAYMENT_TIMED_OUT };
+  if (state === "cancelled") return { ok: false, message: atCounter ? COUNTER_TIMED_OUT : PAYMENT_TIMED_OUT };
   return null;
 }
 const UNCONFIRMED_PAYMENT = "We're still confirming your payment with Razorpay. Please don't pay again. Your order will update automatically.";
@@ -1438,7 +1446,9 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
   if (!cart.length) return <div className="fx-cart"><PageHead title="My Cart" onBack={onClose} /><Empty title="Cart is empty" text="Add something tasty from the menu." action={<button type="button" className="rd-btn" onClick={onClose}>Back to the menu</button>} /></div>;
 
   const discount = applied?.discount ?? 0;
-  const total = subtotal - discount;
+  const parcelRate = Math.max(0, Number(canteen.parcel_charge) || 0);
+  const parcelCharge = orderType === "parcel" ? parcelRate : 0;
+  const total = subtotal - discount + parcelCharge;
   const methods = allowedPaymentMethods(orderType).filter((m) => m !== "razorpay" || cfg?.onlineEnabled);
 
   async function applyCoupon() {
@@ -1464,12 +1474,12 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
     if (!subscribed) return onNeedSubscription();
     setBusy(true);
     try {
-      const r = await place({ data: { lines, orderType, paymentMethod: method, couponCode: applied?.code ?? null, idempotencyKey: idemKey } });
-      const emailNotice = !r.payment && r.emailSent === false ? " The email update could not be delivered yet; contact official@flamesone.com if you need help." : "";
-      if (!r.payment) return onPlaced(r.orderId, `Order placed. Pay at the counter when you pick it up.${emailNotice}`);
+      const r = await place({ data: { lines, orderType, paymentMethod: method, couponCode: applied?.code ?? null, idempotencyKey: idemKey, parcelCharge } });
+      // A counter order opens its own page with the amount, the counter and the time left to pay.
+      if (!r.payment) return onPlaced(r.orderId);
       onPaymentStarting(r.orderId);
       const res = await pay(r.payment);
-      onPlaced(r.orderId, `${res.message}${emailNotice}`);
+      onPlaced(r.orderId, res.message);
     } catch (e) {
       const message = e instanceof Error ? e.message : "Could not place order";
       // The server has the last word, for example when a plan ended a moment ago.
@@ -1485,6 +1495,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
       <h3>Bill Details</h3>
       <Row k="Product Price" v={`₹${subtotal}`} />
       {discount > 0 && <Row k="Coupon discount" v={`−₹${discount}`} />}
+      {orderType === "parcel" && <Row k="Parcel Packaging Charge" v={`₹${parcelCharge}`} />}
       <Row k="Platform Fee" v="₹0" />
       <Row k="Total Amount" v={`₹${total}`} bold />
     </div>
@@ -1538,25 +1549,34 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
     <div className="fx-cart" key="purchase">
       <PageHead title="Payment" onBack={() => { if (!busy) { setStep("products"); toTop(); } }} />
       <div className="fx-lines oz-stagger">
-        <div className="fx-pay" role="radiogroup" aria-label="Payment method">
-          {methods.map((m) => (
-            <button key={m} type="button" role="radio" onClick={() => setMethod(m)} aria-checked={method === m} className="fx-pay-row">
-              <i aria-hidden="true" />
-              <span className="min-w-0 flex-1">{PAYMENT_METHOD_LABELS[m]}{cfg?.testMode && m === "razorpay" && <em className="rd-pill">TEST MODE</em>}</span>
-              {m === "razorpay" ? <span className="fx-pay-marks" aria-hidden="true"><b>UPI</b><CreditCard /><Wallet /></span> : <span className="fx-pay-marks" aria-hidden="true"><Store /></span>}
-            </button>
-          ))}
-          {method === "razorpay"
-            ? <p className="fx-note">You enter your UPI or card details in Razorpay's secure window after you tap Place Order. HUNGRY Z never sees them.</p>
-            : <p className="fx-note">Pay at the canteen counter when you collect your food.</p>}
-          {cfg && !cfg.onlineEnabled && <p className="fx-note">Online payment isn't available at the moment.</p>}
-        </div>
         <div>
           <h3 className="fx-h">Order Type</h3>
-          <div className="rd-segment">
+          <div className="fx-pay" role="radiogroup" aria-label="Order type">
             {(["dine_in", "parcel"] as const).map((t) => (
-              <button key={t} type="button" onClick={() => setOrderType(t)} aria-pressed={orderType === t}>{ORDER_TYPE_LABELS[t]}</button>
+              <button key={t} type="button" role="radio" onClick={() => setOrderType(t)} aria-checked={orderType === t} className="fx-pay-row">
+                <i aria-hidden="true" />
+                <span className="min-w-0 flex-1"><span>{ORDER_TYPE_LABELS[t]}</span><small>{ORDER_TYPE_HINTS[t]}</small></span>
+                {t === "parcel" && parcelRate > 0 && <span className="fx-pay-charge">+ ₹{parcelRate}</span>}
+                {t === "dine_in" ? <UtensilsCrossed className="fx-pay-type" aria-hidden="true" /> : <Package className="fx-pay-type" aria-hidden="true" />}
+              </button>
             ))}
+            {parcelCharge > 0 && <p className="fx-note">{`A parcel packaging charge of ₹${parcelCharge} is added to this order.`}</p>}
+          </div>
+        </div>
+        <div>
+          <h3 className="fx-h">Payment Method</h3>
+          <div className="fx-pay" role="radiogroup" aria-label="Payment method">
+            {methods.map((m) => (
+              <button key={m} type="button" role="radio" onClick={() => setMethod(m)} aria-checked={method === m} className="fx-pay-row">
+                <i aria-hidden="true" />
+                <span className="min-w-0 flex-1"><span>{PAYMENT_METHOD_LABELS[m]}</span>{cfg?.testMode && m === "razorpay" && <em className="rd-pill">TEST MODE</em>}<small>{PAYMENT_METHOD_HINTS[m]}</small></span>
+                {m === "razorpay" ? <span className="fx-pay-marks" aria-hidden="true"><b>UPI</b><CreditCard /><Wallet /></span> : <span className="fx-pay-marks" aria-hidden="true"><Store /></span>}
+              </button>
+            ))}
+            {method === "razorpay"
+              ? <p className="fx-note">You enter your UPI or card details in Razorpay's secure window after you tap Place Order. HUNGRY Z never sees them.</p>
+              : <p className="fx-note">Pay at the canteen counter within 10 minutes. Your food is prepared after the canteen confirms your payment.</p>}
+            {cfg && !cfg.onlineEnabled && <p className="fx-note">Online payment isn't available at the moment.</p>}
           </div>
         </div>
         <div className="oz-pickup">
@@ -1608,7 +1628,7 @@ function OrdersTab({ orders, menu, onOpen, onBrowse }: { orders: Order[]; menu: 
         <span className="rd-order-thumb">{photo ? <FoodPhoto item={photo} className="h-full w-full object-cover" /> : <UtensilsCrossed className="h-6 w-6" aria-hidden="true" />}</span>
         <span className="rd-order-main">
           <span data-no-translate className="rd-order-lines line-clamp-2">{o.lines.map((l) => `${l.qty}× ${l.name}`).join(", ")}</span>
-          <span className="rd-order-meta"><span data-no-translate>{o.order_number}</span> · {itemCount} {itemCount === 1 ? "item" : "items"} · {orderPaymentStatusLabel(o.payment_status)}</span>
+          <span className="rd-order-meta"><span data-no-translate>{o.order_number}</span> · {itemCount} {itemCount === 1 ? "item" : "items"} · {orderPaymentStatusLabel(o.payment_status, o.status)}</span>
           <span className="rd-order-foot">
             <span className="rd-order-price">₹{o.total}</span>
             {!isOrderFinished(status) && <OrderTimePill order={o} />}
@@ -1648,7 +1668,9 @@ function customerCountdownEnd(order: Order) {
 
 function OrderTimePill({ order }: { order: Order }) {
   const counting = (order.status === "placed" || order.status === "preparing") && displayedCustomerOrderStatus(order) !== "collected";
-  const now = useNowTicker(counting);
+  const toPay = needsCounterPayment(order);
+  const now = useNowTicker(counting || toPay);
+  if (toPay) return <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" />{formatCountdown(counterSecondsLeft(order, now) * 1000)}</span>;
   if (order.status === "ready") return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Collect now</span>;
   if (!counting) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{order.prep_minutes} min</span>;
   const remaining = customerCountdownEnd(order) - now;
@@ -1816,7 +1838,7 @@ function OrderTimeline({ order }: { order: Order }) {
   const paid = order.payment_status === "paid";
   const steps: [string, string, "done" | "now" | "next"][] = [
     ["Order Accepted", time(order.created_at), "done"],
-    ...(online ? [[paid ? "Payment Confirmed" : "Confirming Payment", time(order.paid_at), paid ? "done" : "now"] as [string, string, "done" | "now"]] : []),
+    ...(online || paid ? [[paid ? "Payment Confirmed" : "Confirming Payment", time(order.paid_at), paid ? "done" : "now"] as [string, string, "done" | "now"]] : []),
     ["Preparing Food", ready ? time(order.preparing_started_at) : `${order.prep_minutes} min`, ready ? "done" : online && !paid ? "next" : "now"],
     ["Ready to Collect", ready ? "" : time(new Date(customerCountdownEnd(order)).toISOString()), status === "collected" || uncollected ? "done" : ready ? "now" : "next"],
     [uncollected ? "Not Collected" : "Collected", status === "collected" ? time(order.food_received_confirmed_at) : "", status === "collected" ? "done" : uncollected ? "now" : "next"],
@@ -1840,6 +1862,7 @@ function OrderConfirmedSummary({ order }: { order: Order }) {
     <div className="oz-confirmed-sum">
       <p><span>{counting && left > 0 ? "Ready in" : "Order status"}</span><b role="timer" data-no-translate={counting && left > 0 ? true : undefined}>{counting && left > 0 ? clock : "Ready for pickup"}</b></p>
       {order.lines.map((line, index) => <p key={index} data-no-translate><span>{line.qty} × {line.name}</span><b>₹{line.price * line.qty}</b></p>)}
+      {Number(order.parcel_charge) > 0 && <p><span>Parcel Packaging Charge</span><b data-no-translate>₹{order.parcel_charge}</b></p>}
       <p className="is-total"><span>Total Amount</span><b data-no-translate>₹{order.total}</b></p>
     </div>
   );
@@ -1851,7 +1874,7 @@ function OrderConfirmed({ order, notice, onTrack, onHome }: { order: Order; noti
       <motion.div className="oz-confirmed-in" initial={{ opacity: 0, filter: "blur(14px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} transition={{ duration: 0.6, ease: "easeOut" }}>
         <ConfirmedBoxArt />
         <h2>Order Confirmed</h2>
-        <p role="status">{notice || "Your order has been placed successfully."}</p>
+        <p role="status">{order.payment_method === "counter" ? "The canteen confirmed your payment. Your countdown has started." : notice || "Your order has been placed successfully."}</p>
         <p>Order <b data-no-translate>{order.order_number}</b> · Pickup code <b data-no-translate>{order.pickup_code}</b></p>
         {order.counter && <p><span>Counter Name:</span> <b data-no-translate>{order.counter}</b></p>}
         <OrderConfirmedSummary order={order} />
@@ -1886,6 +1909,7 @@ function OrderItemsList({ order, menu }: { order: Order; menu: MenuItem[] }) {
       <div className="space-y-1.5 border-t border-border pt-3 text-sm">
         <div className="flex justify-between gap-3 text-muted-foreground"><span>Subtotal</span><span className="shrink-0">&#8377;{order.subtotal}</span></div>
         {order.discount > 0 && <div className="flex justify-between gap-3 text-muted-foreground"><span className="min-w-0 break-words">Coupon {order.coupon_code}</span><span className="shrink-0">-&#8377;{order.discount}</span></div>}
+        {Number(order.parcel_charge) > 0 && <div className="flex justify-between gap-3 text-muted-foreground"><span>Parcel Packaging Charge</span><span className="shrink-0">&#8377;{order.parcel_charge}</span></div>}
         <div className="flex justify-between gap-3 pt-1 text-base font-semibold text-foreground"><span>Total</span><span className="rd-price shrink-0 text-base">&#8377;{order.total}</span></div>
       </div>
     </div>
@@ -1969,7 +1993,10 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   const collected = trackingStatus === "collected";
   const uncollected = trackingStatus === "uncollected";
   const finished = collected || uncollected;
-  const paidOnline = order.payment_method === "razorpay" && order.payment_status === "paid";
+  const atCounter = order.payment_method === "counter";
+  const paid = order.payment_status === "paid";
+  // Bills are only for money that was received.
+  const billable = isPaymentLocked(order);
   const itemCount = order.lines.reduce((sum, line) => sum + line.qty, 0);
   const placedAt = new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(order.created_at));
 
@@ -1984,10 +2011,11 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       pickupCode: order.pickup_code,
       orderType: ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In",
       paymentMethod: orderPaymentMethodLabel(order.payment_method),
-      paymentStatus: orderPaymentStatusLabel(order.payment_status),
+      paymentStatus: orderPaymentStatusLabel(order.payment_status, order.status),
       lines: order.lines,
       subtotal: order.subtotal,
       discount: order.discount,
+      parcelCharge: order.parcel_charge ?? 0,
       couponCode: order.coupon_code,
       total: order.total,
     });
@@ -2016,7 +2044,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   async function reload() {
     try {
       const { order: freshOrder } = await reloadOrder({ data: { orderId: order.id } });
-      onOrderUpdated?.(freshOrder as Order);
+      onOrderUpdated?.(freshOrder as unknown as Order);
     } catch { /* Keep the visible status; realtime updates can still refresh it. */ }
   }
 
@@ -2031,6 +2059,9 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
     const end = window.setTimeout(() => void recheck.current(), Math.max(0, payBy - Date.now()) + 300);
     return () => { window.clearInterval(tick); window.clearTimeout(end); };
   }, [awaiting, payBy]);
+  // The counter deadline is a server time too; checks correct a wrong phone clock through payBy.
+  const counterNow = useNowTicker(awaiting && atCounter);
+  const counterLeft = payBy !== null ? Math.max(0, Math.ceil((payBy - counterNow) / 1000)) : counterSecondsLeft(order, counterNow);
   // A cancelled order can still be paid a moment later in the UPI app.
   const mayStillBePaid = cancelled && order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status)
     && Date.now() - new Date(order.created_at).getTime() < 15 * 60_000;
@@ -2042,7 +2073,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
     const result = await checkPayment({ data: { orderId: order.id } }).catch(() => null);
     if (result?.state === "unpaid") setPayBy(Date.now() + result.secondsLeft * 1000);
     if (result?.state === "cancelled" && order.status === "cancelled") return;
-    const settledResult = result && settledPayment(result.state);
+    const settledResult = result && settledPayment(result.state, atCounter);
     if (!settledResult) return;
     onNotice(settledResult.message);
     await reload();
@@ -2063,11 +2094,11 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 
   const summary = (
     <dl className="rd-order-summary">
-      <div><dt>{paidOnline ? "Amount paid" : "Amount"}</dt><dd className="rd-price">&#8377;{order.total}</dd></div>
+      <div><dt>{paid ? "Amount paid" : "Amount"}</dt><dd className="rd-price">&#8377;{order.total}</dd></div>
       {order.counter && <div><dt>Counter Name</dt><dd data-no-translate>{order.counter}</dd></div>}
       <div><dt>Items</dt><dd>{itemCount} {itemCount === 1 ? "item" : "items"}</dd></div>
       <div><dt>Order ID</dt><dd className="font-mono" data-no-translate>{order.order_number}</dd></div>
-      <div><dt>Payment</dt><dd>{orderPaymentMethodLabel(order.payment_method)} · {orderPaymentStatusLabel(order.payment_status)}</dd></div>
+      <div><dt>Payment</dt><dd>{orderPaymentMethodLabel(order.payment_method)} · {orderPaymentStatusLabel(order.payment_status, order.status)}</dd></div>
       <div><dt>Order type</dt><dd>{ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In"}</dd></div>
       <div><dt>Placed</dt><dd>{placedAt}</dd></div>
     </dl>
@@ -2075,7 +2106,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
 
   const actions = (
     <div className="grid gap-2.5">
-      <button type="button" onClick={() => void downloadBill()} className="rd-btn-outline w-full"><Download className="h-4 w-4" aria-hidden="true" />View Invoice</button>
+      {billable && <button type="button" onClick={() => void downloadBill()} className="rd-btn-outline w-full"><Download className="h-4 w-4" aria-hidden="true" />View Invoice</button>}
       {(awaiting || cancelled || uncollected) && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} className="rd-btn-outline w-full"><MessageSquareWarning className="h-4 w-4" aria-hidden="true" />Something Wrong?</button>}
       {onHome && <button type="button" onClick={onHome} className="rd-btn w-full">Back to Home</button>}
     </div>
@@ -2084,7 +2115,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   const refundPanel = (
     <>
       {refund && !cancelled && <div className="rd-notice text-sm"><RefundProgress refund={refund} number={order.order_number} /></div>}
-      {!refund && order.payment_method === "razorpay" && isPaymentLocked(order) && (
+      {!refund && billable && (
         <div className="rd-notice text-sm">
           <p className="font-semibold">Paid orders can’t be cancelled</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision.</p>
@@ -2135,7 +2166,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
             <OrderItemsList order={order} menu={menu} />
           </div>
           {summary}
-          {!paidOnline && !finished && <p className="rd-notice">{order.payment_method === "razorpay" ? "We’re confirming your payment with Razorpay." : <>Pay ₹{order.total} at the counter before collecting.</>}</p>}
+          {!paid && !finished && <p className="rd-notice">{atCounter ? `Pay ₹${order.total} at the counter before collecting.` : "We’re confirming your payment with Razorpay."}</p>}
           {refundPanel}
           {actions}
         </div>
@@ -2152,9 +2183,23 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">Order ID</p>
         <p className="mt-1 truncate text-xl font-bold">{order.order_number}</p>
-        <p className="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground"><span data-no-translate>{canteenName}</span><span aria-hidden="true">·</span><span>{placedAt} IST</span><span aria-hidden="true">·</span><span>{orderPaymentStatusLabel(order.payment_status)}</span></p>
+        <p className="mt-1 flex flex-wrap gap-x-1 text-xs text-muted-foreground"><span data-no-translate>{canteenName}</span><span aria-hidden="true">·</span><span>{placedAt} IST</span><span aria-hidden="true">·</span><span>{orderPaymentStatusLabel(order.payment_status, order.status)}</span></p>
       </div>
-      {awaiting ? (
+      {awaiting && atCounter ? (
+        <>
+          <div className="rd-pickup-card">
+            <div><p className="rd-pickup-label">Time left to pay</p><p className="rd-pickup-note"><span>Pay at</span> <b data-no-translate>{order.counter || canteenName}</b></p></div>
+            <p className="rd-pickup-code tabular-nums" role="timer" aria-live="off" data-no-translate>{formatCountdown(counterLeft * 1000)}</p>
+          </div>
+          <div className="oz-bill">
+            <h3>{`Pay ₹${order.total} at the counter`}</h3>
+            <p className="text-sm text-muted-foreground">Go to the counter, show your Order ID and pay the canteen directly. Your food is prepared after the canteen confirms your payment. Your pickup code appears here then.</p>
+            <p className="mt-2 text-sm text-muted-foreground">If the payment isn’t confirmed in time, this order is cancelled automatically.</p>
+            <button type="button" disabled={busy} onClick={() => run(async () => { await cancel({ data: { orderId: order.id } }); await reload(); return "Order cancelled. Nothing was charged."; })} className="rd-btn-outline mt-4 w-full disabled:opacity-50">Cancel order</button>
+          </div>
+          {summary}
+        </>
+      ) : awaiting ? (
         <div className="oz-bill">
           <p className="text-sm font-semibold">{order.payment_status === "failed" ? "Your last payment attempt failed." : "This order is waiting for payment."}</p>
           <p className="mt-1 text-xs text-muted-foreground">The kitchen starts once Razorpay confirms your payment. Unpaid orders are cancelled after 1 minute.</p>
@@ -2169,8 +2214,9 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       ) : (
         <div className="rd-warn text-sm">
           <p className="font-semibold">This order was cancelled.</p>
-          {order.payment_method === "razorpay" && ["pending", "failed"].includes(order.payment_status) && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Payment wasn&apos;t received. If money was deducted, don&apos;t pay again. We&apos;ll confirm your order, or our team will refund you.</p>}
-          {refundStatusReady && order.payment_method === "razorpay" && ["paid", "refund_pending", "refunded"].includes(order.payment_status) && (
+          {atCounter && !billable && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{order.cancel_reason === "payment_timeout" ? COUNTER_TIMED_OUT : order.cancel_reason === "canteen" ? "The canteen cancelled this order before it was paid. Nothing was charged." : "This order was cancelled before it was paid. Nothing was charged."}</p>}
+          {!atCounter && ["pending", "failed"].includes(order.payment_status) && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Payment wasn&apos;t received. If money was deducted, don&apos;t pay again. We&apos;ll confirm your order, or our team will refund you.</p>}
+          {refundStatusReady && billable && (
             <div className="mt-2">
               {refund ? <RefundProgress refund={refund} number={order.order_number} /> : <p className="text-xs leading-relaxed text-muted-foreground">We’re checking the refund for this order. Need help? Email official@flamesone.com with your Order ID.</p>}
             </div>
@@ -2197,7 +2243,7 @@ const aboutHungryZ = {
   title: "About HUNGRY Z",
   intro: "HUNGRY Z is a smart campus food ordering platform. No queues. Save time. Save food.",
   sections: [
-    { title: "What HUNGRY Z does", paragraphs: ["Students, faculty and guests can view the live menu of a participating campus canteen, place an order, pay online through Razorpay or at the counter, follow the preparation countdown and collect their food with a pickup code or QR — without waiting in a queue.", "Faculty can request and manage canteen-supported campus events, and students can request participation tokens for published events."] },
+    { title: "What HUNGRY Z does", paragraphs: ["Students, faculty and guests can view the live menu of a participating campus canteen, place an order, pay online through Razorpay or at the counter, follow the preparation countdown and collect their food with a pickup code or QR — without waiting in a queue.", "Faculty can request and manage events with their canteen, and take part in its published events with a token."] },
     { title: "Verified canteens", paragraphs: ["Canteens are reviewed and approved before they can accept orders. Each canteen manages its own menu, prices, preparation times, availability and order fulfilment."] },
     { title: "Contact", paragraphs: [`For account, order, payment, refund, event or operational help, email ${HUNGRY_SUPPORT_EMAIL}. Website: hungryz.in.`] },
   ],
@@ -2305,7 +2351,7 @@ function CompleteGoogleProfile({ initialName, onDone, onSignOut }: { initialName
   );
 }
 
-function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwitch, onSignOut, onOrders, onSaved, onEvents, subscription, onSubscription, eventCount = 0 }: { subscription: SubscriptionState; onSubscription: () => void; profile: Profile; canteen: Canteen; ordering: boolean; orderCount: number; favouriteCount: number; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onSaved: () => void; onEvents: () => void; eventCount?: number }) {
+function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwitch, onSignOut, onOrders, onSaved, onEvents, subscription, onSubscription, eventCount = 0 }: { subscription: SubscriptionState; onSubscription: () => void; profile: Profile; canteen: Canteen; ordering: boolean; orderCount: number; favouriteCount: number; onSwitch: () => void; onSignOut: () => void; onOrders: () => void; onSaved: () => void; onEvents?: (() => void) | undefined; eventCount?: number }) {
   const send = useServerFn(submitSupportRequest);
   const [feedback, setFeedback] = useState<null | { mode: "rate" | "student-report"; category?: "Feedback" | "Report an issue" }>(null);
   const [legalDocument, setLegalDocument] = useState<LegalDocument | null>(null);
@@ -2350,10 +2396,10 @@ function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwit
         <span className="oz-avatar" aria-hidden="true" data-no-translate>{profile.full_name.trim()[0]?.toUpperCase()}</span>
         <p data-no-translate className="oz-hub-name">{profile.full_name}</p>
         <p className="oz-hub-sub"><span className="break-all">{profile.email}</span></p>
-        <dl className="oz-stats">
+        <dl className={cn("oz-stats", !onEvents && "is-two")}>
           <div><dd>{orderCount >= 50 ? "50+" : orderCount}</dd><dt>Orders</dt></div>
           <div><dd>{favouriteCount}</dd><dt>Favourites</dt></div>
-          <div><dd>{eventCount}</dd><dt>Events</dt></div>
+          {onEvents && <div><dd>{eventCount}</dd><dt>Events</dt></div>}
         </dl>
         <div className="oz-hub-actions">
           <button type="button" onClick={onOrders} className="rd-btn">My Orders</button>
@@ -2379,8 +2425,8 @@ function YouTab({ profile, canteen, ordering, orderCount, favouriteCount, onSwit
         )}
         <YouRow Icon={BadgeCheck} label="My Subscription" hint={subscription.active ? `Active until ${subscriptionDate(subscription.data!.until!)}` : subscription.blocked ? "Choose a plan to order food" : "Plans, renewal and invoices"} onClick={onSubscription} />
         <YouRow Icon={Heart} label="Favourites" hint="Dishes you saved" onClick={onSaved} />
-        <YouRow Icon={Bell} label="Notifications" hint="Order and event updates" onClick={openNotificationsPanel} />
-        <YouRow Icon={Ticket} label="Campus Events" hint={eventCount > 0 ? `${eventCount} published` : "Events and participation tokens"} onClick={onEvents} />
+        <YouRow Icon={Bell} label="Notifications" hint={onEvents ? "Order and event updates" : "Order updates"} onClick={openNotificationsPanel} />
+        {onEvents && <YouRow Icon={CalendarDays} label="Faculty Events" hint={eventCount > 0 ? `${eventCount} published` : "Events and participation tokens"} onClick={onEvents} />}
         <YouRow Icon={Repeat} label="Switch Canteen" hint="Enter another approved canteen code" onClick={onSwitch} />
       </YouSection>
 

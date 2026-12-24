@@ -28,7 +28,9 @@
       ? "student"
       : manifest.includes("manifest-canteen")
         ? "canteen"
-        : null;
+        : manifest.includes("manifest-staff")
+          ? "staff"
+          : null;
     if (!app) return;
 
     event.preventDefault();

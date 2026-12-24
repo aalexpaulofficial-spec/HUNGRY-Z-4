@@ -1,16 +1,19 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v32`;
+const CACHE_NAME = `${CACHE_PREFIX}v33`;
 const SPLASH_LOGO = "/hungryz-splash-logo.webp";
 const PRECACHE_URLS = [
   "/offline.html",
   "/manifest-student.webmanifest",
   "/manifest-canteen.webmanifest",
+  "/manifest-staff.webmanifest",
   "/pwa-install-capture.js",
   "/HUNGRY%20Z%20Q%20LOGO.png",
   "/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png",
   "/social-youtube-email.png?v=1",
   "/icons/canteen-192.png",
   "/icons/canteen-512.png",
+  "/icons/staff-192.png",
+  "/icons/staff-512.png",
   "/icons/student-192.png",
   "/icons/student-512.png",
   SPLASH_LOGO,

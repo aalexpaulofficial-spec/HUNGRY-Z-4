@@ -22,9 +22,9 @@ const copy = {
     download: "Download HUNGRY Z Canteen Dashboard",
     ariaLabel: "Download HUNGRY Z Canteen Dashboard for Canteen Owners",
   },
-} satisfies Record<HungryApp, { download: string; ariaLabel: string }>;
+} satisfies Record<Exclude<HungryApp, "staff">, { download: string; ariaLabel: string }>;
 
-export function HeroInstallButton({ app }: { app: HungryApp; dedicatedInstallPage?: boolean }) {
+export function HeroInstallButton({ app }: { app: Exclude<HungryApp, "staff">; dedicatedInstallPage?: boolean }) {
   const [installed, setInstalled] = useState(false);
   const [showInstalledDialog, setShowInstalledDialog] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);

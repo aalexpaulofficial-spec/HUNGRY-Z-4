@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, Store, Ticket, Users, X, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, MessageSquare, Store, Ticket, Users, X, type LucideIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { BackButton, useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
@@ -8,10 +8,11 @@ import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { TapRipple } from "@/components/foodexa/UserKit";
 import { AccountsPanel, SubscriptionsPanel } from "@/components/admin/BusinessPanels";
 import { StaffAccountsPanel } from "@/components/admin/StaffAccountsPanel";
+import { SupportPanel } from "@/components/admin/SupportPanel";
 import { ActivityPanel } from "@/components/admin/ActivityPanel";
 import { ApplicationsPanel, CanteensPanel, CouponsPanel, EmailLogPanel, LocationRequestsPanel, PaymentsPanel, RefundsPanel, type Application, type Canteen } from "@/components/admin/AdminPanels";
 
-type Tab = "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts" | "staff";
+type Tab = "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts" | "staff" | "support";
 const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideIcon }[] = [
   { id: "pending", label: "Applications", title: "Canteen applications", text: "Review each canteen before it can take orders.", icon: ClipboardList },
   { id: "reviewed", label: "Reviewed", title: "Reviewed applications", text: "Applications you approved or rejected.", icon: ClipboardCheck },
@@ -19,6 +20,7 @@ const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideI
   { id: "staff", label: "Canteen staff", title: "Canteen staff", text: "Workers registered by canteen owners, their counters and their activity.", icon: Users },
   { id: "locations", label: "Locations", title: "Location changes", text: "Check the pin before customers see it.", icon: MapPin },
   { id: "refunds", label: "Refunds", title: "Refunds", text: "Approve or reject refund requests and follow them to completion.", icon: Banknote },
+  { id: "support", label: "Support", title: "Support", text: "Questions, complaints and feedback from everyone who uses HUNGRY Z.", icon: MessageSquare },
   { id: "subscriptions", label: "Subscriptions", title: "Subscriptions", text: "Plans, the order rule and every subscription.", icon: BadgeCheck },
   { id: "accounts", label: "Accounts", title: "Accounts", text: "Canteen money, income, costs and profit, kept apart.", icon: Calculator },
   { id: "activity", label: "Activity", title: "Activity", text: "Everything happening on HUNGRY Z, as it happens.", icon: Activity },
@@ -33,7 +35,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   const [menu, setMenu] = useState(false);
   const [apps, setApps] = useState<Application[] | null>(null);
   const [canteens, setCanteens] = useState<Canteen[] | null>(null);
-  const [waiting, setWaiting] = useState({ locations: 0, refunds: 0 });
+  const [waiting, setWaiting] = useState({ locations: 0, refunds: 0, support: 0 });
   // A notification can open one section directly.
   useEffect(() => {
     const asked = TABS.find((item) => item.id === new URLSearchParams(window.location.search).get("tab"));
@@ -51,16 +53,19 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   useBackStep(menu, () => setMenu(false));
 
   const load = useCallback(async () => {
-    const [a, c, locations, refunds] = await Promise.all([
+    const [a, c, locations, refunds, support] = await Promise.all([
       supabase.from("canteen_applications").select("*").order("created_at", { ascending: false }),
-      supabase.from("canteens").select("id, code, name, university_name, contact_email, visibility, owner_user_id, application_id, campus_location, address, created_at").order("created_at", { ascending: false }),
+      supabase.from("canteens").select("id, code, name, university_name, visibility, owner_user_id, application_id, campus_location, address, created_at").order("created_at", { ascending: false }),
       supabase.from("canteen_location_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
       supabase.from("refunds").select("id", { count: "exact", head: true }).eq("status", "requested"),
+      supabase.from("support_requests").select("id", { count: "exact", head: true }).eq("status", "open").not("category", "in", '("Rate Us","Feedback")'),
     ]);
     setLoadError(!!(a.error || c.error));
-    setApps((a.data as Application[] | null) ?? []);
-    setCanteens((c.data as Canteen[] | null) ?? []);
-    setWaiting({ locations: locations.count ?? 0, refunds: refunds.count ?? 0 });
+    const applications = (a.data as Application[] | null) ?? [];
+    setApps(applications);
+    // The contact email comes from the application: customers can read the canteens table, so it is not served from there.
+    setCanteens(((c.data ?? []) as Omit<Canteen, "contact_email">[]).map((canteen) => ({ ...canteen, contact_email: applications.find((entry) => entry.id === canteen.application_id)?.contact_email ?? "" })));
+    setWaiting({ locations: locations.count ?? 0, refunds: refunds.count ?? 0, support: support.count ?? 0 });
   }, []);
   useEffect(() => { void load(); }, [load, version]);
   useEffect(() => {
@@ -79,7 +84,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
     return () => document.removeEventListener("keydown", onKey);
   }, [menu]);
 
-  const counts: Partial<Record<Tab, number>> = { pending: apps?.filter((a) => a.status === "pending").length ?? 0, locations: waiting.locations, refunds: waiting.refunds };
+  const counts: Partial<Record<Tab, number>> = { pending: apps?.filter((a) => a.status === "pending").length ?? 0, locations: waiting.locations, refunds: waiting.refunds, support: waiting.support };
   const current = TABS.find((item) => item.id === tab) ?? TABS[0]!;
   const open = (next: Tab) => { setMenu(false); setRefundFor(""); setTab(next); window.scrollTo({ top: 0 }); };
 
@@ -128,6 +133,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
           {loadError && <p role="alert" className="rd-notice ad-notice">Some admin data could not be loaded. <button type="button" onClick={() => void load()}>Try again</button></p>}
           {tab === "locations" ? <LocationRequestsPanel onReviewed={load} />
             : tab === "refunds" ? <RefundsPanel onChanged={load} invoice={refundFor} />
+            : tab === "support" ? <SupportPanel onChanged={load} />
             : tab === "coupons" ? <CouponsPanel canteens={canteens ?? []} />
             : tab === "payments" ? <PaymentsPanel version={version} />
             : tab === "subscriptions" ? <SubscriptionsPanel version={version} onRefund={(invoice) => { open("refunds"); setRefundFor(invoice); }} />

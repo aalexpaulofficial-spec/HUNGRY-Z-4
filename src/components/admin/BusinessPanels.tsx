@@ -177,7 +177,8 @@ export function AccountsPanel({ version }: { version: number }) {
 
         <section className="ad-card" aria-label="Food money">
           <header><div><h3>Food money for canteens</h3><p>This belongs to the canteens. It is never counted as HUNGRY Z income.</p></div></header>
-          <Facts items={[["Collected online", money(r.food.collected)], ["Refunded", money(r.food.refunded)], ["Sent to canteens", money(r.food.settled)], ["Paid at counters", money(r.food.counter)]]} />
+          <Facts items={[["Collected online", money(r.food.collected)], ["Refunded", money(r.food.refunded)], ["Sent to canteens", money(r.food.settled)], ["Paid at counters", money(r.food.counter)], ["Counter payments", r.food.counter_payments ?? 0], ["Returned at counters", money(r.food.counter_refunded ?? 0)]]} />
+          <p className="fx-note">Counter payments go straight to the canteen. They have no Razorpay fee and are not part of a payout.</p>
           <h4 className="ad-sub">Balance of each canteen, since the start</h4>
           {!r.canteens.length ? <p className="fx-note">Canteens appear here after their first online payment.</p> : (
             <ul className="ad-balances">{r.canteens.map((c) => (

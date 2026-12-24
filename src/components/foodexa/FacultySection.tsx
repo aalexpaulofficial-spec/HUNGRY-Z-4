@@ -109,7 +109,7 @@ export function FacultySection() {
             <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent" />
             <figcaption className="absolute bottom-6 left-6">
               <p className="display text-xl">A clear plan for event day.</p>
-              <p className="mt-2 max-w-xs text-[12px] text-muted-foreground">Approved participants request a capacity-limited event token; canteen staff verify tokens while serving.</p>
+              <p className="mt-2 max-w-xs text-[12px] text-muted-foreground">Faculty members get a capacity-limited event token; the canteen verifies each token while serving.</p>
             </figcaption>
           </figure>
         </div>

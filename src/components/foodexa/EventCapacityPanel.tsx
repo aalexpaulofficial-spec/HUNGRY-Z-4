@@ -3,15 +3,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { CalendarDays, CircleX, Clock3, Coins, Layers3, List, MapPin, Store, Ticket, Trash2, Utensils, UsersRound, Wallet, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { collectFacultyEventToken, createFacultyEvent, deleteFacultyEvent, publishFacultyEvent, requestFacultyEventCapacity, resolveAdditionalFacultyEventTokens, resolveFacultyEventCapacity, reviewFacultyEventQuotation, reviewFacultyEventRequest, submitFacultyEventQuotation, updateFacultyEvent, updateFacultyEventLogo, updateFacultyEventServedQuantities } from "@/lib/hungry.functions";
+import { collectFacultyEventToken, completeFacultyEvent, createCanteenEvent, createFacultyEvent, deleteFacultyEvent, publishFacultyEvent, requestFacultyEventCapacity, resolveAdditionalFacultyEventTokens, resolveFacultyEventCapacity, reviewFacultyEventQuotation, reviewFacultyEventRequest, submitFacultyEventQuotation, updateFacultyEvent, updateFacultyEventLogo, updateFacultyEventServedQuantities } from "@/lib/hungry.functions";
 import { FACULTY_EVENT_LOGO_BUCKET, FACULTY_EVENT_LOGO_MAX_BYTES, facultyEventLogoObjectPath, getFacultyEventLogoUrls } from "@/lib/faculty-event-logos";
 import { createCroppedEventLogoFile, EventLogoCropAdjust, EventLogoImage, type EventLogoCrop } from "@/components/foodexa/FacultyEventLogo";
+import { canEditFacultyEvent } from "@/lib/faculty-event-access";
 import { formatFacultyEventSerial } from "@/lib/faculty-event-serial";
 import { originallyRequestedQuantity } from "@/lib/faculty-event-quantities";
 import { decorativeFoodImage, foodImage } from "@/lib/foodexa-images";
 
 type EventRow = {
-  id: string; faculty_user_id: string; canteen_id: string; name: string; event_code: string; serial_number: number; token_prefix: string;
+  id: string; faculty_user_id: string; organizer: string; canteen_id: string; name: string; event_code: string; serial_number: number; token_prefix: string;
   description: string; event_date: string | null; venue: string; food_request_message: string; faculty_note: string; archived_at: string | null;
   food_requirements: Record<string, number>; initial_capacity: number; approved_capacity: number; estimated_budget: number;
   served_food_quantities: Record<string, number>; served_food_updated_at: string | null; event_logo_path: string | null; status: string; canteen_note: string;
@@ -25,6 +26,17 @@ type TokenRow = { id: string; event_id: string; status: string; token_number: st
 type StudentTokenRequest = { id: string; event_id: string; requester_user_id: string; requested_count: number; status: string; canteen_note: string; created_at: string };
 type EventMenuItem = { id: string; name: string; price: number; image: string | null; category: string; stock: number | null };
 type ManualQuotationItem = { name: string; quantity: string; price: string };
+
+/** Every token of the canteen. The database gives at most 1,000 rows at a time, and one event can have more. */
+async function loadTokens(canteenId: string) {
+  const rows: TokenRow[] = [];
+  for (;;) {
+    const { data, error } = await supabase.from("faculty_event_tokens").select("id,event_id,status,token_number,customer_id,created_at").eq("canteen_id", canteenId).order("created_at").order("id").range(rows.length, rows.length + 999);
+    if (error) return { data: null, error };
+    rows.push(...(data as TokenRow[]));
+    if (data.length < 1000) return { data: rows, error: null };
+  }
+}
 
 export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { mode: "faculty" | "canteen"; canteenId: string; canteenName: string; userId?: string }) {
   const [events, setEvents] = useState<EventRow[]>([]);
@@ -57,9 +69,15 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
   const [menuDialogOpen, setMenuDialogOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [tokenSearch, setTokenSearch] = useState<Record<string, string>>({});
   const create = useServerFn(createFacultyEvent);
+  const createForFaculty = useServerFn(createCanteenEvent);
+  const complete = useServerFn(completeFacultyEvent);
   const updateEventLogo = useServerFn(updateFacultyEventLogo);
   const requestCapacity = useServerFn(requestFacultyEventCapacity);
   const resolveStudentTokens = useServerFn(resolveAdditionalFacultyEventTokens);
@@ -78,7 +96,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
     const [eventResult, requestResult, tokenResult, menuResult, studentRequestResult] = await Promise.all([
       supabase.from("faculty_events").select("*").eq("canteen_id", canteenId).is("archived_at", null).order("created_at", { ascending: false }),
       supabase.from("faculty_event_capacity_requests").select("*").order("created_at", { ascending: false }),
-      supabase.from("faculty_event_tokens").select("id,event_id,status,token_number,customer_id,created_at").eq("canteen_id", canteenId),
+      loadTokens(canteenId),
       supabase.from("menu_items").select("id,name,price,image,category,stock").eq("canteen_id", canteenId).eq("available", true).order("category").order("name"),
       supabase.from("faculty_event_token_requests").select("id,event_id,requester_user_id,requested_count,status,canteen_note,created_at").order("created_at", { ascending: false }),
     ]);
@@ -89,7 +107,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
       setEventLogoUrls(Object.fromEntries(eventRows.flatMap((event) => event.event_logo_path && signedUrls[event.event_logo_path] ? [[event.id, signedUrls[event.event_logo_path]]] : [])));
     }
     if (requestResult.data) setRequests(requestResult.data as RequestRow[]);
-    if (tokenResult.data) setTokens(tokenResult.data as TokenRow[]);
+    if (tokenResult.data) setTokens(tokenResult.data);
     if (studentRequestResult.data) setStudentTokenRequests(studentRequestResult.data as StudentTokenRequest[]);
     if (menuResult.data) {
       const items = menuResult.data as EventMenuItem[];
@@ -97,8 +115,8 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
       setMenuPrices(Object.fromEntries(items.map((item) => [item.name, item.price])));
     }
     setMenuLoading(false);
-    if (eventResult.error || requestResult.error || tokenResult.error || menuResult.error) setError("Event information could not be refreshed. Retrying automatically.");
-    else setError("");
+    if (eventResult.error || requestResult.error || tokenResult.error || menuResult.error) setLoadError("Event information could not be refreshed. Retrying automatically.");
+    else setLoadError("");
   }, [canteenId]);
 
   useEffect(() => {
@@ -128,18 +146,22 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
   }, [requests]);
 
   async function createEvent(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(""); setMessage("");
+    event.preventDefault();
+    if (sending.current) return; // A double click must not send the event twice.
+    setError(""); setMessage("");
     const food = Object.fromEntries(Object.entries(foodSelection).filter(([, quantity]) => quantity > 0));
-    if (!Object.keys(food).length && !foodRequestMessage.trim()) return setError("Select at least one food item or enter a message to the canteen.");
-    setBusy(true);
+    if (mode === "faculty" && !Object.keys(food).length && !foodRequestMessage.trim()) return setError("Select at least one food item or enter a message to the canteen.");
+    setBusy(true); sending.current = true;
     try {
-      const result = await create({ data: { name, eventCode, description, eventDate, venue, foodRequestMessage, initialCapacity: Number(capacity), foodRequirements: food } });
+      const result = mode === "canteen"
+        ? await createForFaculty({ data: { canteenId, name, eventCode, description, eventDate, venue, capacity: Number(capacity), food } })
+        : await create({ data: { name, eventCode, description, eventDate, venue, foodRequestMessage, initialCapacity: Number(capacity), foodRequirements: food } });
       let logoFailed = false;
       let logoFailureMessage = "";
       if (eventLogoFile) {
         let uploadedPath: string | null = null;
         try {
-          if (!userId) throw new Error("Your faculty account is unavailable.");
+          if (!userId) throw new Error("Your account is unavailable.");
           const path = facultyEventLogoObjectPath(userId, result.id, eventLogoFile);
           uploadedPath = path;
           let fileToSave = eventLogoFile;
@@ -158,37 +180,41 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
         } catch (logoError) {
           logoFailed = true;
           if (uploadedPath) await supabase.storage.from(FACULTY_EVENT_LOGO_BUCKET).remove([uploadedPath, uploadedPath.replace(/([^/]+)$/, "source-$1")]);
-          logoFailureMessage = logoError instanceof Error ? `The event request was sent, but the logo could not be saved: ${logoError.message}` : "The event request was sent, but the logo could not be saved.";
+          logoFailureMessage = mode === "canteen" ? "The event was published, but its picture could not be saved." : logoError instanceof Error ? `The event request was sent, but the logo could not be saved: ${logoError.message}` : "The event request was sent, but the logo could not be saved.";
         }
       }
-      setMessage(`Event request sent to ${canteenName}. ${formatFacultyEventSerial(result.serial_number)} · Event Code: ${result.event_code}. The canteen will review the request and send a quotation.`); setName(""); setEventCode(""); setDescription(""); setEventDate(""); setVenue(""); setFoodRequestMessage(""); setFoodSelection({});
+      if (mode === "canteen") { setMessage(`${formatFacultyEventSerial(result.serial_number)} is published. Share its Event Code ${result.event_code} with the faculty members you invite.`); setCreating(false); }
+      else setMessage(`Event request sent to ${canteenName}. ${formatFacultyEventSerial(result.serial_number)} · Event Code: ${result.event_code}. The canteen will review the request and send a quotation.`);
+      setName(""); setEventCode(""); setDescription(""); setEventDate(""); setVenue(""); setFoodRequestMessage(""); setFoodSelection({});
       if (!logoFailed) { setEventLogoFile(null); setEventLogoCrop(null); if (eventLogoInput.current) eventLogoInput.current.value = ""; }
       await load();
       if (logoFailureMessage) setError(logoFailureMessage);
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not create the event."); }
-    finally { setBusy(false); }
+    finally { setBusy(false); sending.current = false; }
   }
 
   async function sendCapacityRequest(event: React.FormEvent<HTMLFormElement>, item: EventRow) {
     event.preventDefault(); setError(""); setMessage("");
     setBusy(true);
     try {
-      const result = await requestCapacity({ data: { eventId: item.id, additionalTokens: Number(additional[item.id]), revisedFoodQuantities: item.food_requirements } });
+      const result = await requestCapacity({ data: { eventId: item.id, additionalTokens: Number(additional[item.id]) } });
       setMessage(`Additional capacity request sent. Proposed capacity: ${result.proposedCapacity}.`);
+      setAdditional((current) => ({ ...current, [item.id]: "" }));
       await load();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not send the capacity request."); }
     finally { setBusy(false); }
   }
 
   async function respond(request: RequestRow, approve: boolean) {
+    const agreed = events.find((event) => event.id === request.event_id)?.food_confirmation.prices ?? {};
     setError(""); setMessage(""); setBusy(true);
     try {
       let confirmedFoodQuantities: Record<string, number> = {};
       let confirmedFoodPrices: Record<string, number> = {};
       if (approve) {
         confirmedFoodQuantities = Object.fromEntries(Object.entries(confirmedFoodSelection[request.id] ?? request.revised_food_quantities).filter(([, quantity]) => quantity > 0));
-        confirmedFoodPrices = Object.fromEntries(Object.keys(confirmedFoodQuantities).map((food) => [food, Number(confirmedPrices[request.id]?.[food] ?? menuPrices[food] ?? 0)]));
-        if (Object.keys(confirmedFoodQuantities).length !== Object.keys(request.revised_food_quantities).length || Object.values(confirmedFoodQuantities).some((quantity) => !Number.isInteger(quantity) || quantity < 1) || Object.values(confirmedFoodPrices).some((price) => !Number.isFinite(price) || price < 0)) {
+        confirmedFoodPrices = Object.fromEntries(Object.keys(confirmedFoodQuantities).map((food) => [food, Number(confirmedPrices[request.id]?.[food] ?? agreed[food] ?? menuPrices[food] ?? 0)]));
+        if (Object.values(confirmedFoodQuantities).some((quantity) => !Number.isInteger(quantity) || quantity < 1) || Object.values(confirmedFoodPrices).some((price) => !Number.isFinite(price) || price < 0)) {
           throw new Error("Set a valid quantity and price for every requested food item.");
         }
       }
@@ -219,13 +245,19 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
     finally { setBusy(false); }
   }
 
+  // A quotation being changed starts from what was sent last, also after a refresh or on another device.
+  const quotedPrices = (event: EventRow): Record<string, string> => ({ ...Object.fromEntries(Object.entries(event.food_confirmation.prices ?? {}).map(([food, price]) => [food, String(price)])), ...confirmedPrices[event.id] });
+  const quotedManualItems = (event: EventRow): ManualQuotationItem[] => manualQuotationItems[event.id]
+    ?? Object.entries(event.food_confirmation.quantities ?? {}).filter(([food]) => !(food in (confirmedFoodSelection[event.id] ?? event.food_requirements)))
+      .map(([food, quantity]) => ({ name: food, quantity: String(quantity), price: String(event.food_confirmation.prices?.[food] ?? "") }));
+
   async function sendQuotation(event: EventRow) {
     setError(""); setMessage(""); setBusy(true);
     try {
       const selectedQuantities = Object.fromEntries(Object.entries(confirmedFoodSelection[event.id] ?? event.food_requirements).filter(([, quantity]) => Number.isInteger(quantity) && quantity > 0));
       const quantities: Record<string, number> = { ...selectedQuantities };
-      const prices: Record<string, number> = Object.fromEntries(Object.keys(selectedQuantities).map((food) => [food, Number(confirmedPrices[event.id]?.[food] ?? menuPrices[food] ?? 0)]));
-      const manualLines = (manualQuotationItems[event.id] ?? []).filter((line) => line.name.trim() || line.price.trim());
+      const prices: Record<string, number> = Object.fromEntries(Object.keys(selectedQuantities).map((food) => [food, Number(quotedPrices(event)[food] ?? menuPrices[food] ?? 0)]));
+      const manualLines = quotedManualItems(event).filter((line) => line.name.trim() || line.price.trim());
       const normalizedNames = manualLines.map((line) => line.name.trim());
       if (manualLines.some((line, index) => !normalizedNames[index] || !Number.isInteger(Number(line.quantity)) || Number(line.quantity) < 1 || Number(line.quantity) > 100000 || line.price.trim() === "" || !Number.isInteger(Number(line.price)) || Number(line.price) < 0 || Number(line.price) > 10000000)) {
         throw new Error("Add a food name, a quantity, and a valid price for every manual quotation item.");
@@ -260,7 +292,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
       const confirmedFoodQuantities = event.food_confirmation.quantities ?? {};
       const confirmedFoodPrices = event.food_confirmation.prices ?? {};
       const result = await publish({ data: { eventId: event.id, confirmedFoodQuantities, confirmedFoodPrices, note: notes[event.id] ?? "" } });
-      setMessage(result.status === "published" ? "Event published. Students can now generate event tokens." : "Event publication updated.");
+      setMessage(result.status === "published" ? "Event published. Faculty members can now generate event tokens." : "Event publication updated.");
       await load();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not publish this event."); }
     finally { setBusy(false); }
@@ -270,6 +302,14 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
     setError(""); setMessage(""); setBusy(true);
     try { await collectToken({ data: { tokenId: token.id } }); setMessage(`Token ${token.token_number} verified and marked served.`); await load(); }
     catch (caught) { setError(caught instanceof Error ? caught.message : "Could not verify this token."); }
+    finally { setBusy(false); }
+  }
+
+  async function completeEvent(event: EventRow) {
+    if (!confirmInLanguage("Complete this event? No more tokens can be issued or served. Save the served quantities first.")) return;
+    setError(""); setMessage(""); setBusy(true);
+    try { await complete({ data: { eventId: event.id } }); setMessage("Event completed."); await load(); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Could not complete this event. Please refresh and try again."); }
     finally { setBusy(false); }
   }
 
@@ -284,7 +324,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
   }
 
   async function deleteEvent(event: EventRow) {
-    if (!confirmInLanguage("Delete this event? It will be removed from both dashboards and student listings. Existing tokens, orders and audit history will be preserved.")) return;
+    if (!confirmInLanguage("Delete this event? It will be removed from every dashboard, and people who hold a token will be told that it is cancelled.")) return;
     setError(""); setMessage(""); setBusy(true);
     try {
       await archiveEvent({ data: { eventId: event.id } });
@@ -298,15 +338,17 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
     formEvent.preventDefault(); setError(""); setMessage("");
     const form = new FormData(formEvent.currentTarget);
     const food = Object.fromEntries(Object.entries(editFoodSelection[event.id] ?? event.food_requirements).filter(([, quantity]) => quantity > 0));
-    if (!Object.keys(food).length) return setError("Select at least one food item and set its quantity.");
+    const ownEvent = event.organizer === "canteen";
+    if (!ownEvent && !Object.keys(food).length && !String(form.get("foodRequestMessage")).trim()) return setError("Select at least one food item or enter a message to the canteen.");
     setBusy(true);
     try {
-      await updateDetails({ data: { eventId: event.id, name: String(form.get("name")), description: String(form.get("description")), eventDate: String(form.get("eventDate")), venue: String(form.get("venue")), foodRequestMessage: String(form.get("foodRequestMessage")), foodRequirements: food } });
+      await updateDetails({ data: { eventId: event.id, name: String(form.get("name")), description: String(form.get("description")), eventDate: String(form.get("eventDate")), venue: String(form.get("venue")), ...(ownEvent ? { capacity: Number(form.get("capacity")) } : { foodRequestMessage: String(form.get("foodRequestMessage")), foodRequirements: food }) } });
       setEditingEvent(null); setMessage("Event details updated."); await load();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Could not update event details."); }
     finally { setBusy(false); }
   }
 
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
   return (
     <section className="space-y-5" aria-label="Event token management">
       {mode === "faculty" ? (
@@ -334,16 +376,20 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
               </span>
             </div>
           </div>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-primary/20 pt-4">
+            <p className="min-w-0 flex-1 basis-60 text-sm text-muted-foreground">You can also hold your own event for faculty. It appears in the Faculty Dashboard as soon as you publish it.</p>
+            <button type="button" aria-expanded={creating} onClick={() => setCreating((open) => !open)} className="rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground">{creating ? "Close" : "Create event"}</button>
+          </div>
         </div>
       )}
-      {mode === "faculty" && <form onSubmit={createEvent} className="hz-faculty-create-form space-y-4 rounded-2xl p-4 sm:p-5">
-        <h3 className="display text-xl">Create an event request</h3>
-        <p className="text-sm text-muted-foreground">Add the event, audience and food details. The canteen will review your request and send a quotation.</p>
+      {(mode === "faculty" || creating) && <form onSubmit={createEvent} className="hz-faculty-create-form space-y-4 rounded-2xl p-4 sm:p-5">
+        <h3 className="display text-xl">{mode === "canteen" ? "Create an event for faculty" : "Create an event request"}</h3>
+        <p className="text-sm text-muted-foreground">{mode === "canteen" ? "Only faculty members of your canteen can see this event and get a token." : "Add the event, audience and food details. The canteen will review your request and send a quotation."}</p>
         <section className="space-y-2"><p className="text-sm font-bold uppercase tracking-wider text-primary">1 · Event details</p>
           <input required minLength={2} maxLength={120} value={name} onChange={(event) => setName(event.currentTarget.value)} placeholder="Event name" aria-label="Event name" className="w-full rounded-2xl border border-input bg-ink-soft px-4 py-3 text-sm" />
           <label htmlFor="faculty-event-details" className="block space-y-2 rounded-2xl border border-primary/45 bg-primary/[0.06] p-3 shadow-[0_0_24px_hsl(var(--primary)/0.06)]">
             <span className="block text-xs font-bold tracking-[0.14em] text-primary">ABOUT YOUR EVENT (OPTIONAL)</span>
-            <textarea id="faculty-event-details" maxLength={1000} value={description} onChange={(event) => setDescription(event.currentTarget.value)} placeholder="What is the event for? Add any details the canteen should know." aria-label="About your event (optional)" className="min-h-20 w-full resize-y rounded-xl border border-primary/25 bg-background/75 px-4 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" rows={2} />
+            <textarea id="faculty-event-details" maxLength={1000} value={description} onChange={(event) => setDescription(event.currentTarget.value)} placeholder={mode === "canteen" ? "What is the event for?" : "What is the event for? Add any details the canteen should know."} aria-label="About your event (optional)" className="min-h-20 w-full resize-y rounded-xl border border-primary/25 bg-background/75 px-4 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20" rows={2} />
           </label>
           <div className="space-y-2 rounded-2xl border border-border bg-card/70 p-3" aria-label="Event logo upload">
             <label className="block space-y-2 text-xs text-muted-foreground">
@@ -367,7 +413,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
               : <div className="mx-auto grid aspect-[16/10] w-full max-w-xs place-items-center rounded-xl border border-dashed border-border bg-ink-soft px-4 text-center text-xs text-muted-foreground" aria-label="Event image preview frame">Your event image preview · 16:10</div>}
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="block text-xs text-muted-foreground">Event date<input required type="date" value={eventDate} onChange={(event) => setEventDate(event.currentTarget.value)} aria-label="Event date" className="mt-1 w-full rounded-xl border border-input bg-ink-soft px-3 py-3 text-sm text-foreground" /></label>
+            <label className="block text-xs text-muted-foreground">Event date<input required type="date" min={today} value={eventDate} onChange={(event) => setEventDate(event.currentTarget.value)} aria-label="Event date" className="mt-1 w-full rounded-xl border border-input bg-ink-soft px-3 py-3 text-sm text-foreground" /></label>
             <label className="block text-xs text-muted-foreground">Venue<input required minLength={2} maxLength={200} value={venue} onChange={(event) => setVenue(event.currentTarget.value)} placeholder="Building, hall or location" aria-label="Event venue" className="mt-1 w-full rounded-xl border border-input bg-ink-soft px-3 py-3 text-sm text-foreground" /></label>
           </div>
         </section>
@@ -378,7 +424,7 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
           <input required inputMode="numeric" pattern="[0-9]{7}" maxLength={7} value={eventCode} onChange={(event) => setEventCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 7))} aria-label="7-digit Event Code" placeholder="1234567" className="mt-1 w-full rounded-2xl border border-input bg-ink-soft px-4 py-3 font-mono tracking-[0.3em] text-foreground" />
         </label>
         <p className="-mt-2 text-xs text-muted-foreground">Share this code with attendees. They will use it to view the published event and request a token.</p>
-        <p className="text-xs text-muted-foreground">This event will be sent privately to {canteenName}. It becomes visible to users after approval and publication.</p>
+        {mode === "faculty" && <p className="text-xs text-muted-foreground">{`This event will be sent privately to ${canteenName}. Faculty members see it after approval and publication.`}</p>}
         <div className="space-y-2">
           <p className="text-sm font-bold uppercase tracking-wider text-primary">4 · Food menu selection</p>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -387,11 +433,11 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
           </div>
           <FoodQuantitySummary quantities={foodSelection} title="Selected items" />
         </div>
-        <label className="block space-y-1 text-sm text-muted-foreground"><span className="font-bold uppercase tracking-wider text-primary">5 · Message to Canteen (Optional)</span><textarea maxLength={500} value={foodRequestMessage} onChange={(event) => setFoodRequestMessage(event.currentTarget.value)} placeholder="Special instructions or notes for the canteen" aria-label="Message to Canteen (Optional)" rows={2} className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm text-foreground" /></label>
-        <button disabled={busy} className="hz-faculty-submit-request rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">{busy ? "Sending…" : "Send event request"}</button>
+        {mode === "faculty" && <label className="block space-y-1 text-sm text-muted-foreground"><span className="font-bold uppercase tracking-wider text-primary">5 · Message to Canteen (Optional)</span><textarea maxLength={500} value={foodRequestMessage} onChange={(event) => setFoodRequestMessage(event.currentTarget.value)} placeholder="Special instructions or notes for the canteen" aria-label="Message to Canteen (Optional)" rows={2} className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm text-foreground" /></label>}
+        <button disabled={busy} className="hz-faculty-submit-request rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-60">{mode === "canteen" ? busy ? "Publishing…" : "Publish event" : busy ? "Sending…" : "Send event request"}</button>
       </form>}
 
-      {(error || message) && <p role={error ? "alert" : "status"} className={`rounded-2xl border p-3 text-sm ${error ? "border-red-500/40 bg-red-500/10 text-red-500" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"}`}>{error || message}</p>}
+      {(error || loadError || message) && <p role={error || loadError ? "alert" : "status"} className={`rounded-2xl border p-3 text-sm ${error || loadError ? "border-red-500/40 bg-red-500/10 text-red-500" : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600"}`}>{error || loadError || message}</p>}
       {mode === "faculty" && menuLoading && !events.length && <p role="status" className="text-sm text-muted-foreground">Loading your event requests…</p>}
       {!events.length && mode === "faculty" && !menuLoading && <div className="hz-faculty-events-empty"><h3>Your event requests will appear here</h3><p>After you send a request, use this space to review the canteen's response, quotation and event progress.</p></div>}
 
@@ -406,6 +452,12 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
         const quotationPrices = event.food_confirmation.prices ?? {};
         const finalExpenditure = Object.entries(event.served_food_quantities ?? {}).reduce((sum, [food, quantity]) => sum + quantity * (quotationPrices[food] ?? 0), 0);
         const eventRequests = requestsByEvent.get(event.id) ?? [];
+        const ownEvent = event.organizer === "canteen";
+        const editable = canEditFacultyEvent(event) && (mode === "faculty") !== ownEvent;
+        const tokenQuery = (tokenSearch[event.id] ?? "").trim().toLowerCase();
+        const shownTokens = tokenQuery ? eventTokens.filter((token) => token.token_number.toLowerCase().includes(tokenQuery)) : eventTokens;
+        // Dishes the canteen added by hand are part of the agreement, although they are not on the menu.
+        const agreedItems = [...menuItems, ...Object.entries(quotationQuantities).filter(([food]) => !menuItems.some((item) => item.name === food)).map(([food]) => ({ id: `agreed-${food}`, name: food, price: quotationPrices[food] ?? 0, image: null, category: "", stock: null }))];
         const pending = eventRequests.some((request) => request.status === "pending");
         const requestedFoodImageKey = menuItems.find((item) => (event.food_requirements[item.name] ?? 0) > 0)?.image ?? menuItems[0]?.image;
         const requestedFoodImage = requestedFoodImageKey ? foodImage(requestedFoodImageKey) : undefined;
@@ -434,18 +486,20 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
           {mode === "canteen" && event.food_request_message && <div className="mt-3 rounded-2xl border border-primary/50 bg-primary/10 p-4 shadow-[0_0_24px_hsl(var(--primary)/0.06)]"><p className="text-[10px] font-bold uppercase tracking-widest text-primary">Faculty instructions</p><p data-no-translate className="mt-1 whitespace-pre-wrap text-base font-medium text-foreground">{event.food_request_message}</p></div>}
           {mode === "canteen" && event.faculty_note && <div className="mt-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3"><p className="text-[10px] font-bold uppercase tracking-widest text-amber-700">Faculty response</p><p data-no-translate className="mt-1 whitespace-pre-wrap text-sm text-foreground">{event.faculty_note}</p></div>}
           {mode === "faculty" && event.faculty_note && <p className="mt-3 rounded-xl bg-ink-soft p-3 text-xs text-muted-foreground">Your note to canteen: <span data-no-translate>{event.faculty_note}</span></p>}
-          {mode === "faculty" && <div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { if (editingEvent !== event.id) setEditFoodSelection((current) => ({ ...current, [event.id]: event.food_requirements })); setEditingEvent((current) => current === event.id ? null : event.id); }} className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted-foreground">{editingEvent === event.id ? "Close event editor" : "Change event details"}</button><button type="button" disabled={busy} onClick={() => void deleteEvent(event)} className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-600 transition hover:bg-red-500/15 disabled:opacity-50 dark:text-red-400"><Trash2 className="h-3.5 w-3.5" />Delete Event</button></div>}
-          {mode === "faculty" && editingEvent === event.id && <form onSubmit={(formEvent) => saveDetails(event, formEvent)} className="mt-3 space-y-2 rounded-2xl border border-border p-4">
+          {(mode === "faculty") !== ownEvent && <div className="mt-3 flex flex-wrap gap-2">{editable && <button type="button" onClick={() => { if (editingEvent !== event.id) setEditFoodSelection((current) => ({ ...current, [event.id]: event.food_requirements })); setEditingEvent((current) => current === event.id ? null : event.id); }} className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted-foreground">{editingEvent === event.id ? "Close event editor" : "Change event details"}</button>}<button type="button" disabled={busy} onClick={() => void deleteEvent(event)} className="inline-flex items-center gap-1.5 rounded-full border border-red-500/40 bg-red-500/10 px-4 py-2 text-xs font-bold text-red-600 transition hover:bg-red-500/15 disabled:opacity-50 dark:text-red-400"><Trash2 className="h-3.5 w-3.5" />Delete Event</button></div>}
+          {editable && editingEvent === event.id && <form onSubmit={(formEvent) => saveDetails(event, formEvent)} className="mt-3 space-y-2 rounded-2xl border border-border p-4">
             <input name="name" defaultValue={event.name} required minLength={2} maxLength={120} aria-label="Edit event name" className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" />
             <textarea name="description" defaultValue={event.description} maxLength={1000} aria-label="Edit event details" className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" rows={2} />
             <input name="eventDate" type="date" defaultValue={event.event_date ?? ""} required aria-label="Edit event date" className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" />
             <input name="venue" defaultValue={event.venue} required minLength={2} maxLength={200} aria-label="Edit event venue" className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" />
+            {ownEvent ? <label className="block text-xs text-muted-foreground">Expected participants<input name="capacity" type="number" min={1} max={9999} required defaultValue={event.approved_capacity} aria-label="Edit expected participants" className="mt-1 w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm text-foreground" /></label> : <>
             <textarea name="foodRequestMessage" defaultValue={event.food_request_message} maxLength={500} aria-label="Edit message to canteen" placeholder="Message to Canteen (Optional)" className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" rows={2} />
             <MenuQuantityPicker items={menuItems} loading={menuLoading} quantities={editFoodSelection[event.id] ?? event.food_requirements} onChange={(value) => setEditFoodSelection((current) => ({ ...current, [event.id]: value }))} label="Requested food items" />
+            </>}
             <button disabled={busy} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Save event details</button>
           </form>}
-          {mode === "canteen" && <section className="hz-faculty-event-food-budget" aria-label="Faculty food request and estimated budget">
-            <div className="hz-faculty-event-food-title"><Utensils aria-hidden="true" /><strong>Faculty Food Request</strong></div>
+          {mode === "canteen" && <section className="hz-faculty-event-food-budget" aria-label={ownEvent ? "Event food" : "Faculty food request and estimated budget"}>
+            <div className="hz-faculty-event-food-title"><Utensils aria-hidden="true" /><strong>{ownEvent ? "Event food" : "Faculty Food Request"}</strong></div>
             <ul className="hz-faculty-event-food-list">{Object.entries(event.food_requirements).filter(([, quantity]) => quantity > 0).map(([food, quantity]) => <li key={food}><span data-no-translate>{food}</span><b>× {quantity}</b></li>)}</ul>
             <div className="hz-faculty-event-budget"><Coins aria-hidden="true" /><span>Estimated Budget</span><strong>{formatINR(event.estimated_budget || 0)}</strong></div>
           </section>}
@@ -475,18 +529,18 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
             </div>
             <div className="mt-3"><FoodQuantitySummary quantities={event.food_requirements} title="Faculty food request" /></div>
           </>}
-          {Object.keys(quotationQuantities).length > 0 && <div className="mt-2"><FoodQuantitySummary quantities={quotationQuantities} prices={quotationPrices} title="Canteen quotation and confirmed food" /></div>}
-          {mode === "faculty" && event.status === "published" && Object.keys(quotationQuantities).length > 0 && <ActualFoodQuantitiesSummary requested={event.food_requirements} facultyMessage={event.food_request_message} planned={quotationQuantities} served={event.served_food_quantities ?? {}} updatedAt={event.served_food_updated_at} />}
+          {!ownEvent && Object.keys(quotationQuantities).length > 0 && <div className="mt-2"><FoodQuantitySummary quantities={quotationQuantities} prices={quotationPrices} title="Canteen quotation and confirmed food" /></div>}
+          {mode === "faculty" && ["published", "closed"].includes(event.status) && Object.keys(quotationQuantities).length > 0 && <ActualFoodQuantitiesSummary requested={event.food_requirements} facultyMessage={event.food_request_message} planned={quotationQuantities} served={event.served_food_quantities ?? {}} updatedAt={event.served_food_updated_at} />}
           {event.canteen_note && <p className="mt-2 rounded-xl bg-ink-soft p-3 text-xs text-muted-foreground">Canteen response: {event.canteen_note}</p>}
           {event.status === "quotation_received" && <div className="hz-event-quotation-pending" role="status" aria-live="polite"><Clock3 aria-hidden="true" /><div><strong>{mode === "canteen" ? "AWAITING FACULTY APPROVAL" : "QUOTATION RECEIVED"}</strong><p>{mode === "canteen" ? "The quotation has been sent to the faculty and is awaiting their approval." : "The canteen's quotation is ready for your review and approval."}</p></div></div>}
 
-          {studentTokenRequests.filter((request) => request.event_id === event.id).length > 0 && <section className="mt-4 space-y-2 rounded-2xl border border-border p-4" aria-label={`Additional student token requests for ${event.name}`}>
-            <h4 className="text-sm font-bold">Student additional token requests</h4>
+          {studentTokenRequests.filter((request) => request.event_id === event.id).length > 0 && <section className="mt-4 space-y-2 rounded-2xl border border-border p-4" aria-label={`Additional token requests for ${event.name}`}>
+            <h4 className="text-sm font-bold">Additional token requests</h4>
             {studentTokenRequests.filter((request) => request.event_id === event.id).map((request) => <div key={request.id} className="rounded-xl bg-ink-soft p-3">
               <p className="text-sm font-semibold">{request.requested_count} additional token{request.requested_count === 1 ? "" : "s"} · <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${eventStatusClass(request.status)}`}>{eventStatusLabel(request.status)}</span></p>
               <p className="mt-1 text-[11px] text-muted-foreground">{`Requested ${dashboardDate(request.created_at)} · account …${request.requester_user_id.slice(-6)}${request.canteen_note ? ` · Canteen: ${request.canteen_note}` : ""}`}</p>
               {mode === "canteen" && request.status === "pending" && <div className="mt-3 space-y-2">
-                <input maxLength={500} placeholder="Optional note for student and faculty" aria-label={`Token request note for ${event.name}`} value={notes[request.id] ?? ""} onChange={(formEvent) => setNotes({ ...notes, [request.id]: formEvent.currentTarget.value })} className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm" />
+                <input maxLength={500} placeholder="Optional note for faculty" aria-label={`Token request note for ${event.name}`} value={notes[request.id] ?? ""} onChange={(formEvent) => setNotes({ ...notes, [request.id]: formEvent.currentTarget.value })} className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm" />
                 <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={() => respondToStudentTokenRequest(request, true)} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Approve and issue tokens</button><button type="button" disabled={busy} onClick={() => respondToStudentTokenRequest(request, false)} className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted-foreground disabled:opacity-50">Reject request</button></div>
               </div>}
             </div>)}
@@ -495,9 +549,12 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
           {mode === "canteen" && event.status === "published" && <section className="mt-4 space-y-3 rounded-2xl border border-border p-4 hz-faculty-event-action-panel" aria-label={`Serving progress for ${event.name}`}>
             <h4 className="text-sm font-bold">Token verification and serving progress</h4>
             <p className="text-xs text-muted-foreground">{collected} of {issued} issued tokens served · {Math.max(0, event.approved_capacity - issued)} tokens remain available.</p>
-            <div className="max-h-52 space-y-2 overflow-y-auto">{eventTokens.map((token) => <div key={token.id} className="flex items-center justify-between gap-3 rounded-xl bg-ink-soft p-3"><div><p className="font-mono text-sm font-bold tracking-widest">{token.token_number}</p><p className="text-[10px] text-muted-foreground">{token.status.toUpperCase()}</p></div>{token.status === "issued" && <button type="button" disabled={busy} onClick={() => markTokenCollected(token)} className="rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Verify &amp; mark served</button>}</div>)}</div>
-            <div className="hz-event-served-panel"><h5>Actual food quantities served</h5><MenuServedEditor planned={quotationQuantities} quantities={servedFoodSelection[event.id] ?? event.served_food_quantities ?? {}} onChange={(value) => setServedFoodSelection((current) => ({ ...current, [event.id]: value }))} /></div>
-            <button type="button" disabled={busy} onClick={() => saveServedQuantities(event)} className="rounded-full border border-primary/40 px-4 py-2 text-xs font-semibold text-primary disabled:opacity-50">Save served quantities</button>
+            {eventTokens.length > 5 && <input type="search" inputMode="numeric" value={tokenSearch[event.id] ?? ""} onChange={(formEvent) => setTokenSearch({ ...tokenSearch, [event.id]: formEvent.currentTarget.value })} placeholder="Find a token number" aria-label={`Find a token number for ${event.name}`} className="w-full rounded-xl border border-input bg-card px-3 py-2 text-sm" />}
+            {tokenQuery && !shownTokens.length && <p role="status" className="text-xs text-muted-foreground">No token has this number.</p>}
+            <div className="max-h-52 space-y-2 overflow-y-auto">{shownTokens.map((token) => <div key={token.id} className="flex items-center justify-between gap-3 rounded-xl bg-ink-soft p-3"><div><p className="font-mono text-sm font-bold tracking-widest">{token.token_number}</p><p className="text-[10px] text-muted-foreground">{token.status === "issued" ? "NOT SERVED YET" : token.status === "collected" ? "SERVED" : "CANCELLED"}</p></div>{token.status === "issued" && <button type="button" disabled={busy} onClick={() => markTokenCollected(token)} className="rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Verify &amp; mark served</button>}</div>)}</div>
+            {Object.keys(quotationQuantities).length > 0 && <><div className="hz-event-served-panel"><h5>Actual food quantities served</h5><MenuServedEditor planned={quotationQuantities} quantities={servedFoodSelection[event.id] ?? event.served_food_quantities ?? {}} onChange={(value) => setServedFoodSelection((current) => ({ ...current, [event.id]: value }))} /></div>
+            <button type="button" disabled={busy} onClick={() => saveServedQuantities(event)} className="rounded-full border border-primary/40 px-4 py-2 text-xs font-semibold text-primary disabled:opacity-50">Save served quantities</button></>}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3"><p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">When everyone has been served, complete the event.</p><button type="button" disabled={busy} onClick={() => void completeEvent(event)} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Complete event</button></div>
           </section>}
 
           {mode === "canteen" && event.status === "requested" && <div className="mt-4 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 hz-faculty-event-action-panel">
@@ -510,12 +567,12 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
             <h4 className="text-sm font-bold">Prepare event quotation</h4>
             {Object.keys(event.food_requirements).length > 0 ? <>
               <p className="text-xs text-muted-foreground">Select requested dishes or alternatives, confirm quantities, and enter event prices. Faculty must approve before publishing.</p>
-              <MenuConfirmationEditor items={menuItems} quantities={event.food_requirements} confirmedQuantities={confirmedFoodSelection[event.id] ?? event.food_requirements} prices={confirmedPrices[event.id] ?? {}} onQuantityChange={(food, quantity) => setConfirmedFoodSelection((current) => ({ ...current, [event.id]: { ...(current[event.id] ?? event.food_requirements), [food]: quantity } }))} onPriceChange={(food, price) => setConfirmedPrices((current) => ({ ...current, [event.id]: { ...(current[event.id] ?? {}), [food]: price } }))} />
+              <MenuConfirmationEditor items={menuItems} quantities={event.food_requirements} confirmedQuantities={confirmedFoodSelection[event.id] ?? event.food_requirements} prices={quotedPrices(event)} onQuantityChange={(food, quantity) => setConfirmedFoodSelection((current) => ({ ...current, [event.id]: { ...(current[event.id] ?? event.food_requirements), [food]: quantity } }))} onPriceChange={(food, price) => setConfirmedPrices((current) => ({ ...current, [event.id]: { ...(current[event.id] ?? {}), [food]: price } }))} />
             </> : <>
               <p className="text-xs text-muted-foreground">Faculty did not select menu items. Prepare the quotation from the faculty instructions above.</p>
             </>}
-            <ManualQuotationEditor items={manualQuotationItems[event.id] ?? []} onChange={(items) => setManualQuotationItems((current) => ({ ...current, [event.id]: items }))} />
-            <QuotationBudget quantities={confirmedFoodSelection[event.id] ?? event.food_requirements} prices={{ ...menuPrices, ...confirmedPrices[event.id] }} manualItems={manualQuotationItems[event.id] ?? []} />
+            <ManualQuotationEditor items={quotedManualItems(event)} onChange={(items) => setManualQuotationItems((current) => ({ ...current, [event.id]: items }))} />
+            <QuotationBudget quantities={confirmedFoodSelection[event.id] ?? event.food_requirements} prices={{ ...menuPrices, ...quotedPrices(event) }} manualItems={quotedManualItems(event)} />
             <textarea maxLength={500} placeholder="Note for Faculty (optional)" aria-label={`Quotation note for ${event.name}`} value={notes[event.id] ?? ""} onChange={(formEvent) => setNotes({ ...notes, [event.id]: formEvent.currentTarget.value })} className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" rows={2} />
             <button type="button" disabled={busy} onClick={() => sendQuotation(event)} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Send quotation to Faculty</button>
           </div>}
@@ -547,13 +604,13 @@ export function EventCapacityPanel({ mode, canteenId, canteenName, userId }: { m
             <h4 className="text-sm font-bold">Additional quantity confirmation</h4>
             <p className="text-xs text-muted-foreground">Faculty requested +{request.additional_tokens} tokens. Proposed capacity: {request.proposed_capacity}. Currently approved: {event.approved_capacity}. Tokens issued: {issued}. Remaining: {Math.max(0, event.approved_capacity - issued)}.</p>
             <FoodQuantitySummary quantities={request.revised_food_quantities} title="Faculty requested quantities" />
-            <MenuConfirmationEditor items={menuItems} quantities={request.revised_food_quantities} confirmedQuantities={confirmedFoodSelection[request.id] ?? request.revised_food_quantities} prices={confirmedPrices[request.id] ?? {}} onQuantityChange={(food, quantity) => setConfirmedFoodSelection((current) => ({ ...current, [request.id]: { ...(current[request.id] ?? request.revised_food_quantities), [food]: quantity } }))} onPriceChange={(food, price) => setConfirmedPrices((current) => ({ ...current, [request.id]: { ...(current[request.id] ?? {}), [food]: price } }))} />
+            <MenuConfirmationEditor items={agreedItems} quantities={request.revised_food_quantities} confirmedQuantities={confirmedFoodSelection[request.id] ?? request.revised_food_quantities} prices={{ ...Object.fromEntries(Object.entries(quotationPrices).map(([food, price]) => [food, String(price)])), ...confirmedPrices[request.id] }} onQuantityChange={(food, quantity) => setConfirmedFoodSelection((current) => ({ ...current, [request.id]: { ...(current[request.id] ?? request.revised_food_quantities), [food]: quantity } }))} onPriceChange={(food, price) => setConfirmedPrices((current) => ({ ...current, [request.id]: { ...(current[request.id] ?? {}), [food]: price } }))} />
             <input maxLength={500} placeholder="Note for faculty (optional)" aria-label={`Confirmation note for ${event.name}`} value={notes[request.id] ?? ""} onChange={(formEvent) => setNotes({ ...notes, [request.id]: formEvent.currentTarget.value })} className="w-full rounded-xl border border-input bg-ink-soft px-3 py-2 text-sm" />
             <div className="flex gap-2"><button type="button" disabled={busy} onClick={() => respond(request, true)} className="rounded-full bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Confirm preparation capacity</button><button type="button" disabled={busy} onClick={() => respond(request, false)} className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted-foreground disabled:opacity-50">Reject request</button></div>
           </div>)}
         </article>;
       })}
-      {mode === "faculty" && menuDialogOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setMenuDialogOpen(false); }}>
+      {(mode === "faculty" || creating) && menuDialogOpen && <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-3 sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setMenuDialogOpen(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="faculty-canteen-menu-title" className="glass-red max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-3xl p-4 shadow-2xl sm:p-6">
           <div className="mb-4 flex items-start justify-between gap-3"><div><h3 id="faculty-canteen-menu-title" className="display text-xl">{canteenName} Menu</h3><p className="mt-1 text-xs text-muted-foreground">Choose available items and adjust each requested quantity.</p></div><button type="button" aria-label="Close canteen menu" onClick={() => setMenuDialogOpen(false)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /></button></div>
           <MenuQuantityPicker items={menuItems} loading={menuLoading} quantities={foodSelection} onChange={setFoodSelection} label="Available menu items" />

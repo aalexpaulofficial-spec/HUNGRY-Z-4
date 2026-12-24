@@ -1,7 +1,7 @@
 import { dashboardLocale, translateDashboardText, type DashboardLanguage } from "@/lib/dashboard-language";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { BadgeCheck, Banknote, Bell, BellOff, CalendarDays, CheckCheck, ChefHat, CircleCheck, CircleX, Clock, LoaderCircle, PackageCheck, PackageX, Receipt, Smartphone, Store, X } from "lucide-react";
+import { BadgeCheck, Banknote, Bell, BellOff, CalendarDays, CheckCheck, ChefHat, CircleCheck, CircleX, Clock, LoaderCircle, MessageSquare, PackageCheck, PackageX, Receipt, Smartphone, Store, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -557,6 +557,7 @@ function NotificationIcon({ type }: { type: string }) {
     : type === "order_collected" ? CircleCheck
     : type === "order_accepted" || type === "new_online_order" ? Receipt
     : type.startsWith("faculty_event") || type === "quotation_received" ? CalendarDays
+    : type.startsWith("support_") ? MessageSquare
     : type === "canteen_registration" ? Store
     : type.startsWith("subscription_") ? BadgeCheck
     : Bell;

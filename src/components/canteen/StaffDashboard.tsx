@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { BellRing, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, PackageCheck, Search, ShoppingBag, Store, Ticket, X } from "lucide-react";
+import { BellRing, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, Search, ShoppingBag, Store, Ticket, UtensilsCrossed, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { StaffCodeForm } from "@/components/canteen/StaffAuth";
 import { orderTime } from "@/components/canteen/OrderBoard";
@@ -26,12 +27,15 @@ const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint:
   { id: "done", label: "Completed Orders", icon: CircleCheckBig, empty: "No completed orders yet.", hint: "Orders from the last 7 days are kept here." },
 ];
 
-const rupees = (value: number) => `₹${Number(value || 0).toLocaleString("en-IN")}`;
-const unpaid = (order: StaffOrder) => order.payment_method === "counter" && order.payment_status === "unpaid";
+/** The database sends staff only paid orders. This also drops one from the screen the moment its payment changes. */
+const isPaid = (order: StaffOrder) => ["paid", "refund_pending", "refunded"].includes(order.payment_status);
 const paymentText = (order: StaffOrder) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
-  : ["refund_pending", "refunded"].includes(order.payment_status) ? "Refund started" : unpaid(order) ? "Collect payment at counter" : "Payment pending";
-function laneOf(order: StaffOrder, now: number): Lane {
-  if (orderLane(order) === "completed") return "done";
+  : order.payment_status === "refunded" ? "Refunded" : "Refund started";
+/** Null for cancelled and uncollected orders: there is nothing left for staff to hand over. */
+function laneOf(order: StaffOrder, now: number): Lane | null {
+  const lane = orderLane(order);
+  if (lane === "cancelled" || lane === "uncollected") return null;
+  if (lane === "completed") return "done";
   const end = orderCountdownEnd(order);
   return order.status === "ready" || (end !== null && end <= now) ? "awaiting" : "live";
 }
@@ -53,6 +57,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const [collecting, setCollecting] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [changingCode, setChangingCode] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [notice, setNotice] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const menuRef = useRef<HTMLDivElement>(null);
@@ -84,7 +89,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
       supabase.from("canteen_order_collections" as never).select("*").order("collected_at", { ascending: false }).limit(200),
     ]);
     setFailed(!!result.error);
-    if (!result.error) setOrders(result.data as unknown as StaffOrder[]);
+    if (!result.error) setOrders((result.data as unknown as StaffOrder[]).filter(isPaid));
     if (!collected.error) setMine(Object.fromEntries((collected.data as unknown as StaffCollection[]).map((row) => [row.order_id, row])));
   }, [staff.canteenId]);
 
@@ -94,7 +99,8 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${staff.canteenId}` }, (payload) => {
         const row = payload.new as StaffOrder;
         if (!row?.id) return;
-        setOrders((current) => [row, ...(current ?? []).filter((order) => order.id !== row.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 200));
+        const counter = row.counter?.trim().toLowerCase() === staff.counter.trim().toLowerCase();
+        setOrders((current) => [...(isPaid(row) && counter ? [row] : []), ...(current ?? []).filter((order) => order.id !== row.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 200));
       })
       // Deactivated, revoked, code reset or moved to another counter: ask the server again at once.
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteen_staff", filter: `id=eq.${staff.staffId}` }, (payload) => {
@@ -105,7 +111,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     const refresh = () => { if (document.visibilityState === "visible") { accessChange.current(); void load(); } };
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("online", refresh);
-    // Catches anything a dropped connection missed, and ends the page when the 12-hour login is over.
+    // Catches anything a dropped connection missed, and ends the page when the login is over or the owner ended it.
     const timer = window.setInterval(refresh, 45_000);
     return () => {
       window.clearInterval(timer);
@@ -127,7 +133,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   }, [nextDue, syncDue]);
 
   const q = query.trim().toLocaleLowerCase();
-  const all = (orders ?? []).map((order) => ({ order, lane: laneOf(order, now) }));
+  const all = (orders ?? []).flatMap((order) => { const at = laneOf(order, now); return at ? [{ order, lane: at }] : []; });
   const counts = { live: 0, awaiting: 0, done: 0 };
   for (const item of all) counts[item.lane] += 1;
   const shown = q ? all.filter(({ order }) => `${order.order_number} ${order.pickup_code} ${order.customer_name}`.toLocaleLowerCase().includes(q)) : all.filter((item) => item.lane === lane);
@@ -150,6 +156,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
             {menuOpen && <div className="co-profile-card">
               <div><strong data-no-translate>{staff.name}</strong><small data-no-translate>{staff.canteenName}</small><small>Staff ID: <b data-no-translate>{staff.staffCode}</b></small></div>
               <button type="button" className="co-secondary" onClick={() => { setMenuOpen(false); setChangingCode(true); }}><KeyRound aria-hidden="true" /> Change password code</button>
+              <button type="button" className="co-secondary" onClick={() => { setMenuOpen(false); setReporting(true); }}><MessageSquareText aria-hidden="true" /> Feedback & Report</button>
               <button type="button" className="co-secondary" onClick={onSignOut}><LogOut aria-hidden="true" /> Log out</button>
             </div>}
           </div>
@@ -180,6 +187,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         setNotice(`${order.order_number} was handed over.`);
         void load();
       }} onChanged={() => void load()} />}
+      {reporting && <FeedbackDialog mode="canteen-report" onClose={() => setReporting(false)} />}
       {changingCode && <div className="co-modal" onMouseDown={(event) => { if (event.target === event.currentTarget) setChangingCode(false); }}>
         <section className="co-card co-staff-issued is-left" role="dialog" aria-modal="true" aria-label="Change password code"><h2>Change password code</h2><p>Other devices are logged out when you save.</p>
           <StaffCodeForm staffCode={staff.staffCode} first={false} onCancel={() => setChangingCode(false)} onDone={() => { setChangingCode(false); setNotice("Your new password code is saved."); }} /></section>
@@ -195,14 +203,14 @@ const StaffOrderCard = memo(function StaffOrderCard({ order, lane, clock, collec
         <div><strong data-no-translate>{order.order_number}</strong><small data-no-translate>{orderTime(order.created_at)}</small></div>
         <span className="co-badge" title="Pickup code"><Ticket aria-hidden="true" /><span className="sr-only">Pickup code</span><b data-no-translate>{order.pickup_code}</b></span>
       </header>
-      <p className="co-staff-customer"><b data-no-translate>{order.customer_name}</b><span>{order.order_type === "parcel" ? "Parcel" : "Dine In"}</span></p>
+      <p className="co-staff-customer"><b data-no-translate>{order.customer_name}</b><span className={cn("co-staff-type", order.order_type === "parcel" && "is-parcel")}>{order.order_type === "parcel" ? <ShoppingBag aria-hidden="true" /> : <UtensilsCrossed aria-hidden="true" />}<span>{order.order_type === "parcel" ? "Parcel" : "Dine In"}</span></span></p>
       <ul data-no-translate>{order.lines.map((line, index) => <li key={`${line.name}-${index}`}><b>{line.qty}×</b><span>{line.name}</span></li>)}</ul>
       <dl>
-        <div><dt>Payment</dt><dd className={cn(unpaid(order) ? "is-due" : order.payment_status === "paid" && "is-ok")}>{paymentText(order)}</dd></div>
+        <div><dt>Payment</dt><dd className={cn(order.payment_status === "paid" ? "is-ok" : "is-due")}>{paymentText(order)}</dd></div>
         <div><dt>Counter</dt><dd data-no-translate>{order.counter}</dd></div>
         {lane === "live" ? <div className="is-clock"><dt>Ready in</dt><dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
           : lane === "awaiting" ? <div className="is-clock"><dt>Status</dt><dd>Time to collect</dd></div>
-          : <div><dt>Status</dt><dd className={cn(["cancelled", "uncollected"].includes(order.status) ? "is-due" : "is-ok")}>{ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
+          : <div><dt>Status</dt><dd className="is-ok">{ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
       </dl>
       {lane === "done"
         ? collection && <p className="co-staff-by"><PackageCheck aria-hidden="true" /><span>Collected by you</span> <time dateTime={collection.collected_at} data-no-translate>{orderTime(collection.collected_at)}</time></p>
@@ -216,11 +224,9 @@ function CollectDialog({ order, onClose, onCollected, onChanged }: { order: Staf
   const collect = useServerFn(staffCollectOrder);
   const title = useId();
   const [code, setCode] = useState("");
-  const [paid, setPaid] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
-  const needsPayment = useRef(unpaid(order)).current;
   const sending = useRef(false);
   useEffect(() => {
     const esc = (event: KeyboardEvent) => { if (event.key === "Escape" && !sending.current) onClose(); };
@@ -240,7 +246,7 @@ function CollectDialog({ order, onClose, onCollected, onChanged }: { order: Staf
     setBusy(true);
     setError("");
     try {
-      await collect({ data: { orderId: order.id, pickupCode: code, paymentTaken: needsPayment && paid } });
+      await collect({ data: { orderId: order.id, pickupCode: code } });
       setDone(true);
       onCollected(order);
     } catch (cause) {
@@ -256,9 +262,8 @@ function CollectDialog({ order, onClose, onCollected, onChanged }: { order: Staf
           <p><b data-no-translate>{order.customer_name}</b> · <span data-no-translate>{order.order_number}</span></p>
           <ul data-no-translate>{order.lines.map((line, index) => <li key={`${line.name}-${index}`}><b>{line.qty}×</b><span>{line.name}</span></li>)}</ul>
           <div className="co-code-field"><label htmlFor={`${title}-code`}>Pickup code the customer shows you</label><span><input id={`${title}-code`} className="is-pickup" required inputMode="numeric" autoComplete="off" maxLength={12} autoFocus value={code} onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))} data-no-draft /></span></div>
-          {needsPayment && <label className="co-staff-check"><input type="checkbox" checked={paid} onChange={(event) => setPaid(event.target.checked)} /><span><span>I received the payment at the counter</span> <b data-no-translate>{rupees(order.total)}</b></span></label>}
           {error && <p role="alert">{error}</p>}
-          <button type="submit" className="co-primary" disabled={busy || !code || (needsPayment && !paid)}><Check aria-hidden="true" /> {busy ? "Checking…" : "Mark Collected"}</button>
+          <button type="submit" className="co-primary" disabled={busy || !code}><Check aria-hidden="true" /> {busy ? "Checking…" : "Mark Collected"}</button>
         </>}
       </form>
     </div>

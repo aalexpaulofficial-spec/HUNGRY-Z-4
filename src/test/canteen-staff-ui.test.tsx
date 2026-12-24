@@ -101,6 +101,15 @@ describe("staff dashboard", () => {
     expect(document.body.textContent).not.toMatch(/print bill|offline pos|analytics|settlement|refund|staff management|settings|revenue/i);
   });
 
+  it("counts only collected orders as completed, and hides cancelled and uncollected ones", async () => {
+    m.tables = { orders: ["collected", "cancelled", "uncollected"].map((status, i) => ({ ...order, id: `o${i}`, order_number: `HG-${status}`, status })) };
+    board();
+    const lane = await screen.findByRole("button", { name: /Completed/ });
+    await waitFor(() => expect(lane).toHaveTextContent("1"));
+    fireEvent.click(lane);
+    await waitFor(() => expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["HG-collected"]));
+  });
+
   it("finds an order by Order ID or pickup code", async () => {
     m.tables = { orders: [order, { ...order, id: "o2", order_number: "HG-ZZ9", pickup_code: "7777" }] };
     board();
@@ -123,7 +132,7 @@ describe("staff dashboard", () => {
     fireEvent.submit(dialog);
     fireEvent.submit(dialog);
     expect(m.collect).toHaveBeenCalledTimes(1);
-    expect(m.collect).toHaveBeenCalledWith({ data: { orderId: order.id, pickupCode: "4821", paymentTaken: false } });
+    expect(m.collect).toHaveBeenCalledWith({ data: { orderId: order.id, pickupCode: "4821" } });
     finish({ ok: true });
     expect(await screen.findByText("Order collected")).toBeInTheDocument();
   });
@@ -139,16 +148,19 @@ describe("staff dashboard", () => {
     expect(screen.queryByText("Order collected")).not.toBeInTheDocument();
   });
 
-  it("needs the payment confirmed for an unpaid counter order", async () => {
-    m.tables = { orders: [{ ...order, payment_method: "counter", payment_status: "unpaid" }] };
+  it("never shows a counter order before the owner confirmed its payment, then shows it at once", async () => {
+    const waiting = { ...order, order_number: "HG-WAIT01", payment_method: "counter", payment_status: "unpaid", status: "pending_payment", order_type: "parcel" };
+    m.tables = { orders: [waiting] };
     board();
-    fireEvent.click(await screen.findByRole("button", { name: /Awaiting Collection/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Mark Collected" }));
-    const dialog = screen.getByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText(/Pickup code/), { target: { value: "4821" } });
-    expect(within(dialog).getByRole("button", { name: "Mark Collected" })).toBeDisabled();
-    fireEvent.click(within(dialog).getByRole("checkbox"));
-    expect(within(dialog).getByRole("button", { name: "Mark Collected" })).toBeEnabled();
+    await waitFor(() => expect(m.handlers.some((h) => h.table === "orders")).toBe(true));
+    const orders = m.handlers.find((h) => h.table === "orders")!;
+    orders.run({ eventType: "INSERT", new: waiting });
+    expect(screen.queryByText(/HG-WAIT01/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Confirm Payment|Print Bill|Cancel/ })).not.toBeInTheDocument();
+    orders.run({ eventType: "UPDATE", new: { ...waiting, payment_status: "paid", status: "preparing", preparing_started_at: new Date().toISOString(), prep_minutes: 15 } });
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    expect(await screen.findByText(/HG-WAIT01/)).toBeInTheDocument();
+    expect(screen.getAllByText("Parcel").length).toBeGreaterThan(0);
   });
 
   it("checks access again at once when the owner deactivates the account", async () => {

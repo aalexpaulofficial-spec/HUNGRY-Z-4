@@ -20,14 +20,14 @@ function billFacts(bill: ReceiptBill) {
   if (bill.kind === "offline") return {
     id: bill.orderNumber, createdAt: bill.createdAt, counter: bill.counterName, type: "Offline counter bill",
     method: OFFLINE_METHODS[bill.paymentMethod], status: bill.paymentStatus === "paid" ? "Paid" : "Unpaid",
-    lines: bill.lines, subtotal: bill.subtotal, discount: 0, total: bill.total, code: "",
+    lines: bill.lines, subtotal: bill.subtotal, discount: 0, parcel: 0, total: bill.total, code: "",
   };
   if (bill.kind === "order") return {
     id: bill.order.order_number, createdAt: bill.order.created_at, counter: bill.order.counter || "Counter 1", type: ORDER_TYPE_LABELS[bill.order.order_type as OrderType] ?? "Dine In",
     method: orderPaymentMethodLabel(bill.order.payment_method), status: orderPaymentStatusLabel(bill.order.payment_status),
-    lines: bill.order.lines as ReceiptLine[], subtotal: bill.order.subtotal, discount: bill.order.discount, total: bill.order.total, code: bill.order.pickup_code,
+    lines: bill.order.lines as ReceiptLine[], subtotal: bill.order.subtotal, discount: bill.order.discount, parcel: bill.order.parcel_charge ?? 0, total: bill.order.total, code: bill.order.pickup_code,
   };
-  return { id: "TEST-0001", createdAt: bill.createdAt, counter: "Counter 1", type: "Dine In", method: "Pay at Counter", status: "Pending", lines: [{ name: "Printer test item", qty: 1, price: 0 }], subtotal: 0, discount: 0, total: 0, code: "1234" };
+  return { id: "TEST-0001", createdAt: bill.createdAt, counter: "Counter 1", type: "Dine In", method: "Pay at Counter", status: "Pending", lines: [{ name: "Printer test item", qty: 1, price: 0 }], subtotal: 0, discount: 0, parcel: 0, total: 0, code: "1234" };
 }
 
 /**
@@ -39,7 +39,7 @@ export function BillReceipt({ bill, canteenName, paperWidth, language }: { bill:
     document.body.classList.add("hz-printing");
     return () => document.body.classList.remove("hz-printing");
   }, []);
-  const { id, createdAt, counter, type, method, status, lines, subtotal, discount, total, code } = billFacts(bill);
+  const { id, createdAt, counter, type, method, status, lines, subtotal, discount, parcel, total, code } = billFacts(bill);
   const when = new Date(createdAt);
   const locale = dashboardLocale(language);
 
@@ -69,6 +69,7 @@ export function BillReceipt({ bill, canteenName, paperWidth, language }: { bill:
         <div className="hz-bill-totals">
           <p><span>Subtotal</span><span data-no-translate>{money(subtotal)}</span></p>
           {discount > 0 && <p><span>Discount</span><span data-no-translate>- {money(discount)}</span></p>}
+          {parcel > 0 && <p><span>Parcel charge</span><span data-no-translate>{money(parcel)}</span></p>}
           <p className="hz-bill-total"><strong>Total</strong><strong data-no-translate>{money(total)}</strong></p>
         </div>
         {code && <div className="hz-bill-code"><p>{bill.kind === "test" ? "SAMPLE COLLECTION CODE" : "CUSTOMER COLLECTION CODE"}</p><strong data-no-translate>{code}</strong></div>}
