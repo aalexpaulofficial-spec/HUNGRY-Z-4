@@ -5,6 +5,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, sameCounter, staffCodeProblem, type StaffAccess, type StaffEvent, type StaffOrder } from "@/lib/canteen-staff";
+import { UNDO_TOO_LATE } from "@/lib/order-rules";
 import { generateOwnerLoginCode, generateOwnerLoginId, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerLoginCode } from "@/lib/owner-credentials";
 
 type Failure = { message: string } | null;
@@ -31,6 +32,7 @@ const PROBLEMS: Record<string, string> = {
   already_collected: "This order was already collected.",
   order_closed: "This order can't be collected any more.",
   wrong_code: "That pickup code doesn't match this order. Ask the customer to show it again.",
+  undo_too_late: UNDO_TOO_LATE,
   event_closed: "This event is no longer open.",
   token_unknown: "No token of this event has this number.",
   token_served: "Already served. Do not serve it again.",
@@ -224,7 +226,7 @@ export const endStaffSession = createServerFn({ method: "POST" })
 
 /* ---------------- Orders of the worker's counter ---------------- */
 /** Never the pickup code: the customer shows it, and the server compares it. */
-const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
+const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,late_since,wait_until,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
 /**
  * The paid orders of the signed-in worker's own canteen and counter from the last 7 days, and for staff who may take
  * payments also the counter orders that wait for one. Browsers can't read these from the database. `elsewhere` names other counters with paid orders waiting right now, without any order
@@ -290,7 +292,11 @@ export const staffCollectEventToken = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: tokenNumber, error } = await (await staffDb()).rpc("hungry_staff_collect_event_token", { p_user: context.userId, p_session: sessionId(context.claims), p_event: data.eventId, p_token_number: data.tokenNumber });
     check(error, "Could not verify this token. Please try again.");
-    return { tokenNumber: String(tokenNumber) };
+    // The name helps the worker see that a number was not typed or read wrong. A token handed out by the organizer has no name.
+    const db = await staffDb();
+    const { data: token } = await db.from("faculty_event_tokens").select("customer_id,distributed").eq("event_id", data.eventId).eq("token_number", String(tokenNumber)).maybeSingle();
+    const { data: person } = token && !token.distributed ? await db.from("profiles").select("full_name").eq("id", String(token.customer_id)).maybeSingle() : { data: null };
+    return { tokenNumber: String(tokenNumber), name: (person?.full_name as string | undefined) ?? "" };
   });
 
 /* ---------------- Order hand-over ---------------- */
@@ -319,6 +325,16 @@ export const staffMarkReady = createServerFn({ method: "POST" })
       try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(data.orderId, "ready"); }
       catch (cause) { console.error("[staff] ready update not sent:", cause instanceof Error ? cause.message : cause); }
     }
+    return { ok: true };
+  });
+
+/** Ready was tapped by mistake. Only the worker who tapped it, and only for a moment. The customer is told. */
+export const staffUndoReady = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await (await staffDb()).rpc("hungry_staff_undo_ready", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId });
+    check(error, "Could not undo this. Please try again.");
     return { ok: true };
   });
 

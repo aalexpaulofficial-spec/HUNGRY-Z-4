@@ -107,7 +107,7 @@ export function InstitutionsSection() {
           >
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-6 w-6 rounded-md object-contain" />
+                <img src="/hungryz-logo-q.webp" alt="" className="h-6 w-6 rounded-md object-contain" />
                 <span className="display text-[11px] tracking-[0.24em]">
                   HUNGRY Z CANTEEN DASHBOARD
                 </span>

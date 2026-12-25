@@ -23,7 +23,7 @@ describe("sticky landing navbar branding", () => {
     Object.defineProperty(window, "scrollY", { configurable: true, value: 100 });
     fireEvent.scroll(window);
     expect(brandText).toHaveClass("max-w-0", "opacity-0");
-    expect(screen.getByRole("img", { name: "HUNGRY Z" })).toHaveAttribute("src", "/HUNGRY%20Z%20Q%20LOGO.png");
+    expect(screen.getByRole("img", { name: "HUNGRY Z" })).toHaveAttribute("src", "/hungryz-logo-q.webp");
 
     Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
     fireEvent.scroll(window);

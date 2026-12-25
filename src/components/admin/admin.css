@@ -8,9 +8,6 @@
 .ad-hero .oz-bell > div > button { border: 0; background: rgb(255 255 255 / 28%); color: #fff; } .ad-hero .oz-bell > div > button > span { background: var(--oz-black); }
 .ad-hero-copy { padding-top: 1.5rem; animation: oz-rise .5s var(--oz-ease) backwards; }
 .ad-hero-copy h1.oz-display { font-family: "Aclonica", var(--oz-font); font-size: clamp(1.75rem, 7.500vw, 2.600rem); } .ad-hero-copy p { margin-top: .5rem; font-size: .92rem; line-height: 1.5; }
-.ad-stats { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: 1.35rem; }
-.ad-stats button { display: block; width: 100%; padding: .95rem 1.1rem; border-radius: 1.25rem; background: #fff; color: var(--foreground); text-align: left; transition: transform .2s var(--oz-ease), box-shadow .2s; } .ad-stats button:hover { box-shadow: 0 10px 26px rgb(90 12 0 / 28%); transform: translateY(-2px); } .ad-stats button:active { transform: scale(.98); }
-.ad-stats b { display: block; font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; } .ad-stats span { color: var(--muted-foreground); font-size: .8rem; }
 .ad-content { padding: 1.5rem 1.25rem calc(env(safe-area-inset-bottom) + 7.500rem); animation: oz-fade .32s ease-out backwards; }
 
 .ad-links { display: grid; gap: .2rem; } .oz-drawer .ad-links { padding: 1rem .75rem; }
@@ -48,7 +45,7 @@
 .ad-modal { position: fixed; z-index: 130; inset: 0; display: grid; overflow-y: auto; place-items: center; padding: 1rem; } .ad-dialog { position: relative; width: 100%; max-width: 27rem; padding: 1.6rem; } .ad-dialog h2 { margin: 0; padding-right: 3rem; } .ad-dialog > p { margin-top: .6rem; color: var(--muted-foreground); font-size: .92rem; line-height: 1.55; overflow-wrap: anywhere; } .ad-dialog .oz-x { position: absolute; top: 1.1rem; right: 1.1rem; } .ad-dialog textarea { margin-top: 1.1rem; padding: .9rem 1.2rem; resize: vertical; } .ad-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; margin-top: 1.35rem; } .ad-dialog-actions button { min-height: 3.200rem; padding-inline: 1rem; }
 
 @media (min-width: 640px) {
-  .ad-hero { padding-inline: 2rem; } .ad-content { padding-inline: 2rem; } .ad-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } .ad-actions > * { flex: 0 1 auto; min-width: 10rem; } .ad-maps { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  .ad-hero { padding-inline: 2rem; } .ad-content { padding-inline: 2rem; } .ad-actions > * { flex: 0 1 auto; min-width: 10rem; } .ad-maps { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
 }
 @media (min-width: 760px) { .ad-list.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1024px) {
@@ -96,3 +93,6 @@
 .ad-stars { display: flex; gap: .2rem; } .ad-stars svg { width: 1.15rem; height: 1.15rem; color: var(--border); } .ad-stars .is-on { fill: var(--primary); color: var(--primary); } .ad-message { white-space: pre-wrap; } .ad-reply { display: grid; gap: .3rem; padding: .9rem 1.1rem; border-radius: 1.1rem; background: var(--oz-soft); font-size: .92rem; line-height: 1.5; } .ad-reply p { white-space: pre-wrap; overflow-wrap: anywhere; } .ad-answer { display: grid; gap: .8rem; } .ad-answer textarea { min-height: 7rem; padding-block: .8rem; resize: vertical; }
 .ad-event-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin-bottom: 1.1rem; } .ad-event-stats li { padding: .95rem 1.1rem; border: 1px solid var(--border); border-radius: 1.25rem; background: #fff; } .ad-event-stats b { display: block; font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; } .ad-event-stats span { color: var(--muted-foreground); font-size: .8rem; }
 @media (min-width: 760px) { .ad-event-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ad-todo { display: grid; gap: .7rem; margin-bottom: 1.6rem; } @media (min-width: 760px) { .ad-todo { grid-template-columns: 1fr 1fr; } }
+.ad-todo button { display: flex; align-items: center; gap: 1rem; width: 100%; padding: .95rem 1.1rem; border: 1px solid var(--border); border-radius: 1.25rem; background: var(--card); color: var(--foreground); text-align: left; transition: transform .2s var(--oz-ease); } .ad-todo button:hover { transform: translateY(-2px); }
+.ad-todo b { min-width: 2rem; color: var(--primary); font-size: 1.7rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; } .ad-todo span { flex: 1; min-width: 0; } .ad-todo strong, .ad-todo small { display: block; } .ad-todo small { color: var(--muted-foreground); font-size: .82rem; } .ad-todo svg { width: 1.1rem; height: 1.1rem; flex: none; }

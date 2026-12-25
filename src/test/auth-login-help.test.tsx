@@ -106,6 +106,20 @@ describe("HUNGRY Z authentication", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Thank you for registering with HUNGRY Z! A confirmation email has been sent to your registered email address. Please check your Inbox. If you cannot find it, kindly check your Spam or Junk folder.");
   });
 
+  it("opens the app at once when the new account is already signed in", async () => {
+    signUp.mockResolvedValue({ data: { user: { id: "new-user-id" }, session: { access_token: "t" } }, error: null });
+    signOut.mockClear(); navigate.mockClear();
+    render(<SignupForm language="en" onDone={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText("Full name"), { target: { value: "Asha Student" } });
+    fireEvent.change(screen.getByPlaceholderText("Registration number"), { target: { value: "REG123" } });
+    fireEvent.change(screen.getByPlaceholderText("Email"), { target: { value: "asha@example.com" } });
+    fireEvent.change(screen.getByPlaceholderText("Password (8+ characters)"), { target: { value: "longpassword" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/app", search: {}, replace: true }));
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
   it("reports successful account creation honestly when confirmation email delivery is not confirmed", async () => {
     signUp.mockResolvedValue({ data: { user: { id: "new-faculty-id" }, session: null }, error: null });
     registrationConfirmation.mockResolvedValue({ sent: false });

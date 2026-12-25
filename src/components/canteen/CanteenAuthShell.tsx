@@ -12,7 +12,7 @@ const POINTS = [
 ] as const;
 
 function Brand({ home }: { home: boolean }) {
-  return <div className="co-brand"><img src="/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" alt="" /><span><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span>{home && <a href="/" aria-label="HUNGRY Z home" />}</div>;
+  return <div className="co-brand"><img src="/hungryz-canteen-logo.webp" alt="" /><span><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span>{home && <a href="/" aria-label="HUNGRY Z home" />}</div>;
 }
 
 /** Shared page frame for canteen registration, owner login and account-status messages. */

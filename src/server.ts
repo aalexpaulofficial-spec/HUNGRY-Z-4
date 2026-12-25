@@ -47,12 +47,24 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+/** Browser protection on the live site. Not set elsewhere, so previews can still be shown inside an editor. */
+export function withSecurityHeaders(request: Request, response: Response): Response {
+  if (!/(^|\.)hungryz\.in$/.test(new URL(request.url).hostname)) return response;
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "SAMEORIGIN");
+  headers.set("Content-Security-Policy", "frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(self), geolocation=(self), microphone=()");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response, request);
+      return withSecurityHeaders(request, await normalizeCatastrophicSsrResponse(response, request));
     } catch (error) {
       console.error(error);
       await alertServerError(request, error);

@@ -926,3 +926,4 @@ body.hz-owner-auth .back-btn-float { position: absolute; top: 26px; right: 28px;
 .co-scan { width: 100%; aspect-ratio: 1; border-radius: 8px; background: #000; object-fit: cover; }
 .co-scan-open { width: 100%; min-height: 48px; }
 @media (min-width: 640px) { .co-scan-open { width: auto; justify-self: start; } }
+.co-undo { min-height: 2.75rem; padding: 0 .9rem; font-size: 1rem; font-weight: 700; }

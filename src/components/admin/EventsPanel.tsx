@@ -7,6 +7,7 @@ import { formatEventDate } from "@/lib/faculty-event-serial";
 import { formatEventTime } from "@/lib/faculty-event-flow";
 import { listAdminEvents, type AdminEvent } from "@/lib/hungry.functions";
 import { cn } from "@/lib/utils";
+import { FacultyApprovals } from "@/components/admin/FacultyApprovals";
 import { Empty, Facts, Loading, SearchBox, Status, useSearch, when } from "@/components/admin/AdminKit";
 
 type Stage = "waiting" | "open" | "completed" | "ended";
@@ -35,6 +36,7 @@ export function EventsPanel({ version }: { version: number }) {
 
   return (
     <>
+      <FacultyApprovals version={version} />
       <ul className="ad-event-stats" aria-label="Events now">
         {([["Open now", open.length], ["In discussion", all.filter((row) => stageOf(row) === "waiting").length], ["Tokens given", sum("given")], ["Tokens served", sum("served")]] as const).map(([label, value]) => <li key={label}><b>{rows ? value : "–"}</b><span>{label}</span></li>)}
       </ul>

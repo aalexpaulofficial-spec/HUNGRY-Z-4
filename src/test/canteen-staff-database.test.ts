@@ -35,7 +35,11 @@ async function order({ counter = "Counter 1", at = canteen, status = "placed", p
 }
 const collect = (w: Worker, id: string, pickup = "4185", paid = false) => fails(`SELECT hungry_staff_collect_order($1,$2,$3,$4,$5)`, [w.user, w.session, id, pickup, paid]);
 /** An older file that runs again brings back its older rules, so the newest one has to follow it. */
-const latestRules = async () => { for (const file of ["0057_simpler_ordering", "0058_ready_and_collect_times", "0059_late_food_choice"]) await db.exec(readFileSync(path.resolve(__dirname, `../../drizzle/migrations/${file}.sql`), "utf8")); };
+const latestRules = async () => {
+  // 0058 looks for its own sentence, which 0060 replaced.
+  await db.exec(`DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('hz_notify_order_change()'::regprocedure), 'If you are late, it waits for you until the canteen closes.', 'After that the order closes, without an automatic refund.'); END $x$`);
+  for (const file of ["0057_simpler_ordering", "0058_ready_and_collect_times", "0059_late_food_choice", "0060_ten_out_of_ten"]) await db.exec(readFileSync(path.resolve(__dirname, `../../drizzle/migrations/${file}.sql`), "utf8"));
+};
 /** Runs a query exactly as that signed-in browser would. */
 async function as(who: string, session: string, sql: string, args: unknown[] = []) {
   await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub = '${who}'; SET request.jwt.claims = '${JSON.stringify({ sub: who, session_id: session })}';`);

@@ -152,8 +152,8 @@ export function orderCountdownEnd(o: { status: string; preparing_started_at?: st
 }
 
 /**
- * The customer must collect within this time after the canteen tapped Ready. Then the database closes the order (collect_by).
- * If nobody tapped Ready, collect_by is empty and the order waits, marked late, until the canteen closes.
+ * The customer should collect within this time after the canteen tapped Ready. After it the order is marked late, but it can
+ * still be collected until the canteen closes. Then the database ends it as uncollected.
  */
 export const COLLECT_SECONDS = 600;
 /** Seconds left to collect food that is ready, 0 when the customer is late, or null while it is not ready. */
@@ -195,6 +195,10 @@ export function mergeLines(lines: { id: string; qty: number }[]): { id: string; 
   return [...m.entries()].map(([id, qty]) => ({ id, qty }));
 }
 
+/** Ready can be taken back this long after the tap. The database allows a little more, for slow connections. */
+export const UNDO_READY_SECONDS = 30;
+export const UNDO_TOO_LATE = "It is too late to undo this. Please tell the customer at the counter.";
+
 const SQL_ERRORS: Record<string, string> = {
   invalid_order_type: "Choose dine-in or parcel.",
   invalid_payment_method: "Choose a payment method.",
@@ -215,6 +219,7 @@ const SQL_ERRORS: Record<string, string> = {
   not_counter_order: "This order is paid online, not at the counter.",
   order_closed: "This order was already cancelled, so its payment can't be confirmed. Ask the customer to order again.",
   payment_needed: "Confirm the counter payment first.",
+  undo_too_late: UNDO_TOO_LATE,
   not_preparing: "This order was just updated. Refresh and try again.",
 };
 

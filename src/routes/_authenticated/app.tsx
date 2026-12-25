@@ -601,7 +601,7 @@ function OrderingApp() {
   }
 
   async function signOut() {
-    clearSessionState("hungry-student-dashboard-tab", "hungry-student-dashboard-cart", "hungry-student-dashboard-order");
+    clearSessionState("hungry-student-dashboard-tab", "hungry-student-dashboard-cart", "hungry-student-dashboard-order", "hungry-student-dashboard-checkout");
     if (isInstalledMobileStudentApp()) resetStudentIntro();
     await supabase.auth.signOut({ scope: "local" });
     navigate({ to: "/auth", replace: true });
@@ -908,16 +908,19 @@ function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () =>
         <h1 className="fx-auth-title">Hi <span data-no-translate>{name.split(" ")[0]}</span>, enter your campus code</h1>
         <p className="fx-auth-sub">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
         <CodeEntry onJoined={onJoined} />
+        <PublicCanteens title="Or choose a public canteen" onJoined={onJoined} />
       </AuthFrame>
     </div>
   );
 }
 
-function SwitchCampus({ current, onJoined, onBack }: { current: Canteen; onJoined: () => void; onBack: () => void }) {
+/** Every public canteen, with one tap to join. Shows nothing when there is none. */
+function PublicCanteens({ title, except, onJoined }: { title: string; except?: string; onJoined: () => void }) {
   const list = useServerFn(listPublicCanteens);
   const joinPublic = useServerFn(joinPublicCanteen);
   const [pub, setPub] = useState<{ id: string; name: string; university_name: string; campus_location: string }[]>([]);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   // Private and maintenance canteens leave this list, and newly public ones appear, while the page is open.
   useEffect(() => {
     const load = () => { if (document.visibilityState === "visible") list().then(setPub).catch(() => {}); };
@@ -926,6 +929,43 @@ function SwitchCampus({ current, onJoined, onBack }: { current: Canteen; onJoine
     document.addEventListener("visibilitychange", load);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", load); };
   }, [list]);
+  async function join(id: string) {
+    setErr("");
+    setBusy(true);
+    try {
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) throw new Error("Your session has expired. Please sign in again.");
+      await joinPublic({ data: { id, accessToken: session.access_token } });
+      onJoined();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not switch");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const shown = pub.filter((p) => p.id !== except);
+  if (!shown.length) return null;
+  return (
+    <>
+      <p className="fx-h">{title}</p>
+      <div className="space-y-2">
+        {shown.map((p) => (
+          <button key={p.id} type="button" disabled={busy} onClick={() => void join(p.id)} className="rd-option">
+            <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p data-no-translate className="truncate text-sm font-semibold">{p.name}</p>
+              <p data-no-translate className="truncate text-xs text-muted-foreground">{p.university_name} · {p.campus_location}</p>
+            </div>
+            <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      {err && <p className="rd-form-error mt-3" role="alert">{err}</p>}
+    </>
+  );
+}
+
+function SwitchCampus({ current, onJoined, onBack }: { current: Canteen; onJoined: () => void; onBack: () => void }) {
   return (
     <div className="fx-order">
       <PageHead title="Switch Canteen" onBack={onBack} />
@@ -941,38 +981,7 @@ function SwitchCampus({ current, onJoined, onBack }: { current: Canteen; onJoine
       </div>
       <p className="fx-h">Enter another approved code</p>
       <CodeEntry onJoined={onJoined} cta="Switch canteen" />
-      {pub.filter((p) => p.id !== current.id).length > 0 && (
-        <>
-          <p className="fx-h">Public canteens</p>
-          <div className="space-y-2">
-            {pub.filter((p) => p.id !== current.id).map((p) => (
-              <button
-                key={p.id}
-                onClick={async () => {
-                  setErr("");
-                  try {
-                    const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-                    if (sessionError || !session?.access_token) throw new Error("Your session has expired. Please sign in again.");
-                    await joinPublic({ data: { id: p.id, accessToken: session.access_token } });
-                    onJoined();
-                  } catch (e) {
-                    setErr(e instanceof Error ? e.message : "Could not switch");
-                  }
-                }}
-                className="rd-option"
-              >
-                <span className="rd-canteen-pin"><Store className="h-4 w-4" /></span>
-                <div className="min-w-0 flex-1">
-                  <p data-no-translate className="truncate text-sm font-semibold">{p.name}</p>
-                  <p data-no-translate className="truncate text-xs text-muted-foreground">{p.university_name} · {p.campus_location}</p>
-                </div>
-                <ChevronRight className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          {err && <p className="rd-form-error mt-3" role="alert">{err}</p>}
-        </>
-      )}
+      <PublicCanteens title="Public canteens" except={current.id} onJoined={onJoined} />
       </div>
     </div>
   );
@@ -1379,6 +1388,9 @@ function useRazorpayPay() {
   );
 }
 
+type LastChoice = { orderType: OrderType; method: PaymentMethod };
+const isLastChoice = (value: unknown): value is LastChoice | null => value === null || (["dine_in", "parcel"].includes((value as LastChoice)?.orderType) && ["razorpay", "counter"].includes((value as LastChoice)?.method));
+
 function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocked, planNote, onNeedSubscription, canteen, onAdd, onPlaced, onPaymentStarting, onClose }: { cart: CartLine[]; subtotal: number; ordering: boolean; canteen: Canteen; closedMessage: string; subscribed: boolean; unlocked: boolean; planNote: React.ReactNode; onNeedSubscription: () => void; onAdd: (i: MenuItem, d: number) => void; onPlaced: (id: string, message?: string) => void; onPaymentStarting: (id: string) => void; onClose: () => void }) {
   const [step, setStep] = useState<"products" | "purchase">("products");
   const [priceOpen, setPriceOpen] = useState(false);
@@ -1391,7 +1403,9 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [cfg, setCfg] = useState<{ onlineEnabled: boolean; testMode: boolean } | null>(null);
-  const [orderType, setOrderType] = useState<OrderType>("dine_in");
+  // What the customer chose last time is chosen again.
+  const [last, setLast] = useSessionState<LastChoice | null>("hungry-student-dashboard-checkout", null, isLastChoice);
+  const [orderType, setOrderType] = useState<OrderType>(last?.orderType ?? "dine_in");
   const [method, setMethod] = useState<PaymentMethod>("counter");
   const [couponInput, setCouponInput] = useState("");
   const [applied, setApplied] = useState<{ code: string; description: string; discount: number } | null>(null);
@@ -1406,9 +1420,10 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
     cfgFn()
       .then((c) => {
         setCfg(c);
-        if (c.onlineEnabled) setMethod("razorpay");
+        if (c.onlineEnabled && last?.method !== "counter") setMethod("razorpay");
       })
       .catch(() => setCfg({ onlineEnabled: false, testMode: false }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cfgFn]);
 
   // Keep the selected payment method when switching between dine-in and parcel.
@@ -1468,6 +1483,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
     setBusy(true);
     try {
       const r = await place({ data: { lines, orderType, paymentMethod: method, couponCode: applied?.code ?? null, idempotencyKey: idemKey, parcelCharge } });
+      setLast({ orderType, method });
       // A counter order opens its own page with the amount, the counter and the time left to pay.
       if (!r.payment) return onPlaced(r.orderId);
       onPaymentStarting(r.orderId);
@@ -1489,7 +1505,6 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
       <Row k="Product Price" v={`₹${subtotal}`} />
       {discount > 0 && <Row k="Coupon discount" v={`−₹${discount}`} />}
       {orderType === "parcel" && <Row k="Parcel Packaging Charge" v={`₹${parcelCharge}`} />}
-      <Row k="Platform Fee" v="₹0" />
       <Row k="Total Amount" v={`₹${total}`} bold />
     </div>
   );
@@ -1676,7 +1691,7 @@ function OrderTimePill({ order }: { order: Order }) {
   const remaining = customerCountdownEnd(order) - now;
   const late = lateFood(order, now);
   if (late && late.phase !== "more-time") return <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" />{late.left ? <><span>A little longer</span> <span data-no-translate>{clockText(late.left)}</span></> : "Your food is late"}</span>;
-  if (remaining <= 0) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Almost ready</span>;
+  if (remaining <= 0) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Preparing</span>;
   return <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" />{formatCountdown(remaining)}</span>;
 }
 
@@ -1791,7 +1806,7 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
   const now = useNowTicker(counting || order.status === "ready");
   const totalMs = (Math.max(1, Number(order.prep_minutes) || 1) + Math.max(0, Number(order.prep_delay_minutes) || 0)) * 60_000;
   const remaining = end - now;
-  // Only the canteen says that the food is ready. When the estimate is over the food is almost ready.
+  // Only the canteen says that the food is ready. When the estimate is over, 10 more minutes run.
   const timeUp = order.status === "ready";
   const almost = counting && remaining <= 0;
   // Nobody tapped Ready in time: extra minutes first, then the customer's choice (LateChoice below).
@@ -1822,20 +1837,19 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
           {timeUp ? <Check strokeWidth={3} /> : <ChefHat />}
         </span>
         <div>
-          <p>{late ? "Collection time is over" : timeUp ? "Food ready. Collect within" : slow ? slow.phase === "choose" ? "Sorry, your food is late" : slow.phase === "waiting" ? "Thank you for waiting" : "A little longer" : almost ? "Finishing your food" : "Estimated time"}</p>
-          <b role="timer" aria-live="off">{late ? "Collect now" : timeUp ? clockText(collectLeft) : slow ? slow.left ? clockText(slow.left) : "Please choose" : almost ? "Almost ready" : formatCountdown(remaining)}</b>
+          <p>{late ? "You can still collect it" : timeUp ? "Food ready. Collect within" : slow ? slow.phase === "choose" ? "Sorry, your food is late" : slow.phase === "waiting" ? "Thank you for waiting" : "A little longer" : almost ? "Order status" : "Estimated time"}</p>
+          <b role="timer" aria-live="off">{late ? "Collect now" : timeUp ? clockText(collectLeft) : slow ? slow.left ? clockText(slow.left) : "Please choose" : almost ? "Preparing" : formatCountdown(remaining)}</b>
         </div>
       </div>
       <p className="oz-track-note" role={timeUp ? "status" : undefined}>
         {late
-          ? order.collect_by ? <><b>Your order is closing now</b> <span>The 10 minutes to collect it are over.</span></>
-            : <><b>Your order is still waiting</b> <span>Please collect it now, before the canteen closes. Show your pickup code at</span> <strong data-no-translate>{counter}</strong>.</>
+          ? <><b>Your order is still waiting</b> <span>Please collect it now, before the canteen closes. Show your pickup code at</span> <strong data-no-translate>{counter}</strong>.</>
           : timeUp
-          ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.{order.collect_by && <> <span>After this time the order closes, without an automatic refund.</span></>}</>
+          ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.{order.collect_by && <> <span>If you are late, it waits for you until the canteen closes.</span></>}</>
           : slow ? slow.phase === "choose"
             ? <><b>Your food is still not ready</b> <span>Please choose below what you want to do.</span></>
             : <><b>Your food is taking a little longer</b> <span>We asked the canteen. We’ll tell you the moment it is ready.</span></>
-          : almost ? <><b>Your food is almost ready</b> <span>The canteen will tell you the moment you can collect it.</span></>
+          : almost ? <><b>Preparing your food</b> <span>The canteen will tell you the moment you can collect it.</span></>
           : <><b>Preparing your food</b> Ready by about <strong>{readyTime}</strong> IST. We’ll notify you when it’s time to collect.</>}
         {!timeUp && !almost && delayed > 0 && <em role="status">The canteen added {delayed} min — your food needs a little more time.</em>}
       </p>
@@ -1918,8 +1932,10 @@ function OrderConfirmedSummary({ order }: { order: Order }) {
   const now = useNowTicker(counting || order.status === "ready");
   const left = Math.max(0, Math.ceil((customerCountdownEnd(order) - now) / 1000));
   const collectLeft = collectSecondsLeft(order, now);
+  const late = lateFood(order, now);
   const [label, value, clock] = counting && left > 0 ? ["Ready in", clockText(left), true]
-    : counting ? ["Order status", "Almost ready", false]
+    : late?.left ? ["A little longer", clockText(late.left), true]
+    : counting ? ["Order status", late ? "Your food is late" : "Preparing", false]
     : collectLeft ? ["Collect within", clockText(collectLeft), true]
     : ["Order status", collectLeft === 0 ? "Collect now" : ORDER_LABELS[displayedCustomerOrderStatus(order)] ?? "In progress", false];
   return (
@@ -2208,7 +2224,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           {uncollected && (
             <div className="rd-warn text-sm">
               <p className="font-semibold">Order Not Collected</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{order.collect_by ? "This order was closed because it was not collected within 10 minutes." : "This order was not collected before the canteen closed."}</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">This order was not collected before the canteen closed.</p>
             </div>
           )}
           {noticeBox}

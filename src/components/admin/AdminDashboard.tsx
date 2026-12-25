@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, CalendarDays, ClipboardCheck, ClipboardList, CreditCard, Globe, LogOut, Mail, MapPin, MessageSquare, Store, Ticket, Users, X, type LucideIcon } from "lucide-react";
+import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, CalendarDays, ClipboardCheck, ClipboardList, CreditCard, Globe, LayoutDashboard, LogOut, Mail, MapPin, MessageSquare, Store, Ticket, Users, X, type LucideIcon } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { BackButton, useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
@@ -8,13 +8,15 @@ import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { TapRipple } from "@/components/foodexa/UserKit";
 import { AccountsPanel, SubscriptionsPanel } from "@/components/admin/BusinessPanels";
 import { StaffAccountsPanel } from "@/components/admin/StaffAccountsPanel";
+import { TodayPanel } from "@/components/admin/TodayPanel";
 import { EventsPanel } from "@/components/admin/EventsPanel";
 import { SupportPanel } from "@/components/admin/SupportPanel";
 import { ActivityPanel } from "@/components/admin/ActivityPanel";
 import { ApplicationsPanel, CanteensPanel, CouponsPanel, EmailLogPanel, LocationRequestsPanel, PaymentsPanel, RefundsPanel, type Application, type Canteen } from "@/components/admin/AdminPanels";
 
-type Tab = "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts" | "staff" | "events" | "support";
+type Tab = "today" | "activity" | "pending" | "reviewed" | "canteens" | "locations" | "refunds" | "coupons" | "payments" | "emails" | "subscriptions" | "accounts" | "staff" | "events" | "support";
 const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideIcon }[] = [
+  { id: "today", label: "Today", title: "Today", text: "What needs you, and how orders are going.", icon: LayoutDashboard },
   { id: "pending", label: "Applications", title: "Canteen applications", text: "Review each canteen before it can take orders.", icon: ClipboardList },
   { id: "reviewed", label: "Reviewed", title: "Reviewed applications", text: "Applications you approved or rejected.", icon: ClipboardCheck },
   { id: "canteens", label: "Canteens", title: "Canteens", text: "Visibility and owner access for approved canteens.", icon: Store },
@@ -30,10 +32,10 @@ const TABS: { id: Tab; label: string; title: string; text: string; icon: LucideI
   { id: "payments", label: "Payments", title: "Payments", text: "The latest 200 online payments.", icon: CreditCard },
   { id: "emails", label: "Email log", title: "Email log", text: "The latest 200 emails HUNGRY Z sent.", icon: Mail },
 ];
-const BOTTOM: Tab[] = ["pending", "canteens", "locations", "refunds"];
+const BOTTOM: Tab[] = ["today", "pending", "canteens", "refunds"];
 
 export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOut: () => void }) {
-  const [tab, setTab] = useSessionState<Tab>("hungry-admin-dashboard-tab", "pending");
+  const [tab, setTab] = useSessionState<Tab>("hungry-admin-dashboard-page", "today");
   const [menu, setMenu] = useState(false);
   const [apps, setApps] = useState<Application[] | null>(null);
   const [canteens, setCanteens] = useState<Canteen[] | null>(null);
@@ -51,7 +53,7 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   const [loadError, setLoadError] = useState(false);
   // Goes up whenever something new is recorded, so the open page reloads what it shows.
   const [version, setVersion] = useState(0);
-  useBackStep(tab !== "pending", () => setTab("pending"));
+  useBackStep(tab !== "today", () => setTab("today"));
   useBackStep(menu, () => setMenu(false));
 
   const load = useCallback(async () => {
@@ -103,13 +105,6 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
     </ul>
   );
   const leave = <div className="ad-leave"><a href="/"><Globe aria-hidden="true" />View website</a><button type="button" onClick={onSignOut}><LogOut aria-hidden="true" />Log out</button></div>;
-  const stats = [
-    { id: "pending" as const, value: apps ? counts.pending : null, label: "To review" },
-    { id: "locations" as const, value: apps ? waiting.locations : null, label: "Location changes" },
-    { id: "refunds" as const, value: apps ? waiting.refunds : null, label: "Refund requests" },
-    { id: "canteens" as const, value: canteens?.length ?? null, label: "Canteens" },
-  ];
-
   return (
     <div className="oz-page ad">
       <TapRipple />
@@ -123,17 +118,17 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
         <section className="ad-hero">
           <div className="ad-bar">
             <button type="button" className="oz-round is-glass ad-menu" aria-label="Open menu" aria-haspopup="dialog" onClick={() => setMenu(true)}><AlignLeft aria-hidden="true" /></button>
-            {tab !== "pending" && <span className="ad-back"><BackButton inline /></span>}
+            {tab !== "today" && <span className="ad-back"><BackButton inline /></span>}
             <span className="ad-bar-title">HUNGRY Z Admin</span>
             <span className="oz-bell"><NotificationBell userId={userId} appearance="customer" /></span>
           </div>
           <div key={tab} className="ad-hero-copy"><h1 className="oz-display">{current.title}</h1><p>{current.text}</p></div>
-          {tab === "pending" && <ul className="ad-stats">{stats.map((s) => <li key={s.id}><button type="button" onClick={() => open(s.id)}><b>{s.value ?? "–"}</b><span>{s.label}</span></button></li>)}</ul>}
         </section>
 
         <main key={tab} className="ad-content">
           {loadError && <p role="alert" className="rd-notice ad-notice">Some admin data could not be loaded. <button type="button" onClick={() => void load()}>Try again</button></p>}
-          {tab === "locations" ? <LocationRequestsPanel onReviewed={load} />
+          {tab === "today" ? <TodayPanel version={version} waiting={apps && { pending: counts.pending ?? 0, ...waiting }} onOpen={open} />
+            : tab === "locations" ? <LocationRequestsPanel onReviewed={load} />
             : tab === "refunds" ? <RefundsPanel onChanged={load} invoice={refundFor} />
             : tab === "support" ? <SupportPanel version={version} onChanged={load} />
             : tab === "coupons" ? <CouponsPanel canteens={canteens ?? []} />

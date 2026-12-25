@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   enroll: vi.fn(), unenroll: vi.fn(), verify: vi.fn(),
 }));
 
-vi.mock("@tanstack/react-start", () => ({ useServerFn: () => vi.fn() }));
+vi.mock("@tanstack/react-start", () => { const call = async () => null; return { useServerFn: () => call }; });
 vi.mock("@tanstack/react-router", async () => {
   const React = await import("react");
   return {
@@ -49,6 +49,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 vi.mock("@/lib/hungry.functions", () => ({
   reviewCanteenLocationChange: vi.fn(),
+  getAdminToday: vi.fn(async () => ({ orders: 0, money: 0, collected: 0, uncollected: 0, preparing: 0, ready: 0, late: 0, faculty: 0 })),
   approveApplication: vi.fn(),
   issueCanteenOwnerCredentials: vi.fn(),
   approveRefund: vi.fn(),
@@ -119,7 +120,7 @@ describe("admin login flow", () => {
 
     expect(await screen.findByText("Wrong email or password.")).toBeInTheDocument();
     expect(mocks.rpc).not.toHaveBeenCalled();
-    expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today" })).not.toBeInTheDocument();
   });
 
   it("turns away an account without the admin role and signs it out again", async () => {
@@ -131,7 +132,7 @@ describe("admin login flow", () => {
     expect(await screen.findByText(/password is correct, but this account does not have the Admin role/)).toBeInTheDocument();
     expect(mocks.rpc).toHaveBeenCalledWith("has_role", { _user_id: "student", _role: "admin" });
     expect(mocks.signOut).toHaveBeenCalledWith({ scope: "local" });
-    expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today" })).not.toBeInTheDocument();
   });
 
   it("opens the dashboard after Supabase sign-in and the role check", async () => {
@@ -142,7 +143,7 @@ describe("admin login flow", () => {
     render(<AdminPage />);
     await submitLogin();
 
-    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
     expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "test-admin@example.invalid", password: "test-only-password" });
     await waitFor(() => expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1));
   });
@@ -162,10 +163,10 @@ describe("admin login flow", () => {
     mocks.verify.mockResolvedValueOnce({ error: { code: "mfa_verification_failed", message: "Invalid TOTP code entered" } });
     typeCode("111111");
     expect(await screen.findByText(/Wrong code/)).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today" })).not.toBeInTheDocument();
     mocks.verify.mockImplementation(async () => { mocks.level = { currentLevel: "aal2", nextLevel: "aal2" }; return { error: null }; });
     typeCode("222222");
-    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
     expect(mocks.verify).toHaveBeenLastCalledWith({ factorId: "f1", code: "222222" });
   });
 
@@ -185,7 +186,7 @@ describe("admin login flow", () => {
     expect(await screen.findByText("TESTSECRET")).toBeInTheDocument();
     expect(mocks.unenroll).toHaveBeenCalledWith({ factorId: "old" });
     fireEvent.click(screen.getByRole("button", { name: "Do this later" }));
-    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
   });
 
   it("never locks an admin out when two-step login can't be set up", async () => {
@@ -195,7 +196,7 @@ describe("admin login flow", () => {
     render(<AdminPage />);
     await submitLogin();
     fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
   });
 
   it("says which account is already signed in instead of blaming the password", async () => {

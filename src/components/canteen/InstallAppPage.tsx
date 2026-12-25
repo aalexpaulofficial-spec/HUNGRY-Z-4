@@ -15,7 +15,7 @@ import {
 
 const APPS = {
   canteen: {
-    name: "Canteen Dashboard", logo: "/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png", manifest: "manifest-canteen", open: "/canteen?hungry_app=canteen",
+    name: "Canteen Dashboard", logo: "/hungryz-canteen-logo.webp", manifest: "manifest-canteen", open: "/canteen?hungry_app=canteen",
     eyebrow: "ARE YOU A CANTEEN OWNER?", text: "Manage your canteen menu, orders and daily operations with HUNGRY Z.",
     points: [[Utensils, "Manage Menu"], [ClipboardList, "Track Orders"], [ChartNoAxesColumnIncreasing, "Canteen Insights"]] as const,
     install: "Install Canteen Dashboard", after: "After installation, open HUNGRY Z Canteen Dashboard from your home screen and sign in with your owner ID and password code.",

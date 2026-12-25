@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), setSession: vi.fn(),
+  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), undo: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), setSession: vi.fn(),
   elsewhere: [] as { counter: string; count: number }[],
   tables: {} as Record<string, unknown[]>, handlers: [] as { table: string; run: (payload: unknown) => void }[],
 }));
@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
   loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect, staffCollectEventToken: m.serve, getStaffEvents: async () => m.events,
   getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
-  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
+  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
 }));
 vi.mock("@/lib/hungry.functions", () => new Proxy({ syncDueOrders: vi.fn(async () => ({})) } as Record<string, unknown>, {
   get: (target, key) => key === "then" ? undefined : target[key as string] ?? vi.fn(), has: () => true,
@@ -176,6 +176,19 @@ describe("staff dashboard", () => {
     expect(m.handlers.some((h) => h.table === "orders")).toBe(false);
   });
 
+  it("shows the same 10-minute countdown as the customer after the food time", async () => {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(3) }] };
+    board();
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    expect(await screen.findByText("Tap Ready within")).toBeInTheDocument();
+    expect(screen.getByRole("timer").textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
+    m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(15), late_since: ago(4), wait_until: ago(-7) }] };
+    await signal();
+    expect(await screen.findByText("Customer is waiting")).toBeInTheDocument();
+    expect(screen.getByRole("timer").textContent).toMatch(/^0(7:0[01]|6:5\d)$/);
+  });
+
   it("marks an order ready with one tap, and only then lists it for collection", async () => {
     // The time is long over, but the kitchen has not said it is ready.
     m.tables = { orders: [{ ...cooking, preparing_started_at: new Date(Date.now() - 3_600_000).toISOString() }] };
@@ -189,6 +202,13 @@ describe("staff dashboard", () => {
     expect(m.ready).toHaveBeenCalledWith({ data: { orderId: order.id } });
     fireEvent.click(screen.getByRole("button", { name: /Awaiting Collection/ }));
     expect(await screen.findByText("HG-AB5")).toBeInTheDocument();
+    // Tapped by mistake: one tap takes it back.
+    m.undo.mockImplementation(async () => { m.tables = { orders: [cooking] }; return { ok: true }; });
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByText("HG-AB5 is not ready any more. The customer has been told.")).toBeInTheDocument();
+    expect(m.undo).toHaveBeenCalledWith({ data: { orderId: order.id } });
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("HG-AB5")).not.toBeInTheDocument());
   });
 
   it("confirms a counter payment only for staff the owner chose, after asking", async () => {

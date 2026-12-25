@@ -126,6 +126,7 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
   const [showPassword, setShowPassword] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [legalPage, setLegalPage] = useState<"privacy" | "terms" | null>(null);
+  const navigate = useNavigate();
   const welcome = useServerFn(ensureWelcomeEmail);
   const registrationConfirmation = useServerFn(sendRegistrationConfirmation);
 
@@ -185,9 +186,13 @@ export function SignupForm({ onDone, orderId, language }: { onDone: () => void; 
       confirmationSent = false;
     }
     // The existing welcome email remains tied to the first authenticated session.
-    if (signed.session) await welcome().catch(() => {});
+    if (signed.session) {
+      await welcome().catch(() => {});
+      // Already signed in: the app opens, with no second login.
+      navigate({ to: "/app", search: orderId ? { orderId } : {}, replace: true });
+      return;
+    }
     setBusy(false);
-    await supabase.auth.signOut({ scope: "local" });
     setSent({ email: v.email, confirmationSent });
   }
 

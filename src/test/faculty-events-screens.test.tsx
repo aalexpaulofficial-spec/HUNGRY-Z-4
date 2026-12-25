@@ -9,8 +9,8 @@ vi.mock("@tanstack/react-start", async (original) => ({ ...(await original<objec
 vi.mock("@/lib/hungry.functions", () => Object.fromEntries([
   "cancelFacultyEventToken", "collectFacultyEventToken", "completeFacultyEvent", "createCanteenEvent", "createFacultyEvent", "deleteFacultyEvent", "distributeFacultyEventTokens", "listMyFacultyEventTokens",
   "publishFacultyEvent", "requestFacultyEventCapacity", "resolveAdditionalFacultyEventTokens", "resolveFacultyEventCapacity", "reviewFacultyEventQuotation", "reviewFacultyEventRequest", "submitFacultyEventQuotation",
-  "updateFacultyEvent", "updateFacultyEventLogo", "listPublishedFacultyEvents", "openFacultyEvent",
-].map((name) => [name, vi.fn(async () => ({}))])));
+  "updateFacultyEvent", "updateFacultyEventLogo", "listPublishedFacultyEvents", "openFacultyEvent", "askFacultyApproval", "getFacultyApproval",
+].map((name) => [name, vi.fn(async () => name === "getFacultyApproval" ? "approved" : ({}))])));
 vi.mock("@/components/foodexa/PublishedEventsTab", () => ({ PublishedEventsTab: () => <p>Published list</p> }));
 vi.mock("@/lib/use-faculty-events", () => ({ useFacultyEvents: () => ({ revision: 0 }) }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
@@ -61,6 +61,16 @@ describe("faculty side", () => {
     expect(within(screen.getByRole("navigation")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Create Event", "My Events", "Published Events", "My Tokens"]);
     press(/^College Festivals/);
     expect(screen.getByRole("button", { name: "Change the kind of event" })).toHaveTextContent("College Festivals");
+  });
+
+  it("asks HUNGRY Z for approval once before the first event", async () => {
+    vi.mocked(server.getFacultyApproval).mockResolvedValueOnce("none" as never);
+    vi.mocked(server.askFacultyApproval).mockResolvedValueOnce("waiting" as never);
+    vi.mocked(server.getFacultyApproval).mockResolvedValueOnce("waiting" as never);
+    faculty();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for approval" }));
+    expect(await screen.findByRole("heading", { name: "We are checking your account" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create an Event" })).not.toBeInTheDocument();
   });
 
   it("sends a request in three steps, keeps it on Back, and stops at what is missing", async () => {

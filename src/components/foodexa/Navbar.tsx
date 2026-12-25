@@ -33,7 +33,7 @@ export function Navbar() {
 
   const brand = (
     <>
-      <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" className="h-7 w-7 shrink-0 rounded-full object-contain shadow-[0_0_24px_-4px_var(--primary)]" />
+      <img src="/hungryz-logo-q.webp" alt="HUNGRY Z" className="h-7 w-7 shrink-0 rounded-full object-contain shadow-[0_0_24px_-4px_var(--primary)]" />
       <span
         aria-hidden={scrolled}
         data-brand-text

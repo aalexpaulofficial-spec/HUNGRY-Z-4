@@ -40,7 +40,7 @@ function StatusBar() {
 function Brand({ label = "HUNGRY Z" }: { label?: string }) {
   return (
     <div className="flex items-center gap-2">
-      <img src="/HUNGRY%20Z%20Q%20LOGO.png" alt="" className="h-5 w-5 rounded-md object-contain" />
+      <img src="/hungryz-logo-q.webp" alt="" className="h-5 w-5 rounded-md object-contain" />
       <span className="display text-[11px] tracking-[0.28em] text-foreground">{label}</span>
     </div>
   );

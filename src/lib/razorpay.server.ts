@@ -31,6 +31,8 @@ async function call<T>(method: "GET" | "POST", path: string, body?: unknown, ext
       ...extraHeaders,
     },
     body: body ? JSON.stringify(body) : null,
+    // Never leaves a customer waiting for ever. A timeout is not an answer from Razorpay, so nothing is assumed about the money.
+    signal: AbortSignal.timeout(12_000),
   });
   const text = await res.text();
   if (!res.ok) {

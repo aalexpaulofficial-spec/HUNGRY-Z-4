@@ -14,6 +14,7 @@ const user = async (email: string, meta: object) => (await q(`INSERT INTO auth.u
 const person = async (name: string, role: string, at: () => string) => {
   const id = await user(`${name}@x.com`, { role, full_name: name, registration_number: name, accepted_terms: true, terms_version: "2026-11-19-ai-15-order" });
   await q(`UPDATE profiles SET current_canteen_id=$2 WHERE id=$1`, [id, at()]);
+  if (role === "faculty") await q(`INSERT INTO faculty_approvals (user_id,status) VALUES ($1,'approved')`, [id]);
   return id;
 };
 type Event = { id: string; event_code: string };

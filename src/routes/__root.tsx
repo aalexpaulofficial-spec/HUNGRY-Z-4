@@ -84,7 +84,7 @@ const homeScreenApp = (matches: readonly { pathname: string; search: unknown }[]
   const path = page?.pathname.replace(/\/$/, "") ?? "";
   if (path === "/install/staff" || (path === "/canteen" && (page?.search as { login?: string }).login === "staff")) return { name: "HUNGRY Z Staff", icon: "/icons/staff-192.png" };
   if (path === "/install/canteen" || path === "/canteen") return { name: "HUNGRY Z Canteen", icon: "/icons/canteen-192.png" };
-  return { name: "HUNGRY Z", icon: "/HUNGRY%20Z%20Q%20LOGO.png" };
+  return { name: "HUNGRY Z", icon: "/hungryz-icon-192.png" };
 };
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -121,7 +121,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/HUNGRY%20Z%20Q%20LOGO.png", type: "image/png", sizes: "1254x1254" },
+      { rel: "icon", href: "/hungryz-icon-192.png", type: "image/png", sizes: "192x192" },
       { rel: "apple-touch-icon", href: homeScreenApp(matches).icon },
     ],
   }),

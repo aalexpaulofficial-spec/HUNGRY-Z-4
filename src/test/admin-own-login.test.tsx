@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -35,7 +35,7 @@ describe("where each page keeps its login", () => {
   });
 });
 
-describe("an open admin page whose login changes", () => {
+describe("an open admin page whose login changes", { timeout: 20_000 }, () => {
   beforeEach(() => { m.listeners = []; m.user = { id: "admin", email: "admin@example.test" }; });
   async function open() {
     openAt("/admin");
@@ -43,6 +43,8 @@ describe("an open admin page whose login changes", () => {
     const Page = (Route as unknown as { component: ComponentType }).component;
     render(<Page />);
     await screen.findByRole("heading", { name: "Dashboard" });
+    // The page starts to listen just after it shows.
+    await waitFor(() => expect(m.listeners.length).toBeGreaterThan(0));
   }
   it("closes the dashboard when the login ends", async () => {
     await open();

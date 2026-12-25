@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ list: vi.fn(), served: [] as unknown[] }));
+const m = vi.hoisted(() => ({ list: vi.fn(), faculty: vi.fn(async () => [] as unknown[]), decide: vi.fn(async () => ({ ok: true })), served: [] as unknown[] }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
-vi.mock("@/lib/hungry.functions", () => ({ listAdminEvents: m.list }));
+vi.mock("@/lib/hungry.functions", () => ({ listAdminEvents: m.list, listFacultyApprovals: m.faculty, decideFacultyApproval: m.decide }));
 vi.mock("@/integrations/supabase/client", () => {
   const q: Record<string, unknown> = { then: (done: (value: unknown) => unknown) => Promise.resolve({ data: m.served, error: null }).then(done) };
   for (const name of ["select", "eq", "order", "limit"]) q[name] = () => q;
@@ -29,6 +29,20 @@ it("shows admins what is open, how many tokens were served and by whom", async (
   expect(await screen.findByText("Token 0007 · Ravi · Counter 1")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "In discussion" }));
   expect(screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"))).toEqual(["Quiz"]);
+});
+
+it("lets an admin approve or reject a faculty member who is waiting", async () => {
+  m.list.mockResolvedValue([]);
+  const who = { user_id: "u", full_name: "Prof Rao", email: "rao@x.com", registration_number: "F1", canteen_name: "Main", university_name: "Uni", status: "waiting", requested_at: "2099-01-10T11:00:00Z", decided_at: null };
+  m.faculty.mockResolvedValueOnce([who]).mockResolvedValueOnce([{ ...who, status: "approved" }]);
+  render(<EventsPanel version={0} />);
+  expect(await screen.findByRole("heading", { name: "Faculty members waiting for approval" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("Faculty members (1)")).toBeInTheDocument();
+  expect(m.decide).toHaveBeenCalledWith({ data: { userId: "u", approve: true } });
+  fireEvent.click(screen.getByRole("button", { name: "Reject", hidden: true }));
+  expect(m.decide).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("Reject Prof Rao?");
 });
 
 it("says when the events could not be loaded", async () => {

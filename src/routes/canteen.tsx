@@ -8,7 +8,7 @@ import { z } from "zod";
 import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
-import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
+import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
@@ -32,7 +32,8 @@ import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel"
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
 import { isPastClosing } from "@/lib/canteen-availability";
 import { FlamesoneLine, OwnerFreeLine } from "@/components/foodexa/FlamesoneLine";
-import { CannotMakeDialog, FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
+import { useNewOrderSound } from "@/lib/new-order-sound";
+import { CannotMakeDialog, FoodPhoto, OrderCard, TrackOrderPanel, UndoReady, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions, type ReadyTap } from "@/components/canteen/OrderBoard";
 import burgerPhoto from "@/assets/oz-burger.webp";
 import platePhoto from "@/assets/oz-plate.webp";
 import { BillReceipt, RECEIPT_ID, fitPageToBill, offlineBillNumber, type OfflinePaymentMethod, type ReceiptBill, type ReceiptPaperWidth } from "@/components/canteen/BillReceipt";
@@ -523,6 +524,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const [menuSaving, setMenuSaving] = useState(false);
   const [pendingMenuMutations, setPendingMenuMutations] = useState<Set<string>>(() => new Set());
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersLoaded, setOrdersLoaded] = useState(false);
+  useNewOrderSound(ordersLoaded ? orders.filter((order) => ["payment", "new"].includes(orderLane(order))).map((order) => order.id) : null);
   const [todayOnlineSales, setTodayOnlineSales] = useState<{ id: string; created_at: string; total: number; status: string; payment_status: string }[] | null>(null);
   const [todayOnlineSalesError, setTodayOnlineSalesError] = useState(false);
   const [posState, setPOSState] = useState(() => readOfflinePOS(canteen.id));
@@ -617,6 +620,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const move = useServerFn(ownerUpdateOrderStatus);
   const delay = useServerFn(ownerDelayOrder);
   const markReady = useServerFn(ownerMarkReady);
+  const undoReady = useServerFn(ownerUndoReady);
+  const [readyTap, setReadyTap] = useState<ReadyTap | null>(null);
   const cannotMake = useServerFn(ownerCannotMakeOrder);
   const [cannotMakeOrder, setCannotMakeOrder] = useState<Order | null>(null);
   const closeCannotMake = useCallback(() => setCannotMakeOrder(null), []);
@@ -1109,7 +1114,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     setOrderMsg("");
     try {
       await markReady({ data: { orderId: o.id } });
-      setOrderMsg(`${o.order_number} is ready. The customer has been told.`);
+      setReadyTap({ id: o.id, number: o.order_number, at: Date.now() });
     } catch (e) {
       setOrderMsg(e instanceof Error ? e.message : "Could not mark this order as ready. Please try again.");
     } finally {
@@ -1117,6 +1122,22 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       setBusyOrder(null);
     }
   }
+
+  /** Ready was tapped by mistake. */
+  async function takeReadyBack(tap: ReadyTap) {
+    setBusyOrder(tap.id);
+    try {
+      await undoReady({ data: { orderId: tap.id } });
+      setOrderMsg(`${tap.number} is not ready any more. The customer has been told.`);
+    } catch (e) {
+      setOrderMsg(e instanceof Error ? e.message : "Could not undo this. Please try again.");
+    } finally {
+      setReadyTap(null);
+      await reloadOrder(tap.id);
+      setBusyOrder(null);
+    }
+  }
+  const undoBar = readyTap && <UndoReady key={readyTap.id + readyTap.at} tap={readyTap} busy={busyOrder === readyTap.id} onUndo={() => void takeReadyBack(readyTap)} onOver={() => setReadyTap(null)} />;
 
   /** Errors stay in the dialog. */
   async function endOrder(o: Order, soldOut: string[]) {
@@ -1204,7 +1225,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     const loadOrders = async () => {
       const { data, error } = await supabase.from("orders").select("*").eq("canteen_id", canteen.id).or(NOT_ABANDONED_CHECKOUT).order("created_at", { ascending: false }).limit(100);
       // Keep the orders on screen when the connection drops; they reload once it is back.
-      if (!error) setOrders((data as unknown as Order[]) ?? []);
+      if (!error) { setOrders((data as unknown as Order[]) ?? []); setOrdersLoaded(true); }
       void refreshActiveOrderCount();
     };
     loadMenu();
@@ -1452,7 +1473,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     <div ref={canteenAppRef} className={cn("hz-owner co-app", sidebarCollapsed && "is-collapsed", posFullScreen && "is-pos-fullscreen")}>
       <div className="co-scrim" data-open={drawerOpen || undefined} onClick={() => setDrawerOpen(false)} />
       <aside id="co-sidebar" className="co-sidebar" data-open={drawerOpen || undefined} aria-label="Canteen dashboard navigation">
-        <div className="co-brand"><img src="/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" alt="" /><span><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span><button type="button" className="co-collapse" aria-controls="co-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button><button type="button" className="co-drawer-close" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}><X aria-hidden="true" /></button></div>
+        <div className="co-brand"><img src="/hungryz-canteen-logo.webp" alt="" /><span><strong>HUNGRY Z</strong><small>Canteen Dashboard</small></span><button type="button" className="co-collapse" aria-controls="co-sidebar" aria-expanded={!sidebarCollapsed} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}>{sidebarCollapsed ? <ChevronRight aria-hidden="true" /> : <ChevronLeft aria-hidden="true" />}</button><button type="button" className="co-drawer-close" aria-label="Close navigation" onClick={() => setDrawerOpen(false)}><X aria-hidden="true" /></button></div>
         <nav className="co-nav" aria-label="Canteen dashboard sections">
           {sidebarSections.map((item) => { const { key, label, icon: Icon } = item; const count = "count" in item ? item.count : 0; return <button key={key} type="button" title={sidebarCollapsed ? label : undefined} aria-current={tab === key ? "page" : undefined} onClick={() => selectSection(key)} className={cn("co-nav-link", tab === key && "is-active")}><Icon aria-hidden="true" /><span>{label}</span>{count > 0 && <span className="co-nav-count">{count}</span>}</button>; })}
         </nav>
@@ -1491,6 +1512,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         </header>
         <div className="co-content" data-tab={tab}>
         {availability.visibility === "maintenance" && <p className="co-notice" role="status">Your canteen is in maintenance mode — customers can't place orders.</p>}
+        {tab === "overview" && undoBar}
         {orderMsg && tab === "overview" && <p className="co-notice" role="status">{orderMsg}</p>}
         {tab === "overview" && <div className="co-split">
           <section className="co-overview" aria-label="Dashboard overview">
@@ -1542,6 +1564,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
                 </div>
               </div>
             </div>}
+            {undoBar}
             {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
             <UnstaffedCounters canteenId={canteen.id} counters={orders.filter((order) => ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid").map((order) => order.counter || "Counter 1")} onManage={() => selectSection("staff")} />
             {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>Paid orders and orders to be paid at the counter appear here at once.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{search ? "No matching orders." : EMPTY_LANES[orderStatusFilter]}</p><span>{search ? "Try another search term." : "Orders move here automatically."}</span></div> : (

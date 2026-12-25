@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { CalendarPlus, CheckCircle2, ClipboardList, Copy, Download, PartyPopper, Pencil, Plus, Share2, Ticket, Trash2, X } from "lucide-react";
 import { QRCodeCanvas } from "qrcode.react";
 import {
-  cancelFacultyEventToken, createFacultyEvent, deleteFacultyEvent, distributeFacultyEventTokens, listMyFacultyEventTokens, requestFacultyEventCapacity, reviewFacultyEventQuotation, updateFacultyEvent, updateFacultyEventLogo,
+  askFacultyApproval, cancelFacultyEventToken, createFacultyEvent, deleteFacultyEvent, distributeFacultyEventTokens, getFacultyApproval, listMyFacultyEventTokens, requestFacultyEventCapacity, reviewFacultyEventQuotation, updateFacultyEvent, updateFacultyEventLogo, type FacultyApproval,
 } from "@/lib/hungry.functions";
 import { EVENT_CATEGORIES, eventDraft, facultyAction, foodTotal, formatEventTime, formatINR, type EventCategory, type EventDraft } from "@/lib/faculty-event-flow";
 import { canEditFacultyEvent } from "@/lib/faculty-event-access";
@@ -51,6 +51,7 @@ export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: 
   const desk = useEventDesk(canteenId);
   const [section, setSection] = useState<Section>("create");
   const [open, setOpen] = useState<Open>(null);
+  const approval = useFacultyApproval();
   const create = useServerFn(createFacultyEvent);
   const update = useServerFn(updateFacultyEvent);
   const saveLogo = useServerFn(updateFacultyEventLogo);
@@ -89,6 +90,7 @@ export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: 
   }
 
   const event = open && "id" in open ? desk.events.find(({ id }) => id === open.id) : undefined;
+  if (open?.kind === "new" && approval.blocked) return <div className="hzev is-faculty"><ApprovalGate approval={approval} onBack={close} /></div>;
   if (open?.kind === "new") return <div className="hzev is-faculty"><EventWizard side="faculty" title="Create an Event" canteenName={canteenName} menu={desk.menu} start={open.category ? { category: open.category } : {}} submitLabel="Send to Canteen" busyLabel="Sending…" onSubmit={send} onClose={close} draftKey={`hungry-event-draft-${userId}-${canteenId}`} /></div>;
   if (open?.kind === "edit" && event) return <div className="hzev is-faculty"><EventWizard side="faculty" title="Edit Request" canteenName={canteenName} menu={desk.menu} start={eventDraft(event)} image={desk.pictures[event.id] ? { saved: desk.pictures[event.id]! } : null} editing submitLabel="Save Changes" busyLabel="Saving…"
     onClose={() => setOpen({ kind: "event", id: event.id })}
@@ -103,7 +105,8 @@ export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: 
 
   return <div className="hzev is-faculty">
     <nav className="hzev-sections" aria-label="Faculty Events">{SECTIONS.map(({ id, label, Icon }) => <button key={id} type="button" aria-current={section === id ? "page" : undefined} onClick={() => goTo(id)}><span><Icon aria-hidden="true" />{id === "mine" && needsMe > 0 && <i aria-label={`${needsMe} waiting for you`}>{needsMe}</i>}</span>{label}</button>)}</nav>
-    {section === "create" && <Welcome onCreate={(category) => setOpen(category ? { kind: "new", category } : { kind: "new" })} />}
+    {section === "create" && approval.blocked && <ApprovalGate approval={approval} />}
+    {section === "create" && !approval.blocked && <Welcome onCreate={(category) => setOpen(category ? { kind: "new", category } : { kind: "new" })} />}
     {section === "mine" && <section className="hzev-list" aria-label="My events">
       {desk.failed && <EventNote note={{ ok: false, text: "Your events could not be refreshed. Trying again…" }} />}
       {desk.loading ? <p role="status" className="hzev-help">Loading your events…</p> : !desk.events.length ? <EventEmpty art="seminar" title="You have not planned an event yet" action={<button type="button" className="hzev-btn" onClick={() => setOpen({ kind: "new" })}>Create an Event</button>}>Send your first request. You can follow it here from quotation to the last token.</EventEmpty>
@@ -112,6 +115,41 @@ export function FacultyEvents({ canteenId, canteenName, userId, focusEventId }: 
     {section === "published" && <PublishedEventsTab canteenId={canteenId} canteenName={canteenName} />}
     {section === "tokens" && <MyTokens canteenId={canteenId} onFind={() => goTo("published")} />}
   </div>;
+}
+
+/** null while it is loading. If it can't be read, nothing is blocked here: the server decides again. */
+function useFacultyApproval() {
+  const read = useServerFn(getFacultyApproval);
+  const ask = useServerFn(askFacultyApproval);
+  const [status, setStatus] = useState<FacultyApproval | null>(null);
+  const waiting = status === "waiting" || status === "rejected";
+  useEffect(() => {
+    let active = true;
+    const load = () => { if (document.visibilityState === "visible") read().then((now) => { if (active) setStatus(now); }, () => undefined); };
+    load();
+    document.addEventListener("visibilitychange", load);
+    const timer = waiting ? window.setInterval(load, 20_000) : undefined;
+    return () => { active = false; document.removeEventListener("visibilitychange", load); window.clearInterval(timer); };
+  }, [read, waiting]);
+  return { status, blocked: status !== null && status !== "approved", ask: async () => setStatus(await ask()) };
+}
+
+/** Anyone can choose "Faculty" when they register, so HUNGRY Z confirms the person once. */
+function ApprovalGate({ approval, onBack }: { approval: ReturnType<typeof useFacultyApproval>; onBack?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const { status } = approval;
+  async function ask() {
+    setBusy(true); setError("");
+    try { await approval.ask(); } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not send your request. Please try again."); } finally { setBusy(false); }
+  }
+  return <>
+    <EventEmpty art="seminar" title={status === "waiting" ? "We are checking your account" : status === "rejected" ? "Your faculty account was not approved" : "One quick check first"}
+      action={status === "none" ? <button type="button" className="hzev-btn" disabled={busy} onClick={() => void ask()}>{busy ? "Sending…" : "Ask for approval"}</button> : onBack ? <button type="button" className="hzev-btn" onClick={onBack}>Back</button> : undefined}>
+      {status === "waiting" ? "HUNGRY Z will approve your faculty account soon. We will send you a notification." : status === "rejected" ? "Email official@flamesone.com if this is a mistake." : "HUNGRY Z approves every faculty member once. After that you can plan as many events as you like."}
+    </EventEmpty>
+    {error && <EventNote note={{ ok: false, text: error }} />}
+  </>;
 }
 
 function Welcome({ onCreate }: { onCreate: (category?: EventCategory) => void }) {

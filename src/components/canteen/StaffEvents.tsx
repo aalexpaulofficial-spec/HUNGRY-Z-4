@@ -58,8 +58,8 @@ const StaffEventCard = memo(function StaffEventCard({ event, reload }: { event: 
     sending.current = true;
     setBusy(true); setAnswer(null);
     try {
-      const { tokenNumber } = await collect({ data: { eventId: event.id, tokenNumber: number } });
-      setAnswer({ ok: true, text: `Token ${tokenNumber} is served.` });
+      const { tokenNumber, name } = await collect({ data: { eventId: event.id, tokenNumber: number } });
+      setAnswer({ ok: true, text: name ? `Token ${tokenNumber} of ${name} is served.` : `Token ${tokenNumber} is served.` });
       setNumber("");
     } catch (cause) {
       setAnswer({ ok: false, text: cause instanceof Error ? cause.message : "Could not verify this token. Please try again." });

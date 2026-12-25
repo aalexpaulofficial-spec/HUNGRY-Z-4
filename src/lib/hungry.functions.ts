@@ -221,9 +221,27 @@ export const createFacultyEvent = createServerFn({ method: "POST" })
       approved_capacity: data.initialCapacity,
       status: "requested",
     }).select("id,event_code,serial_number").single();
+    if (error?.message.includes("faculty_not_approved")) throw new Error("HUNGRY Z must approve your faculty account before you can send a request.");
     if (error || !row) throw new Error("Could not create the event. Please try again.");
     await mailAboutEvent(row.id, "request");
     return row;
+  });
+
+export type FacultyApproval = "none" | "waiting" | "approved" | "rejected";
+/** Anyone can choose "Faculty" when they register, so an admin confirms the person once. */
+export const getFacultyApproval = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<FacultyApproval> => {
+    const { data, error } = await ((await admin()) as unknown as SupabaseClient).from("faculty_approvals").select("status").eq("user_id", context.userId).maybeSingle();
+    if (error) throw new Error("Your approval could not be checked.");
+    return (data?.status as FacultyApproval | undefined) ?? "none";
+  });
+export const askFacultyApproval = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<FacultyApproval> => {
+    const { data, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_ask_faculty_approval", { p_user: context.userId });
+    if (error) throw new Error(error.message.includes("not_faculty") ? "Only faculty members can create an event." : "Could not send your request. Please try again.");
+    return data as FacultyApproval;
   });
 
 /** An event the canteen holds for faculty. There is no request to answer, so it is published at once. */
@@ -1048,6 +1066,36 @@ export const listAdminEvents = createServerFn({ method: "POST" })
     const { data, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_admin_events");
     if (error) { console.error("[admin] events not loaded:", error.message); throw new Error("Events could not be loaded."); }
     return (data ?? []) as AdminEvent[];
+  });
+
+export type AdminFaculty = { user_id: string; full_name: string; email: string; registration_number: string | null; canteen_name: string | null; university_name: string | null; status: "waiting" | "approved" | "rejected"; requested_at: string; decided_at: string | null };
+export const listFacultyApprovals = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<AdminFaculty[]> => {
+    await assertAdmin(context);
+    const { data, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_admin_faculty");
+    if (error) { console.error("[admin] faculty not loaded:", error.message); throw new Error("Faculty members could not be loaded."); }
+    return (data ?? []) as AdminFaculty[];
+  });
+export const decideFacultyApproval = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ userId: z.string().uuid(), approve: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context);
+    const { error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_decide_faculty", { p_user: data.userId, p_admin: context.userId, p_approve: data.approve });
+    if (error) { console.error("[admin] faculty not decided:", error.message); throw new Error("Could not save this. Please try again."); }
+    return { ok: true };
+  });
+
+export type AdminToday = { orders: number; money: number; collected: number; uncollected: number; preparing: number; ready: number; late: number; faculty: number };
+/** The numbers on the admin's first page. */
+export const getAdminToday = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }): Promise<AdminToday> => {
+    await assertAdmin(context);
+    const { data, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_admin_today");
+    if (error) { console.error("[admin] today not loaded:", error.message); throw new Error("Today's numbers could not be loaded."); }
+    return data as AdminToday;
   });
 
 /**
@@ -1992,8 +2040,14 @@ export const placeOrder = createServerFn({ method: "POST" })
     await db.rpc("hungry_expire_stale_orders", { p_minutes: 30 });
 
     // Same checkout submitted twice: return the original order instead of creating a new one.
-    const { data: existing } = await db.from("orders").select("id").eq("user_id", context.userId).eq("idempotency_key", data.idempotencyKey).maybeSingle();
+    const { data: existing } = await db.from("orders").select("id,status,payment_status").eq("user_id", context.userId).eq("idempotency_key", data.idempotencyKey).maybeSingle();
     let orderId = existing?.id ?? null;
+    // That order has ended without a payment, so "try again" means a new order.
+    if (existing?.status === "cancelled" && ["unpaid", "pending", "failed"].includes(existing.payment_status)) {
+      const { error } = await db.from("orders").update({ idempotency_key: null }).eq("id", existing.id).eq("status", "cancelled");
+      if (error) throw new Error("Could not place order. Please try again.");
+      orderId = null;
+    }
     let created = false;
 
     if (!orderId) {
@@ -2237,6 +2291,15 @@ export const ownerMarkReady = createServerFn({ method: "POST" })
     const { data: changed, error } = await db.rpc("hungry_mark_order_ready", { p_order: data.orderId, p_owner: context.userId });
     if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not mark this order as ready. Please try again.");
     if (changed) await tellReady(data.orderId);
+    return { ok: true };
+  });
+/** Ready was tapped by mistake. Possible only for a moment; the customer is told that the food is not ready yet. */
+export const ownerUndoReady = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_undo_ready", { p_order: data.orderId, p_owner: context.userId });
+    if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not undo this. Please try again.");
     return { ok: true };
   });
 async function tellReady(orderId: string) {
