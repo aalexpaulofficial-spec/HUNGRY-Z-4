@@ -1,7 +1,6 @@
 /**
  * HUNGRY Z — content & information source of truth (Prompt 1).
  * Copy, field definitions and status enums only. No UI, no backend.
- * Narrative doc: docs/foodexa-content-spec.md
  */
 
 export const brand = {

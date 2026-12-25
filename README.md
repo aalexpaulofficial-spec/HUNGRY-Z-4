@@ -2,16 +2,19 @@
   <img src="public/HUNGRY%20Z%20Q%20LOGO.png" alt="HUNGRY Z" width="104" />
 </p>
 
-<h1 align="center">HUNGRY Z</h1>
+<h1 align="center">HUNGRY Z — Version 1.0</h1>
 
-<p align="center"><strong>Campus food ordering, canteen operations, and faculty events in one platform.</strong></p>
+<p align="center"><strong>Smart campus food ordering, canteen operations and faculty events in one platform.</strong></p>
+
+<p align="center">A <a href="https://www.flamesone.com/"><strong>FLAMESONE</strong></a> Product</p>
 
 <p align="center">
   <a href="https://www.hungryz.in/">Live product</a> ·
-  <a href="CHANGELOG.md">Version 1.0.0</a> ·
-  <a href="docs/SETUP.md">Setup</a> ·
+  <a href="docs/RELEASE-NOTES-v1.0.0.md">Release notes</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="docs/WORKFLOWS.md">Workflows</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
-  <a href="LICENSE">License</a>
+  <a href="docs/SETUP.md">Setup</a>
 </p>
 
 <p align="center">
@@ -20,161 +23,130 @@
   <img alt="React 19" src="https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white">
   <img alt="Supabase" src="https://img.shields.io/badge/Supabase-PostgreSQL-3fcf8e?logo=supabase&logoColor=white">
-  <img alt="TanStack Start" src="https://img.shields.io/badge/TanStack-Start-ff4154">
+  <img alt="Razorpay" src="https://img.shields.io/badge/Razorpay-Payments-0c2451">
+  <img alt="Vercel" src="https://img.shields.io/badge/Vercel-Hosting-000000?logo=vercel&logoColor=white">
 </p>
 
-HUNGRY Z brings students, faculty and campus canteens into one coordinated web experience. Students browse participating canteens, place pickup orders and follow order status. Faculty coordinate event food with canteens, while owners manage menus, orders, quotations and event serving from their dashboard.
-
-## Version 1.0.0
-
-The first official release brings together student and faculty ordering, canteen operations, live order updates, event quotations and participation, verified online payments, transactional email, and HUNGRY AI Scan. See the [release notes](CHANGELOG.md) for the v1 feature summary.
-
-## Product overview
-
-### Student ordering
-
-- Browse approved participating canteens and current menu availability.
-- Place Dine In or Parcel orders and follow the supported order and pickup flow.
-- Pay at the counter or use Razorpay online payment when it is available for Dine In or Parcel.
-- View order details and pickup QR codes where supported.
-- Use **HUNGRY AI Scan** for food identification and nutrition estimates. Students, faculty and guests earn one scan usage per 15 completed food orders.
-
-### Faculty events
-
-- Submit event details, expected participants and a seven-digit event code.
-- Add menu items and quantities, a message to the canteen, or both. Either a menu selection or a message is enough to submit a request.
-- Review the canteen's item confirmations, alternatives and quotation; request changes or approve.
-- Track event participation and capacity.
-
-### Canteen operations
-
-- Maintain menu items, prices, availability and operating availability.
-- Process active orders and review analytics.
-- Review faculty requests, suggest alternatives, prepare an itemized quotation and estimated budget, then publish after faculty approval.
-- Verify event participation tokens and serving progress.
-
-### Event participation
-
-After a faculty event is published, an eligible signed-in student enters its seven-digit code, reviews the event and requests a four-digit participation token with a QR code. Tokens are issued while approved event capacity remains. Event participation does not use the food cart or regular checkout.
-
-The public website also includes a help assistant with English, Hindi and Kannada responses. Availability of individual features can depend on account, canteen and service configuration.
-
-## Product preview
-
-Screenshots show the current HUNGRY Z landing page at desktop and mobile widths.
+Customers see their canteen's live menu, order ahead, pay online or at the counter, and collect with a pickup code. Canteens run their orders, staff, menu and billing from one dashboard. Faculty arrange events with their canteen. HUNGRY Z adds **₹0 platform fee** to food orders.
 
 <p align="center">
   <img src="docs/screenshots/landing-desktop.png" alt="HUNGRY Z landing page on desktop" width="780" />
 </p>
-
 <p align="center">
-  <img src="docs/screenshots/landing-mobile.png" alt="HUNGRY Z landing page on a mobile screen" width="260" />
+  <img src="docs/screenshots/landing-mobile.png" alt="HUNGRY Z landing page on a phone" width="260" />
 </p>
 
-Open the [live HUNGRY Z website](https://www.hungryz.in/) for the interactive product. No separate video demo is included in this repository.
+## The six user roles
+
+| Role | Where | What they do |
+| --- | --- | --- |
+| **Student** | `/app` | Order Dine In or Parcel, pay, follow the order, collect it, join events with an event code |
+| **Faculty** | `/app` | Everything a student does; once approved by an administrator, also request events from the canteen |
+| **Guest** | `/app` | Order and join events, like a student |
+| **Canteen owner** | `/canteen` | Run orders, menu, staff, counters, opening hours, offline billing, events and reports |
+| **Canteen staff** | `/canteen` | Prepare and hand over the orders of their own counter, and serve event tokens |
+| **Administrator** | `/admin` | Approve canteens and faculty, decide refunds, manage subscriptions, support and reports |
+
+Step-by-step flows for each role are in [docs/WORKFLOWS.md](docs/WORKFLOWS.md).
+
+## Features
+
+**Ordering**
+- Live menu, stock and opening hours; favourites; coupons; optional parcel charge.
+- Online payment through Razorpay, or Pay at Counter with a live 10-minute payment timer for the customer, owner and staff.
+- One countdown from payment to ready, and a pickup code with QR for collection.
+- Orders split over several counters, collected at one common counter or at each counter.
+
+**Payments, cancellations and refunds**
+- Unpaid online orders end after 5 minutes, and unconfirmed counter orders after 10 minutes. The canteen has 30 more minutes to record a counter payment that was really made.
+- A paid order that is not marked Ready within 10 minutes after its food time is cancelled, and a full refund request opens by itself.
+- An administrator decides every refund. No refund is sent without that approval.
+
+**Canteen operations**
+- Order board, bill printing, menu with photos, opening hours, staff accounts, analytics and PDF reports.
+- Offline POS that keeps bills on the device and syncs them when the internet is back.
+- Owner and staff dashboards in English, Hindi, Kannada, Tamil and Malayalam.
+
+**Faculty events**
+- Request, quotation, approval, publishing, access codes, event tokens and serving counts.
+
+**Platform**
+- Customer subscriptions with invoices. Canteens pay no subscription.
+- In-app and push notifications, transactional email, and installable apps for customers, owners and staff.
+
+HUNGRY AI Scan (food recognition) is in the code but is **not switched on for customers** in Version 1.0.
 
 ## Technology
 
-| Area | Technologies |
+| Area | Used |
 | --- | --- |
-| Application | React 19, TypeScript, TanStack Start, TanStack Router |
-| UI | Tailwind CSS, Radix UI, Lucide |
-| Data and identity | Supabase Auth, PostgreSQL, Row Level Security, Realtime |
-| Schema changes | Drizzle schema and SQL migrations |
-| Payments | Razorpay, with server-side verification and webhook handling |
-| Email | SMTP transport through the server mailer |
-| Tooling | Vite, Vitest, Testing Library, ESLint |
+| Application | React 19, TypeScript, TanStack Start and Router, Vite |
+| Interface | Tailwind CSS, Radix UI, Lucide, GSAP, Motion |
+| Data, sign-in, files, live updates | Supabase: PostgreSQL, Auth, Row Level Security, Realtime, Storage, Edge Functions |
+| Payments | Razorpay Checkout, Payments API and signed webhooks |
+| Email | Resend over SMTP |
+| Hosting | Vercel |
+| Tests | Vitest, Testing Library, PGlite (a real PostgreSQL in memory) |
 
-## Installation and setup
-
-These instructions are for maintainers and developers who have written authorization to access and use this proprietary source code. See [LICENSE](LICENSE).
-
-### Requirements
-
-- Node.js and npm
-- Access to the configured Lovable/Supabase project
-- Development environment values described in [`.env.example`](.env.example)
-
-### Install and run
-
-```bash
-npm install
-npm run dev
-```
-
-The development server starts with Vite. Authenticated, database-backed and provider-backed workflows require valid environment configuration.
-
-### Environment configuration
-
-Copy the variable names in [`.env.example`](.env.example) into your local environment and provide values through your approved secrets manager. The file documents Supabase, Razorpay, email, admin and scanner configuration names. Never commit populated environment files.
-
-Browser-visible variables use the `VITE_` prefix and must contain only public configuration, such as the Supabase project URL and publishable key. Keep the Supabase service-role key, Razorpay secrets, SMTP app password, admin password and AI/data-provider API keys server-side. See [Configuration and deployment](docs/SETUP.md) for service setup and migration guidance.
-
-### Common commands
-
-```bash
-npm test          # Run the Vitest suite
-npm run build     # Build the application
-npm run preview   # Preview the production build
-npm run lint      # Run ESLint
-```
-
-## Usage
-
-Use the [live product](https://www.hungryz.in/) to explore the public experience. The main application routes are:
-
-| Route | Purpose |
-| --- | --- |
-| `/` | Product landing page and website help assistant |
-| `/auth` | Account sign-in and registration |
-| `/app` | Student and faculty application experience |
-| `/canteen` | Canteen-owner sign-in and operations dashboard |
-| `/register-canteen` | Canteen registration application |
-| `/admin` | Administrator review and management dashboard |
-
-Dashboard actions depend on the signed-in role and approved account/canteen access. Students use their canteen access code to join a participating canteen; owner credentials are separate. For role workflows and data boundaries, see [Architecture](docs/ARCHITECTURE.md).
-
-## Architecture and project structure
-
-The browser application is built with TanStack Start and React. Supabase provides application identity, PostgreSQL data, row-level policies and realtime updates. Authenticated server functions handle privileged workflows; Razorpay and SMTP integrations run server-side.
+## Project structure
 
 ```text
 src/
-  routes/                 Landing, dashboards, legal and API routes
-  components/foodexa/     Student, faculty and canteen interface components
-  lib/                    Domain rules, server functions and integrations
-drizzle/
-  schema.ts               Typed database schema
-  migrations/             Incremental SQL migrations
-docs/
-  ARCHITECTURE.md         System boundaries and workflow details
-  SETUP.md                Service configuration and deployment notes
-  screenshots/            README product screenshots
+  routes/               Pages: landing, sign-in, dashboards, legal pages
+  routes/api/public/    Razorpay webhook and scheduled endpoints
+  components/
+    foodexa/            Landing page and shared customer parts
+    canteen/            Owner and staff dashboards
+    admin/              Admin dashboard
+    events/             Faculty events
+    maps/  ui/          Maps and base controls
+  lib/                  Business rules, server functions and integrations
+  content/              Website and legal text
+  integrations/         Supabase clients and generated types
+  test/                 Automated tests
+drizzle/migrations/     Database changes, in order
+database/               Original schema, health check and release check (SQL)
+supabase/               Edge Functions and sign-in email templates
+public/                 Icons, app manifests, service worker
+docs/                   Workflows, architecture, setup, notifications, release notes
 ```
 
-The event lifecycle is faculty request → canteen quotation → faculty review → canteen publish → student token → canteen verification. Read [the architecture guide](docs/ARCHITECTURE.md) for ordering, payments, refunds and security boundaries.
+## Installation
 
-## Security and privacy
+For authorised developers only. See [LICENSE](LICENSE).
 
-- Row Level Security and server-side authorization scope access by signed-in user, role and canteen ownership.
-- Privileged writes, order totals, stock updates and payment/refund transitions are handled by server/database workflows.
-- Online payment is treated as confirmed only after server-side provider verification or a verified Razorpay webhook.
-- Server secrets must not be added to `VITE_` variables, browser code, screenshots, issues or commits.
-- Do not include personal data, government ID documents, passwords, payment credentials or access tokens in public issues or logs.
-- Read the website's [Privacy Policy](https://www.hungryz.in/privacy) and [Terms & Conditions](https://www.hungryz.in/terms) for product-facing information. Repository code and configuration should be reviewed before deployment.
+You need Node.js 24, access to the Supabase project, and test keys for the services you want to try.
 
-## Contributing and support
+```bash
+git clone https://github.com/aalexpaulofficial-spec/HUNGRY-Z-4.git
+cd HUNGRY-Z-4
+npm install
+cp .env.example .env.local   # then fill in your own values
+npm run dev
+```
 
-HUNGRY Z is proprietary software. Do not copy, modify, redistribute or submit adapted code without prior written permission. Authorized contributors should coordinate changes with HUNGRY Z maintainers before opening a pull request. You may report reproducible bugs through this repository's issue tracker; do not include secrets or sensitive personal data.
+| Command | Does |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm test` | Run all automated tests |
+| `npm run build` | Build for production |
+| `npm run preview` | Open the production build locally |
 
-For product support, contact **official@flamesone.com**. For security issues, do not post exploit details or private data in a public issue; contact the maintainers directly.
+Every setting, and how Supabase, Razorpay, Resend and Vercel are connected, is explained in [docs/SETUP.md](docs/SETUP.md).
 
-## Copyright & Licensing
+## Security
 
-HUNGRY Z is proprietary software. All rights are reserved. No permission to use, copy, modify, distribute, sublicense or commercially exploit this repository is granted unless HUNGRY Z provides written authorization. See the root [LICENSE](LICENSE) for the full terms.
+- Row Level Security limits every table. Orders, payments, refunds and approvals change only through server functions and database functions.
+- A payment counts only after the server has checked Razorpay's signature and read the payment from Razorpay.
+- The administrator needs a password and a code from an authenticator app.
+- Secrets live only in Vercel and Supabase settings. This repository contains variable names, never values.
 
-**Copyright © 2026 HUNGRY Z. All Rights Reserved.**
+Report a security problem privately: see [SECURITY.md](SECURITY.md).
 
-## Push notifications
+## Support and licence
 
-The Supabase-backed in-app and browser push notification setup, manual SQL migration, and deployment steps are documented in [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md).
+Support: **official@flamesone.com**
+
+HUNGRY Z is proprietary software. No permission to use, copy, change or distribute it is given without written authorisation. See [LICENSE](LICENSE).
+
+**Copyright © 2026 HUNGRY Z — A FLAMESONE Product. All Rights Reserved.**

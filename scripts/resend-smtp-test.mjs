@@ -10,7 +10,11 @@ if (host !== "smtp.resend.com" || user !== "resend" || !pass || !from.toLowerCas
   process.exit(1);
 }
 
-const recipient = "youngholyspiritteam@gmail.com";
+const recipient = (process.argv[2] ?? "").trim().toLowerCase();
+if (!recipient.includes("@")) {
+  console.error("Give the address that should receive the test email: node scripts/resend-smtp-test.mjs you@example.com");
+  process.exit(1);
+}
 const redact = (value) => {
   let message = String(value ?? "");
   for (const secret of [pass, user].filter(Boolean)) message = message.replaceAll(secret, "[REDACTED]");

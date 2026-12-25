@@ -1,28 +1,42 @@
 # Changelog
 
-Notable changes to HUNGRY Z are recorded here.
+Notable changes to HUNGRY Z are recorded here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - 2026-11-19
+## [1.0.0] - 2026-12-25
 
-First official release.
+The first official, stable release. Full summary: [release notes](docs/RELEASE-NOTES-v1.0.0.md).
 
-### Product
+### Ordering and payments
+- Dine In and Parcel orders with live menu, stock, coupons and optional parcel charge.
+- Online payment through Razorpay with signature checks, payment lookup and signed webhooks.
+- Pay at Counter: the canteen confirms the payment first. Live 10-minute timer for customers, owners and staff.
+- 30 minutes to recover a counter payment that was made but confirmed late.
+- One countdown to the food time, a pickup code with QR, reminders and invoices.
+- Paid orders not marked Ready within 10 minutes after the food time are cancelled, and a full refund request opens.
+- Refunds decided by an administrator, with tracking and emails.
+- Customer subscriptions with invoices and reminders.
 
-- Student, faculty, guest, canteen-owner and administrator experiences for campus food ordering and operations.
-- Dine In and Parcel ordering, with live order updates, pickup codes and QR-based order access.
-- Counter payments and verified Razorpay payments for Dine In or Parcel when available.
-- Canteen menu, availability, online-order and point-of-sale workflows, with analytics.
-- Faculty event requests, canteen quotations, approval and publishing, capacity-limited student participation tokens, and serving verification.
-- Transactional account, order, payment and refund email flows.
-- HUNGRY AI Scan for food identification and nutrition estimates; one scan usage per 15 completed food orders.
+### Canteens
+- Owner dashboard: order board, menu, opening hours, bills, analytics, PDF reports and search.
+- Several counters with common or individual collection.
+- Staff accounts limited to their counter, with optional payment rights.
+- Offline POS with bills kept on the device until they sync.
+- English, Hindi, Kannada, Tamil and Malayalam.
 
-### Reliability and security
+### Faculty events
+- One-time faculty approval, requests, quotations, publishing, event codes, tokens and serving counts.
+- Limits on wrong event codes and pickup codes.
 
-- Privileged order, payment, refund and administrative actions are processed through server-side functions and database rules.
-- Razorpay state is confirmed with server-side verification and webhooks.
-- Added responsive order-type and printed-bill workflow indicators to the canteen dashboard.
-- Added email-safe HUNGRY Z logo references for transactional and authentication templates.
+### Administration
+- Approvals, refunds, coupons, subscriptions, support inbox, alerts and business reports.
+- Two-step login with an authenticator app.
 
-### Documentation
+### Platform
+- In-app and push notifications, transactional email, and installable customer, owner and staff apps.
+- FLAMESONE shown first on the landing page, linked to flamesone.com.
+- Smaller downloads and faster loading.
 
-- Published setup, architecture, security, privacy and licensing guidance for authorized maintainers.
+### Repository
+- New README, workflows, architecture, setup, release notes and verification report.
+- Read-only SQL check that compares the live database with this version.
+- Removed unused video frame archives (14 MB), duplicate icons and outdated planning notes.

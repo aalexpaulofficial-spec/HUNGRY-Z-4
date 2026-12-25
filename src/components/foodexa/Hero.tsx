@@ -1,4 +1,5 @@
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
+import { FLAMESONE_URL } from "@/lib/seo";
 import { Phone } from "./Phone";
 import { useGsap } from "./use-gsap";
 import { HeroInstallButton } from "./HeroInstallButton";
@@ -93,6 +94,9 @@ export function Hero() {
 
       <div className="mx-auto grid w-full max-w-7xl items-center gap-14 px-5 lg:grid-cols-[1.15fr_0.85fr] lg:gap-8">
         <div>
+          <p data-eyebrow className="lp-brand" data-no-translate>
+            <a href={FLAMESONE_URL} target="_blank" rel="noopener" className="display">FLAMESONE</a>
+          </p>
           <div
             data-eyebrow
             className="mb-7 flex flex-wrap items-center gap-3 text-[10px] tracking-[0.34em] text-muted-foreground"

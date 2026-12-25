@@ -6,7 +6,7 @@ HUNGRY Z notifications use the existing Supabase Auth and PostgreSQL backend, Su
 
 Review and copy the complete contents of [`0026_web_push_notifications.sql`](../drizzle/migrations/0026_web_push_notifications.sql) into the correct project's Supabase SQL Editor, then run it once. This creates the notification history, per-device subscriptions, delivery deduplication records, RLS rules, Realtime publication entry, order/event/application triggers, and pg_net dispatch hook. It is intentionally not executed by the app or deployment scripts.
 
-For automatic cancellation of unpaid online orders, apply [`0031_expire_pending_payment_orders.sql`](../drizzle/migrations/0031_expire_pending_payment_orders.sql) through the configured Lovable database migration workflow. It schedules the existing 30-minute order expiry function to run every minute and creates one in-app notification when an unpaid online order is cancelled. The notification appears in the existing order-linked notification history; push delivery also follows the existing notification/Vault configuration.
+Unpaid online orders are cancelled after 5 minutes and unconfirmed Pay at Counter orders after 10 minutes. The schedules are part of the migrations (see [Architecture](ARCHITECTURE.md#scheduled-jobs)). Each cancellation creates one in-app notification. The notification appears in the existing order-linked notification history; push delivery also follows the existing notification/Vault configuration.
 
 Enable the **Vault** extension in Supabase Database → Extensions if it is not already enabled. `pg_net` is enabled by the migration. The trigger still saves in-app notifications if the Vault values are not yet present; browser push starts after Vault and Edge secrets are configured.
 
@@ -25,18 +25,18 @@ Keep the generated public/private pair together. Use the public key in Vercel's 
 From an authenticated Supabase CLI session, set the Edge Function secrets (replace the placeholders with the newly generated values):
 
 ```powershell
-supabase secrets set --project-ref hpzllbhusihvkbkbowut "VAPID_PUBLIC_KEY=<generated-public-key>" "VAPID_PRIVATE_KEY=<generated-private-key>" "VAPID_SUBJECT=mailto:official@flamesone.com"
+supabase secrets set --project-ref <project-ref> "VAPID_PUBLIC_KEY=<generated-public-key>" "VAPID_PRIVATE_KEY=<generated-private-key>" "VAPID_SUBJECT=mailto:official@flamesone.com"
 ```
 
 Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions. The functions use these only server-side. Never configure either as a `VITE_` variable.
 
 ## 4. Configure the database-to-Edge dispatch hook
 
-Create these two values in Supabase Vault using SQL Editor. The project URL below comes from this repository's `supabase/config.toml`; confirm it matches the intended project before running. `VITE_SUPABASE_PUBLISHABLE_KEY` (or the legacy anon key configured for the same project) is public, but the database trigger needs it in the `apikey` header to call the Edge Function gateway.
+Create these two values in Supabase Vault using SQL Editor. Replace `<project-ref>` with the reference of the intended Supabase project. `VITE_SUPABASE_PUBLISHABLE_KEY` (or the legacy anon key configured for the same project) is public, but the database trigger needs it in the `apikey` header to call the Edge Function gateway.
 
 ```sql
 select vault.create_secret(
-  'https://hpzllbhusihvkbkbowut.supabase.co',
+  'https://<project-ref>.supabase.co',
   'notification_dispatch_url',
   'HUNGRY Z Edge Function base URL'
 );
@@ -55,8 +55,8 @@ The database trigger sends only a notification ID and the public project key; it
 From the repository root, with Supabase CLI installed and logged in:
 
 ```sh
-supabase functions deploy manage-push-subscription --project-ref hpzllbhusihvkbkbowut --no-verify-jwt
-supabase functions deploy dispatch-push --project-ref hpzllbhusihvkbkbowut --no-verify-jwt
+supabase functions deploy manage-push-subscription --project-ref <project-ref> --no-verify-jwt
+supabase functions deploy dispatch-push --project-ref <project-ref> --no-verify-jwt
 ```
 
 Both function entries disable gateway JWT verification because they validate requests themselves: subscription management calls `auth.getUser()` with the user's bearer token, while dispatch accepts only an existing notification ID. It never accepts arbitrary notification content or recipient IDs.

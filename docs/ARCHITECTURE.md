@@ -1,63 +1,98 @@
-# HUNGRY Z architecture
+# HUNGRY Z — Version 1.0 architecture
 
-This document describes the main application boundaries visible in the repository. It is a code-oriented overview, not a deployment inventory; enabled providers and available features depend on environment configuration.
+How the application, Supabase, Razorpay, Resend and Vercel work together. For what each role does, see [Workflows](WORKFLOWS.md). For settings, see [Setup](SETUP.md).
 
 ## System map
 
 ```mermaid
 flowchart LR
-  subgraph People[Product interfaces]
-    Student[Student]
-    Faculty[Faculty]
+  subgraph People
+    Customer[Student, faculty, guest]
     Owner[Canteen owner]
+    Staff[Canteen staff]
     Admin[Administrator]
   end
-
-  subgraph App[HUNGRY Z web application]
-    Landing[Landing page and help assistant]
-    Customer[Student dashboard]
-    FacultyUI[Faculty dashboard]
-    OwnerUI[Canteen dashboard]
-    AdminUI[Admin dashboard]
-    Server[Authenticated server functions and API routes]
+  subgraph Vercel
+    Pages[React pages]
+    Server[Server functions]
+    API[Webhook and scheduled endpoints]
   end
-
-  subgraph Services[Configured services]
-    Auth[Supabase Auth]
-    DB[(Supabase PostgreSQL)]
-    Realtime[Supabase Realtime]
-    Storage[Supabase Storage]
-    Razorpay[Razorpay]
-    Mail[SMTP email]
-    AIGateway[AI Gateway]
+  subgraph Supabase
+    Auth[Auth]
+    DB[(PostgreSQL + Row Level Security)]
+    RT[Realtime]
+    Store[Storage]
+    Jobs[Scheduled jobs]
+    Edge[Edge Functions: push]
   end
+  Razorpay[Razorpay]
+  Mail[Resend email]
 
-  Student --> Landing
-  Student --> Customer
-  Faculty --> FacultyUI
-  Owner --> OwnerUI
-  Admin --> AdminUI
-  Landing --> Server
-  Customer --> Server
-  FacultyUI --> Server
-  OwnerUI --> Server
-  AdminUI --> Server
-  Server --> Auth
+  Customer --> Pages
+  Owner --> Pages
+  Staff --> Pages
+  Admin --> Pages
+  Pages --> Server
+  Pages --> Auth
+  Pages -- own data only --> DB
+  DB --> RT --> Pages
   Server --> DB
-  DB --> Realtime
-  Server --> Storage
+  Server --> Store
   Server <--> Razorpay
+  Razorpay -- signed webhook --> API --> DB
+  Jobs --> DB
+  Jobs --> API
+  DB --> Edge
   Server --> Mail
-  Server --> AIGateway
-  Realtime --> Customer
-  Realtime --> OwnerUI
-  Realtime --> FacultyUI
 ```
+
+## Supabase
+
+| Part | Used for |
+| --- | --- |
+| Auth | Sign-in for customers and the administrator, email verification, Google sign-in, the administrator's authenticator app |
+| PostgreSQL | All records. Orders, payments, refunds, stock and event tokens change only inside database functions, so two simultaneous taps can't both count |
+| Row Level Security | Each person reads only their own rows; owners read their own canteen |
+| Realtime | Live orders, notifications and event updates |
+| Storage | Food photos, logos and application documents |
+| Scheduled jobs (`pg_cron`, `pg_net`) | Time limits, reminders and waiting emails |
+| Edge Functions | `manage-push-subscription` and `dispatch-push` |
+
+Canteen owners and staff sign in with an ID and code that the server checks. Staff never read tables directly: their dashboard uses server functions only.
+
+### Scheduled jobs
+
+| Job | Every | Does |
+| --- | --- | --- |
+| `hungry-unpaid-orders` | 5 seconds | Asks the server to check and end unpaid online orders |
+| `hungry-counter-payments` | 10 seconds | Ends counter orders that nobody confirmed in 10 minutes |
+| `hungry-pickup-notices` | 15 seconds | Food-time notices and collection reminders |
+| `hungry-late-orders` | 1 minute | Cancels paid orders that were not marked Ready in time and opens the refund request |
+| `hungry-uncollected-orders` | 1 minute | Closes uncollected orders when the canteen closes |
+| `hungry-expire-stale-payment-orders` | 1 minute | Safety net for unpaid orders |
+| `hungry-admin-mail` | 1 minute | Sends waiting administrator emails |
+| `hungry-forgotten-orders` | 5 minutes | Finds paid orders that nobody finished |
+| `hungry-subscription-reminders` | 10 minutes | Subscription reminders |
+
+Where the database can't run a job every few seconds, it runs every minute instead. Clean-up jobs run at night.
+
+## Razorpay
+
+1. The server creates the Razorpay order with the amount from the database, never from the browser.
+2. Razorpay Checkout takes the payment. HUNGRY Z never sees card or bank details.
+3. The server checks the signature **and** reads the payment from Razorpay before the order counts as paid.
+4. The webhook `/api/public/razorpay-webhook` does the same if the customer closes the app. Every event is checked with the webhook secret, saved once, and safe to receive again.
+
+Events handled: `payment.authorized`, `payment.captured`, `order.paid`, `payment.failed`, `refund.created`, `refund.processed`, `refund.failed`.
+
+## Vercel
+
+Vercel hosts the site at `www.hungryz.in` (region Dublin, close to the database), keeps the secret settings, and sends other addresses to the main one ([`vercel.json`](../vercel.json)). Releases are deployed with the Vercel CLI; pushing to GitHub does not deploy.
 
 ## Application layout
 
 - `src/routes/` defines the public landing page, authentication, role dashboards, legal pages and API endpoints.
-- `src/components/foodexa/` contains the product-facing dashboard sections and reusable flows.
+- `src/components/` contains the landing and customer parts (`foodexa/`), the owner and staff dashboards (`canteen/`), the admin dashboard (`admin/`) and events (`events/`).
 - `src/lib/` contains shared domain logic, typed server functions, validation and service integrations.
 - `drizzle/schema.ts` and `drizzle/migrations/` define the PostgreSQL model and incremental database changes.
 - Supabase Auth identifies users. Database access is scoped through Row Level Security policies and server-side authorization checks.
@@ -68,29 +103,23 @@ The browser uses the Supabase client for user-scoped reads and realtime subscrip
 
 ### Food ordering
 
-1. A student selects an approved canteen, reviews its current menu and chooses Dine In or Parcel.
-2. The application validates order data and applicable coupon/stock rules through the order workflow.
-3. Pay-at-counter orders remain unpaid until handled at the canteen. Dine In and Parcel can offer Razorpay online payment when configured.
-4. Online payment state is updated after server-side payment verification or a valid Razorpay webhook; the client is not the source of payment confirmation.
-5. Students and canteen owners can follow the order's supported status and pickup flow.
+`pending_payment` → `placed`/`preparing` → `ready` → `collected`, or `cancelled` / `uncollected`. The rules are in [`src/lib/order-rules.ts`](../src/lib/order-rules.ts) and are enforced again in the database.
 
-### Faculty event participation
+1. `hungry_checkout_order` checks prices, stock, coupons, opening hours and the subscription, and creates the order once per attempt.
+2. The countdown starts when the payment is confirmed. It is an estimate: only the canteen can mark food Ready.
+3. The pickup code is checked on the server when the order is handed over.
 
-1. Faculty submit event details, expected capacity and a seven-digit event code. They may include menu quantities, a canteen message, or both; at least one of menu selection or message is required.
-2. The canteen reviews requested items, confirms availability or suggests alternatives, enters prices and sends a quotation.
-3. Faculty can request a revision or approve the quote. The canteen confirms and publishes the event after approval.
-4. An eligible signed-in student enters the event code and requests a four-digit token while capacity remains. The token is presented with a QR code.
-5. Canteen staff verify tokens and track event serving from the canteen workflow.
+### Faculty events
 
-This event participation flow is separate from a normal food order and does not use the food cart or checkout.
+Request → quotation → confirmation → published with an event code → tokens → serving. Only approved faculty can send requests. Students, faculty and guests of the canteen can join with the event code. Wrong codes are limited.
 
 ### Refunds
 
-Nothing refunds a payment by itself. A customer asks in the app, an admin opens a request from an email, or the server opens one when a payment arrives after its order was cancelled or twice for one subscription. Only an admin can approve it (`hungry_approve_refund`, enforced again by the `hz_guard_refund` trigger); `AUTOMATIC_REFUNDS` in `src/lib/refund-mode.ts` then decides who sends the money. It is off: the admin refunds the payment in the Razorpay Dashboard, `refund.created` marks the approved refund as initiated (matched by payment ID, because a Dashboard refund carries no note) and `refund.processed` completes it with Razorpay's own amount. When it is switched on, the server sends the refund with its own ID as Razorpay's `receipt` (so asking twice pays once). Before approving in that mode, the server reads the payment's refunds: a 403 there means Razorpay gives this account's key no access to refunds, so nothing is approved or announced. It stays in progress until the verified webhook, or a status check with Razorpay, confirms it (`hungry_finish_refund`). Refunds made directly in Razorpay are recorded too, and money under refund is held back from the canteen's balance. The code is in `src/lib/refunds.server.ts`. The student-facing order details expose refund status, and configured transactional email updates are sent for refund events.
+Nothing refunds a payment by itself. A customer asks in the app, an admin opens a request from an email, or the system opens one: when paid food was not ready in time or can't be made, when a payment arrives after its order was cancelled, or when one subscription was paid twice. Only an admin can approve it (`hungry_approve_refund`, enforced again by the `hz_guard_refund` trigger); `AUTOMATIC_REFUNDS` in `src/lib/refund-mode.ts` then decides who sends the money. It is on: an approved refund is sent through Razorpay at once. If Razorpay does not allow that for the account, or when it is off, the admin refunds the payment in the Razorpay Dashboard, `refund.created` marks the approved refund as initiated (matched by payment ID, because a Dashboard refund carries no note) and `refund.processed` completes it with Razorpay's own amount. When the server sends it, it sends the refund with its own ID as Razorpay's `receipt` (so asking twice pays once). Before approving in that mode, the server reads the payment's refunds: a 403 there means Razorpay gives this account's key no access to refunds, so nothing is approved or announced. It stays in progress until the verified webhook, or a status check with Razorpay, confirms it (`hungry_finish_refund`). Refunds made directly in Razorpay are recorded too, and money under refund is held back from the canteen's balance. The code is in `src/lib/refunds.server.ts`. The student-facing order details expose refund status, and configured transactional email updates are sent for refund events.
 
-### Food scan and website help
+### Website help and HUNGRY AI Scan
 
-HUNGRY AI Scan is available to student, faculty and guest accounts as a food and nutrition estimate workflow. The server grants one scan usage per 15 completed food orders, counts printed-workflow orders only after the customer confirms receipt, and reserves/consumes each usage through account-scoped database functions. The public landing page also provides a website assistant with English, Hindi and Kannada responses. These are guidance and estimate features, not substitutes for provider payment records or verified nutrition labeling.
+The landing page has a help assistant with English, Hindi and Kannada answers. HUNGRY AI Scan is in the code but hidden from customers in Version 1.0 (`src/routes/_authenticated/app.tsx`).
 
 ## Data and trust boundaries
 
@@ -110,5 +139,5 @@ Review the relevant SQL migration and Supabase policy before enabling a new data
 - Add schema changes as incremental SQL migrations under `drizzle/migrations/` and keep `drizzle/schema.ts` aligned.
 - Keep privileged writes and third-party secrets on the server; use RLS and explicit role/ownership checks.
 - Treat payment and refund status as provider-confirmed state and make webhook handling safe to retry.
-- Preserve the existing role flows and English, Hindi and Kannada user-facing support when changing shared interface behavior.
+- The owner and staff dashboards support English, Hindi, Kannada, Tamil and Malayalam. New texts need all five.
 - Use the [setup guide](SETUP.md) for local environment and service configuration. Historical SQL files under `database/` are not a substitute for the current Drizzle migration history.

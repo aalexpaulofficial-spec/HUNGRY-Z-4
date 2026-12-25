@@ -4,7 +4,7 @@ This guide is for maintainers and developers who have written authorization to a
 
 ## Prerequisites
 
-- Node.js and npm
+- Node.js 24 and npm
 - Authorized access to the project's Lovable workspace and configured Supabase backend
 - Provider credentials only for the workflows you need to exercise locally
 
@@ -59,6 +59,24 @@ The administrator signs in at `/admin` with Supabase Authentication; no admin pa
 2. Run `drizzle/migrations/0036_admin_account_role.sql` in the SQL Editor. The result should show `is_admin = true`.
 
 Every admin action is checked again on the server and by row-level security, so signing in without the role gives no access.
+
+## Check the live database
+
+Both files only read. Run them in Supabase → SQL Editor.
+
+- [`database/release-check.sql`](../database/release-check.sql) compares every function, table and schedule with Version 1.0.
+- [`database/health-check.sql`](../database/health-check.sql) looks for problems in daily running, such as failed emails or open refunds.
+
+A new `canteens` column that a browser reads needs its own `GRANT SELECT (column) ON public.canteens TO authenticated`.
+
+`0065_admin_two_step_login.sql` is run last, after the administrator has set up an authenticator app.
+
+## Deploy to Vercel
+
+1. Set the variables from `.env.example` in Vercel → Project → Settings → Environment Variables (Production).
+2. Run new SQL migrations first, if the release has any.
+3. Run `npm test` and `npm run build`.
+4. Deploy with `npx vercel deploy --prod`, then check the pages, sign-in, and that an unsigned webhook call is refused with 401.
 
 ## Payments and email
 
