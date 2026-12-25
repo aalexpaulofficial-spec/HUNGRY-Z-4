@@ -8,6 +8,7 @@ import { AuthFrame, ConfirmedBoxArt, PageHead, SauceSplash, TapRipple, USER_ART 
 import { CanteenDefaultBanner } from "@/components/foodexa/CanteenDefaultBanner";
 import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { RefundProgress, RefundRequest, type Refund } from "@/components/foodexa/RefundRequest";
+import { collectAt, countersOf, eachCounter, linesOfPart, partsOf, type CounterPart } from "@/lib/counter-parts";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { afterScreensClose, useScreenBack } from "@/lib/phone-back";
@@ -90,7 +91,6 @@ export const Route = createFileRoute("/_authenticated/app")({
     links: [
       { rel: "manifest", href: "/manifest-student.webmanifest" },
       { rel: "icon", href: "/hungryz-logo-h.webp", type: "image/png", sizes: "1254x1254" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" },
     ],
     meta: [
       { title: "HUNGRY Z — Order Food on Campus" },
@@ -123,12 +123,12 @@ function isSavedCart(value: unknown): value is CartLine[] {
   });
 }
 type Order = {
-  id: string; user_id: string; order_number: string; pickup_code: string; customer_name: string; canteen_name?: string; lines: { name: string; qty: number; price: number }[];
+  id: string; user_id: string; order_number: string; pickup_code: string; customer_name: string; canteen_name?: string; lines: { id?: string; name: string; qty: number; price: number }[];
   subtotal: number; discount: number; parcel_charge?: number; total: number; coupon_code: string | null; payment: string; payment_method: string; payment_status: string;
   order_type: string; created_at: string; prep_minutes: number; counter: string; status: string; canteen_id: string;
   bill_print_confirmed_at: string | null; bill_print_thank_you_seen_at: string | null; completion_workflow: string | null;
   food_received_confirmed_at: string | null; collection_thank_you_seen_at: string | null;
-  paid_at?: string | null; payment_due_at?: string | null; cancel_reason?: string | null; ready_at?: string | null; collect_by?: string | null;
+  paid_at?: string | null; payment_due_at?: string | null; cancel_reason?: string | null; ready_at?: string | null; collect_by?: string | null; counter_parts?: CounterPart[] | null; collection_mode?: string | null;
   preparing_started_at?: string | null; prep_delay_minutes?: number | null;
 };
 type Tab = "home" | "menu" | "saved" | "events" | "orders" | "you" | "scan";
@@ -1302,7 +1302,7 @@ function failedPaymentMessage(reason?: string) {
 
 const PAYMENT_TIMED_OUT = "Payment wasn't completed within 5 minutes, so this order was cancelled. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you.";
 
-const COUNTER_TIMED_OUT = "The canteen didn't confirm a payment in time, so this order was cancelled. Nothing was charged.";
+const COUNTER_TIMED_OUT = "The canteen didn't confirm a payment in time, so this order was cancelled. If you already paid, show this Order ID at the counter within 30 minutes. If you did not pay, nothing was charged.";
 
 /** What to tell the customer once the payment has a final answer. */
 function settledPayment(state: PaymentCheck["state"], atCounter = false): PayResult | null {
@@ -1708,7 +1708,7 @@ function FoodReceivedConfirmationDialog({ order, busy, error, onConfirm }: { ord
         <span className="rd-success-badge" aria-hidden="true"><PackageCheck className="h-9 w-9" /></span>
         <h2 id="food-received-title" className="mt-5 text-xl font-semibold leading-tight">Did you receive your food?</h2>
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">Please confirm whether you have collected your food. If you haven't received it, please visit the canteen counter and share your order ID and pickup code with the canteen staff.</p>
-        {notReceived && <p role="status" className="rd-notice mt-4 text-left">Please visit {order.counter || "the canteen counter"} and share Order ID <strong className="font-mono">{order.order_number}</strong> and pickup code <strong className="font-mono">{order.pickup_code}</strong> with the staff. You can confirm receipt here later.</p>}
+        {notReceived && <p role="status" className="rd-notice mt-4 text-left">Please visit {collectAt(order) || "the canteen counter"} and share Order ID <strong className="font-mono">{order.order_number}</strong> and pickup code <strong className="font-mono">{order.pickup_code}</strong> with the staff. You can confirm receipt here later.</p>}
         {error && <p role="alert" className="mt-4 rounded-2xl border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-300">{error}</p>}
         <div className="mt-6 grid gap-3">
           <button type="button" disabled={busy} onClick={onConfirm} className="rd-btn w-full disabled:opacity-60">{busy ? "Saving…" : "Yes, received"}</button>
@@ -1812,14 +1812,14 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
   // Only the canteen says that the food is ready. When the estimate is over, 10 more minutes run.
   const timeUp = order.status === "ready";
   const almost = counting && remaining <= 0;
-  // If nobody taps Ready in them, the order is cancelled by itself and the customer can ask for a refund.
+  // If nobody taps Ready in them, the order is cancelled by itself and a full refund request is opened.
   const slow = lateFood(order, now);
   const progress = timeUp ? 1 : slow ? 1 - slow.left / LATE_SECONDS : Math.min(1, Math.max(0, 1 - remaining / totalMs));
   const delayed = Math.max(0, Number(order.prep_delay_minutes) || 0);
   const radius = 19;
   const circumference = 2 * Math.PI * radius;
   const readyTime = new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(end));
-  const counter = order.counter || "the counter";
+  const counter = collectAt(order) || "the counter";
 
   // The moment the estimate or the extra time ends, the server is asked to act. A database job does the same if the
   // app is closed.
@@ -1845,13 +1845,29 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
         {timeUp
           ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.{order.collect_by && <> <span>If you are late, it waits for you until the canteen closes.</span></>}</>
           : slow ? slow.left
-            ? <><b>Your food is taking a little longer</b> <span>If it is not ready when this time ends, the order is cancelled automatically and you can request a full refund.</span></>
+            ? <><b>Your food is taking a little longer</b> <span>If it is not ready when this time ends, the order is cancelled automatically and a full refund request is opened for you.</span></>
             : <><b>The time is over</b> <span>The canteen did not confirm your food. Your order is being cancelled.</span></>
           : almost ? <><b>Preparing your food</b> <span>The canteen will tell you the moment you can collect it.</span></>
           : <><b>Preparing your food</b> Ready by about <strong>{readyTime}</strong> IST. We’ll notify you when it’s time to collect.</>}
         {!timeUp && !almost && delayed > 0 && <em role="status">The canteen added {delayed} min — your food needs a little more time.</em>}
       </p>
     </section>
+  );
+}
+
+/** Collected at each counter: what to take from where. One order and one pickup code for all of them. */
+function CollectFromCounters({ order }: { order: Order }) {
+  return (
+    <div className="oz-bill">
+      <h3>Collect from each counter</h3>
+      <ul className="oz-counters">
+        {partsOf(order).map((part) => {
+          const state = part.collected_at || order.status === "collected" ? "Collected" : order.status === "ready" ? "Collect now" : part.ready_at ? "Ready soon" : "Preparing";
+          return <li key={part.counter} data-state={state === "Collected" ? "done" : state === "Collect now" ? "now" : undefined}><span><b data-no-translate>{part.counter}</b><small data-no-translate>{linesOfPart(order.lines, part).map((line) => `${line.qty} × ${line.name}`).join(", ")}</small></span><em>{state}</em></li>;
+        })}
+      </ul>
+      <p className="mt-2 text-xs text-muted-foreground">Show the same pickup code at each counter.</p>
+    </div>
   );
 }
 
@@ -1908,7 +1924,7 @@ function OrderConfirmed({ order, onTrack, onHome }: { order: Order; onTrack: () 
         <h2>Order Confirmed</h2>
         <p role="status">{order.payment_method === "counter" ? "The canteen confirmed your payment. Your countdown has started." : order.payment_status === "paid" && order.total > 0 ? "Payment successful. Order received — your countdown has started." : "Your order has been placed successfully."}</p>
         <p>Order <b data-no-translate>{order.order_number}</b> · Pickup code <b data-no-translate>{order.pickup_code}</b></p>
-        {order.counter && <p><span>Counter Name:</span> <b data-no-translate>{order.counter}</b></p>}
+        {order.counter && <p><span>Counter Name:</span> <b data-no-translate>{collectAt(order)}</b></p>}
         <OrderConfirmedSummary order={order} />
         <motion.span className="oz-confirmed-tick" initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 320, damping: 17, delay: 0.35 }} aria-hidden="true"><Check strokeWidth={2.4} /></motion.span>
       </motion.div>
@@ -2041,7 +2057,7 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
       canteenName,
       createdAt: order.created_at,
       orderStatus: ORDER_LABELS[order.status] ?? order.status.replaceAll("_", " "),
-      counter: order.counter,
+      counter: eachCounter(order) ? countersOf(order).join(" + ") : order.counter,
       pickupCode: order.pickup_code,
       orderType: ORDER_TYPE_LABELS[order.order_type as OrderType] ?? "Dine In",
       paymentMethod: orderPaymentMethodLabel(order.payment_method),
@@ -2126,7 +2142,7 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
   const summary = (
     <dl className="rd-order-summary">
       <div><dt>{paid ? "Amount paid" : "Amount"}</dt><dd className="rd-price">&#8377;{order.total}</dd></div>
-      {order.counter && <div><dt>Counter Name</dt><dd data-no-translate>{order.counter}</dd></div>}
+      {order.counter && <div><dt>Counter Name</dt><dd data-no-translate>{eachCounter(order) ? countersOf(order).join(" + ") : order.counter}</dd></div>}
       <div><dt>Items</dt><dd>{itemCount} {itemCount === 1 ? "item" : "items"}</dd></div>
       <div><dt>Order ID</dt><dd className="font-mono" data-no-translate>{order.order_number}</dd></div>
       <div><dt>Payment</dt><dd>{orderPaymentMethodLabel(order.payment_method)} · {orderPaymentStatusLabel(order.payment_status, order.status)}</dd></div>
@@ -2181,16 +2197,17 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
           {noticeBox}
           <div className="oz-canteen">
             <span aria-hidden="true"><Store /></span>
-            <p className="min-w-0 flex-1"><b data-no-translate>{canteenName}</b><em>Collect at <span data-no-translate>{order.counter || "the canteen counter"}</span></em></p>
+            <p className="min-w-0 flex-1"><b data-no-translate>{canteenName}</b><em>Collect at <span data-no-translate>{collectAt(order) || "the canteen counter"}</span></em></p>
             {!finished && <button type="button" onClick={() => setSupport({ mode: "student-report", category: "Order issue" })} aria-label="Report a problem with this order" title="Something wrong?"><MessageSquareWarning aria-hidden="true" /></button>}
           </div>
           {!finished && (
             <div className="rd-pickup-card">
-              <div><p className="rd-pickup-label">Pickup code</p><p className="rd-pickup-note">{order.counter ? <><span>Show it at</span> <b data-no-translate>{order.counter}</b></> : "Show it at the counter"}</p></div>
+              <div><p className="rd-pickup-label">Pickup code</p><p className="rd-pickup-note">{order.counter ? <><span>Show it at</span> <b data-no-translate>{collectAt(order)}</b></> : "Show it at the counter"}</p></div>
               <p className="rd-pickup-code">{order.pickup_code}</p>
               {isOrderReference(order.id) && <span className="rd-pickup-qr"><QRCodeSVG value={pickupQrText(order.id, order.pickup_code)} size={112} marginSize={1} level="M" title="Pickup QR" /><small>Or let the canteen scan this</small></span>}
             </div>
           )}
+          {eachCounter(order) && !uncollected && <CollectFromCounters order={order} />}
           <OrderTimeline order={order} />
           {collected && <OrderExperienceRating order={order} onFeedback={() => setSupport({ mode: "student-report", category: "Feedback" })} />}
           <div className="oz-bill">
@@ -2246,7 +2263,7 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
       ) : (
         <div className="rd-warn text-sm">
           <p className="font-semibold">{timedOut ? "Order Cancelled" : order.cancel_reason === "sold_out" ? "The canteen could not make this order." : order.cancel_reason === "canteen_late" ? "You cancelled this order because it was late." : "This order was cancelled."}</p>
-          {timedOut && <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><span>We sincerely apologise. Your order has been automatically cancelled because the canteen could not confirm food readiness within the allotted time.</span>{refundStatusReady && !refund && order.total > 0 && <>{" "}<span>You can request a full refund using the option below.</span></>}</p>}
+          {timedOut && <p className="mt-1 text-xs leading-relaxed text-muted-foreground"><span>We sincerely apologise. Your order has been automatically cancelled because the canteen could not confirm food readiness within the allotted time.</span></p>}
           {order.cancel_reason === "sold_out" && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Sorry about that. The canteen cancelled it, and your money comes back to you.</p>}
           {order.cancel_reason === "canteen_late" && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Sorry about the long wait. We asked for a refund of the full amount.</p>}
           {atCounter && !billable && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{order.cancel_reason === "payment_timeout" ? COUNTER_TIMED_OUT : order.cancel_reason === "canteen" ? "The canteen cancelled this order before it was paid. Nothing was charged." : "This order was cancelled before it was paid. Nothing was charged."}</p>}
@@ -2254,8 +2271,7 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
           {refundStatusReady && billable && (
             <div className="mt-2">
               {refund ? <RefundProgress refund={refund} number={order.order_number} />
-                : timedOut ? order.total > 0 && <RefundRequest key={order.id} purchase={{ orderId: order.id }} number={order.order_number} oneTapReason="The canteen did not confirm that the food was ready in time, so the order was cancelled automatically." />
-                : <p className="text-xs leading-relaxed text-muted-foreground">We’re checking the refund for this order. Need help? Email official@flamesone.com with your Order ID.</p>}
+                : order.total > 0 && <p className="text-xs leading-relaxed text-muted-foreground">We’re checking the refund for this order. Need help? Email official@flamesone.com with your Order ID.</p>}
             </div>
           )}
         </div>

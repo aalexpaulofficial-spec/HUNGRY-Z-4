@@ -86,7 +86,9 @@ describe("the refund desk", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reject" }));
     const confirm = screen.getAllByRole("button", { name: "Reject" }).at(-1)!;
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Reason \(sent/), { target: { value: "Food was collected" } });
+    fireEvent.change(screen.getByLabelText(/^Reason, at least 10 letters/), { target: { value: "No" } });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/^Reason, at least 10 letters/), { target: { value: "Food was collected" } });
     fireEvent.click(confirm);
     await waitFor(() => expect(called("reject")).toEqual([{ id: "a", note: "Food was collected" }]));
   });
@@ -127,8 +129,8 @@ describe("the refund desk", () => {
 describe("refund messages for customers", () => {
   it("exist in every app language", async () => {
     const { refundMessage } = await import("@/lib/order-rules");
-    const { translateDashboardText } = await import("@/lib/dashboard-language");
-    await (await import("@/lib/dashboard-translations")).loadTamilMalayalam();
+    const { loadDashboardLanguage, translateDashboardText } = await import("@/lib/dashboard-language");
+    await Promise.all([loadDashboardLanguage("hi"), loadDashboardLanguage("ta")]);
     const texts = [...["requested", "approved", "initiated", "processed", "failed", "rejected"].map((s) => refundMessage(s)), refundMessage("requested", true), refundMessage("requested", "canteen_cancelled"), "Refund under review",
       "This payment is with our team for a refund. Please don't pay again.", "Refund initiated", "Refund rejected", "Refund request rejected", "Request a refund", "What went wrong?", "Send request", "To send photos or other proof, email", "If you have new details, email", "Could not use your plan, or charged by mistake? HUNGRY Z reviews every refund request.", "Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision.", "Your payment arrived after the time limit. Our team will refund it, so please don't pay again.",
       "Payment wasn't received. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you."];

@@ -52,6 +52,8 @@ vi.mock("@/lib/hungry.functions", () => ({
   ownerCannotMakeOrder: vi.fn(),
   ownerCompleteOrder: vi.fn(),
   ownerConfirmCounterPayment: vi.fn(),
+  ownerRecoverPayment: vi.fn(),
+  saveCollectionMode: vi.fn(),
   confirmCounterRefund: vi.fn(),
   saveParcelCharge: vi.fn(),
   syncDueOrders: vi.fn(async () => ({ advanced: 0 })),

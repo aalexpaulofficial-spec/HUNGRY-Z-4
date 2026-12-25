@@ -29,7 +29,8 @@ describe("dashboard language preference", () => {
     await waitFor(() => expect(state.resolveRead).toBeTypeOf("function"));
 
     fireEvent.click(screen.getByRole("button", { name: "Choose Hindi" }));
-    expect(screen.getByText("hi")).toBeInTheDocument();
+    // The Hindi words are fetched the first time they are chosen.
+    expect(await screen.findByText("hi", {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(localStorage.getItem("hungry:language")).toBe("hi");
     state.resolveRead?.({ data: { language: "en" }, error: null });
 

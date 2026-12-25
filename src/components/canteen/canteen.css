@@ -924,6 +924,12 @@ body.hz-owner-auth .back-btn-float { position: absolute; top: 26px; right: 28px;
 .co-sold-out { display: grid; gap: 4px; padding: 0; border: 0; }
 .co-sold-out legend { margin-bottom: 6px; color: var(--co-title); font-size: 13px; font-weight: 600; }
 .co-sold-out label { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border-radius: 8px; background: var(--muted); font-size: 14px; cursor: pointer; overflow-wrap: anywhere; }
+.co-modes { display: grid; gap: 10px; margin-top: 14px; }
+.co-modes label { display: flex; align-items: flex-start; gap: 12px; padding: 14px; border: 1px solid var(--co-line); border-radius: 8px; background: var(--card); cursor: pointer; } .co-modes label[data-chosen] { border-color: var(--co-accent); background: var(--co-tint); }
+.hz-owner .co-modes input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; padding: 0; accent-color: var(--co-accent); }
+.co-modes span { display: grid; gap: 3px; min-width: 0; } .co-modes b { color: var(--co-title); font-size: 14px; font-weight: 600; } .co-modes small { color: var(--muted-foreground); font-size: 12.5px; line-height: 1.5; }
+.co-parts { display: grid; gap: 8px; } .co-parts li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--muted); } .co-parts span { display: grid; min-width: 0; overflow-wrap: anywhere; } .co-parts b { color: var(--co-title); font-size: 13.5px; font-weight: 600; } .co-parts small { color: var(--muted-foreground); font-size: 12.5px; } .co-parts em { flex: none; color: var(--co-accent-text); font-size: 12.5px; font-style: normal; font-weight: 600; } .co-parts li[data-done] em { color: var(--co-ok-text); }
+.co-staff-parts { display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--muted-foreground); font-size: 13px; line-height: 1.5; } .co-staff-parts b { color: var(--co-title); font-weight: 600; } .co-staff-parts em { font-style: normal; }
 .co-scan { width: 100%; aspect-ratio: 1; border-radius: 8px; background: #000; object-fit: cover; }
 .co-scan-open { width: 100%; min-height: 48px; }
 @media (min-width: 640px) { .co-scan-open { width: auto; justify-self: start; } }

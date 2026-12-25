@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Store, KeyRound, CheckCircle2, FileUp, Users } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
+import { smallerPhoto } from "@/lib/smaller-photo";
 import { createCanteenApplicationPhotoUploadUrl, getCanteenOwnerAccess, submitCanteenApplication } from "@/lib/hungry.functions";
 import { applicationSchema } from "@/lib/access";
 import { backendConfigured } from "@/lib/backend-config";
@@ -112,11 +113,12 @@ function RegisterForm() {
     let photoPath: string | null = null;
     try {
       if (canteenPhoto) {
-        const target = await uploadPhotoUrl({ data: { contentType: canteenPhoto.type as keyof typeof CANTEEN_PHOTO_TYPES } });
+        const photo = await smallerPhoto(canteenPhoto);
+        const target = await uploadPhotoUrl({ data: { contentType: photo.type as keyof typeof CANTEEN_PHOTO_TYPES } });
         photoPath = target.path;
-        const { error } = await supabase.storage.from("canteen-registration-documents").uploadToSignedUrl(target.path, target.token, canteenPhoto, {
+        const { error } = await supabase.storage.from("canteen-registration-documents").uploadToSignedUrl(target.path, target.token, photo, {
           cacheControl: "3600",
-          contentType: canteenPhoto.type,
+          contentType: photo.type,
         });
         if (error) throw new Error("Could not upload the canteen photo. Please try again.");
       }

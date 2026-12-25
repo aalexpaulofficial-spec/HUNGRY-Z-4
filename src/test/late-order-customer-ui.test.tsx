@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
@@ -21,26 +21,37 @@ describe("late food on the customer's order", () => {
   it("counts the 10 extra minutes down and offers no Continue Waiting", () => {
     show({ preparing_started_at: started(12) });
     expect(screen.getAllByRole("timer")[0]!.textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
-    expect(screen.getByText(/the order is cancelled automatically and you can request a full refund/)).toBeInTheDocument();
+    expect(screen.getByText(/the order is cancelled automatically and a full refund request is opened for you/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /continue waiting|cancel/i })).toBeNull();
     expect(h.sync).toHaveBeenCalled();
   });
-  it("says why it was cancelled and asks for the refund with one tap", async () => {
+  it("says why it was cancelled, and leaves nothing to do because the refund request opens by itself", () => {
     show({ status: "cancelled", cancel_reason: "ready_timeout" });
     expect(screen.getByText("Order Cancelled")).toBeInTheDocument();
     expect(screen.getByText("We sincerely apologise. Your order has been automatically cancelled because the canteen could not confirm food readiness within the allotted time.")).toBeInTheDocument();
-    expect(screen.getByText("You can request a full refund using the option below.")).toBeInTheDocument();
     expect(screen.queryByRole("timer")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Request Refund" }));
-    await waitFor(() => expect(h.refund).toHaveBeenCalledWith({ data: { orderId: "o1", reason: expect.stringContaining("cancelled automatically") } }));
+    expect(screen.queryByRole("button", { name: /refund/i })).toBeNull();
+    expect(h.refund).not.toHaveBeenCalled();
   });
   it("shows the refund instead of the button once there is one, and no refund for a free order", () => {
-    show({ status: "cancelled", cancel_reason: "ready_timeout" }, { id: "r", order_id: "o1", amount: 60, status: "requested", requested_by: "customer", razorpay_refund_id: null, admin_note: null, refund_reference: null, created_at: "" } as Props["refund"]);
-    expect(screen.getByText(/Refund requested/)).toBeInTheDocument();
+    show({ status: "cancelled", cancel_reason: "ready_timeout" }, { id: "r", order_id: "o1", amount: 60, status: "requested", requested_by: "system", source: "ready_timeout", razorpay_refund_id: null, admin_note: null, refund_reference: null, created_at: "" } as Props["refund"]);
+    expect(screen.getByText(/Refund under review · ₹60/)).toBeInTheDocument();
+    expect(screen.getByText(/We opened this full refund request for you/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Request Refund" })).toBeNull();
     cleanup();
     show({ status: "cancelled", cancel_reason: "ready_timeout", total: 0 });
     expect(screen.queryByRole("button", { name: "Request Refund" })).toBeNull();
-    expect(screen.queryByText("You can request a full refund using the option below.")).toBeNull();
+  });
+  it("lists every counter with its own dishes when they are collected one by one", () => {
+    const at = started(1);
+    show({ status: "ready", ready_at: at, collection_mode: "individual", lines: [{ id: "d", name: "Dosa", qty: 1, price: 60 }, { id: "t", name: "Tea", qty: 2, price: 10 }],
+      counter_parts: [{ counter: "Counter 1", items: ["d"], ready_at: at, collected_at: at }, { counter: "Drinks", items: ["t"], ready_at: at, collected_at: null }] });
+    const rows = screen.getAllByRole("listitem").map((row) => row.textContent).filter((text) => /Counter 1|Drinks/.test(text!) && /×/.test(text!));
+    expect(rows).toEqual(["Counter 11 × DosaCollected", "Drinks2 × TeaCollect now"]);
+    expect(screen.getByText("Show the same pickup code at each counter.")).toBeInTheDocument();
+  });
+  it("tells someone who paid at the counter how to save a cancelled order", () => {
+    show({ status: "cancelled", cancel_reason: "payment_timeout", payment_method: "counter", payment_status: "unpaid" });
+    expect(screen.getByText(/show this Order ID at the counter within 30 minutes/)).toBeInTheDocument();
   });
 });

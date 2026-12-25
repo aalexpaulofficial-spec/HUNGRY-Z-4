@@ -10,7 +10,7 @@ const Email = ({ number, reference }: { number: string; reference: string }) => 
 
 /** What is happening with a refund, in the same words everywhere. */
 export function RefundProgress({ refund, number }: { refund: Refund; number: string }) {
-  const owed = refund.source === "canteen_cancelled" ? "canteen_cancelled" : refund.source === "late_payment", stage = refundStage(refund);
+  const owed = refund.source === "canteen_cancelled" || refund.source === "ready_timeout" ? refund.source : refund.source === "late_payment", stage = refundStage(refund);
   return (
     <>
       <p className="font-semibold text-primary-bright">{owed && stage === "requested" ? "Refund under review" : REFUND_STATUS_LABELS[stage] ?? stage} · ₹{refund.amount}</p>
@@ -22,17 +22,17 @@ export function RefundProgress({ refund, number }: { refund: Refund; number: str
   );
 }
 
-/** Asks for a refund. HUNGRY Z already knows the payment and amount, so the customer only explains what went wrong. With `oneTapReason` that is known too, and one tap sends the request. */
-export function RefundRequest({ purchase, number, reference = "", oneTapReason = "" }: { purchase: { orderId: string } | { subscriptionId: string }; number: string; reference?: string; oneTapReason?: string }) {
+/** Asks for a refund. HUNGRY Z already knows the payment and amount, so the customer only explains what went wrong. */
+export function RefundRequest({ purchase, number, reference = "" }: { purchase: { orderId: string } | { subscriptionId: string }; number: string; reference?: string }) {
   const send = useServerFn(requestRefund);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [state, setState] = useState<"" | "busy" | "sent">("");
   const [error, setError] = useState("");
-  async function submit(event?: React.FormEvent) {
-    event?.preventDefault();
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
     if (state) return;
-    const why = oneTapReason || reason.trim();
+    const why = reason.trim();
     if (why.length < 10) { setError("Please describe the problem in a few more words."); return; }
     setState("busy");
     setError("");
@@ -45,12 +45,6 @@ export function RefundRequest({ purchase, number, reference = "", oneTapReason =
     }
   }
   if (state === "sent") return <p className="mt-2 text-xs font-semibold" role="status">{refundMessage("requested")}</p>;
-  if (oneTapReason) return (
-    <>
-      <button type="button" className="rd-btn mt-1 w-full" disabled={state === "busy"} onClick={() => void submit()}>{state === "busy" ? "Sending…" : "Request Refund"}</button>
-      {error && <p role="alert" className="rd-form-error">{error}</p>}
-    </>
-  );
   if (!open) return <button type="button" className="mt-2 min-h-9 text-xs font-semibold text-primary-bright underline" onClick={() => setOpen(true)}>Request a refund</button>;
   return (
     <form onSubmit={(event) => void submit(event)} className="mt-3 grid gap-2.5" aria-label="Request a refund">

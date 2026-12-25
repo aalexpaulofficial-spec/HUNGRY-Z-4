@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), undo: vi.fn(), more: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), setSession: vi.fn(),
+  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), undo: vi.fn(), more: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), recover: vi.fn(), setSession: vi.fn(),
   elsewhere: [] as { counter: string; count: number }[],
   tables: {} as Record<string, unknown[]>, handlers: [] as { table: string; run: (payload: unknown) => void }[],
 }));
@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
   loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect, staffCollectEventToken: m.serve, getStaffEvents: async () => m.events,
   getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
-  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
+  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffConfirmPayment: m.pay, staffRecoverPayment: m.recover, setStaffPayments: m.payments,
 }));
 vi.mock("@/lib/hungry.functions", () => new Proxy({ syncDueOrders: vi.fn(async () => ({})) } as Record<string, unknown>, {
   get: (target, key) => key === "then" ? undefined : target[key as string] ?? vi.fn(), has: () => true,
@@ -38,7 +38,7 @@ const board = (more: Partial<StaffAccess> = {}) => render(<StaffDashboard staff=
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
-  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.ready, m.more, m.pay, m.payments, m.setSession, access]) f.mockReset();
+  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.ready, m.more, m.pay, m.recover, m.payments, m.setSession, access]) f.mockReset();
   m.setSession.mockResolvedValue({ error: null });
   m.tables = { orders: [order] };
   m.handlers = [];
@@ -199,7 +199,7 @@ describe("staff dashboard", () => {
   it("marks an order ready with one tap, and only then lists it for collection", async () => {
     // The time is long over, but the kitchen has not said it is ready.
     m.tables = { orders: [{ ...cooking, preparing_started_at: new Date(Date.now() - 3_600_000).toISOString() }] };
-    m.ready.mockImplementation(async () => { m.tables = { orders: [{ ...cooking, status: "ready", ready_at: new Date().toISOString() }] }; return { ok: true }; });
+    m.ready.mockImplementation(async () => { m.tables = { orders: [{ ...cooking, status: "ready", ready_at: new Date().toISOString() }] }; return { told: true }; });
     board();
     fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
     expect(await screen.findByText("The 10 minutes are over.")).toBeInTheDocument();
@@ -237,6 +237,56 @@ describe("staff dashboard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirm Payment" }));
     await waitFor(() => expect(m.pay).toHaveBeenCalledWith({ data: { orderId: order.id } }));
     expect(await screen.findByText(/payment confirmed/)).toBeInTheDocument();
+  });
+
+  it("at a common counter, a helper taps Done and never hands the food over", async () => {
+    const parts = [{ counter: "Main", items: ["m"], ready_at: null, collected_at: null }, { counter: "Counter 1", items: ["d"], ready_at: null, collected_at: null }];
+    const shared = { ...cooking, counter: "Main", collection_mode: "common", counter_parts: parts, lines: [{ id: "d", name: "Dosa", qty: 2, price: 60 }] };
+    m.tables = { orders: [shared] };
+    m.ready.mockImplementation(async () => { m.tables = { orders: [{ ...shared, counter_parts: [parts[0], { ...parts[1], ready_at: new Date().toISOString() }] }] }; return { told: false }; });
+    board();
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    const card = await screen.findByRole("article", { name: "HG-AB5" });
+    expect(card).toHaveTextContent("Tap Done when your dishes are made. Bring them to Main");
+    fireEvent.click(within(card).getByRole("button", { name: "Done" }));
+    expect(await screen.findByText(/HG-AB5: your dishes are done. The customer is told when everything is ready./)).toBeInTheDocument();
+    expect(m.ready).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Mark Collected" })).toBeNull();
+  });
+
+  it("at individual counters, waits for the others and then gives only its own dishes", async () => {
+    const at = new Date().toISOString();
+    const own = { counter: "Counter 1", items: ["d"], ready_at: at, collected_at: null };
+    const split = { ...cooking, collection_mode: "individual", counter_parts: [own, { counter: "Drinks", items: ["t"], ready_at: null, collected_at: null }] };
+    m.tables = { orders: [split] };
+    board();
+    fireEvent.click(await screen.findByRole("button", { name: /Awaiting Collection/ }));
+    expect(await screen.findByText("Waiting for other counters")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark Collected" })).toBeNull();
+    m.tables = { orders: [{ ...split, status: "ready", ready_at: at, counter_parts: [own, { counter: "Drinks", items: ["t"], ready_at: at, collected_at: null }] }] };
+    await signal();
+    expect(await screen.findByRole("button", { name: "Mark Collected" })).toBeEnabled();
+  });
+
+  it("saves a payment that was not confirmed in time, only for staff who take payments, and only for 30 minutes", async () => {
+    const gone = (minutes: number) => ({ ...waiting, status: "cancelled", cancel_reason: "payment_timeout", updated_at: new Date(Date.now() - minutes * 60_000).toISOString(), cancelled_at: new Date(Date.now() - minutes * 60_000).toISOString(), payment_due_at: new Date(Date.now() - minutes * 60_000).toISOString() });
+    m.tables = { orders: [gone(5)] };
+    board({ takesPayments: true });
+    fireEvent.click(await screen.findByRole("button", { name: /Cancelled Orders/ }));
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    m.recover.mockResolvedValue({ result: "paid" });
+    fireEvent.click(await screen.findByRole("button", { name: /Payment received/ }));
+    expect(await screen.findByText(/payment confirmed. Preparation has started/)).toBeInTheDocument();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(m.recover).toHaveBeenCalledWith({ data: { orderId: order.id, refund: false } });
+    for (const [row, takesPayments] of [[gone(31), true], [gone(5), false]] as const) {
+      cleanup();
+      m.tables = { orders: [row] };
+      board({ takesPayments });
+      fireEvent.click(await screen.findByRole("button", { name: /Cancelled Orders/ }));
+      await screen.findByRole("article", { name: "HG-WAIT01" });
+      expect(screen.queryByRole("button", { name: /Payment received/ })).toBeNull();
+    }
   });
 
   it("says which counter has paid orders waiting instead of only being empty", async () => {

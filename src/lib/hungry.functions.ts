@@ -3,6 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { WEEKDAYS, type WeeklyHours } from "@/lib/canteen-availability";
+import { eachCounter, openCounters } from "@/lib/counter-parts";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   accessCodeSchema,
@@ -32,6 +33,7 @@ import {
   mergeLines,
   isPaymentLocked,
   newPickupCode,
+  REFUND_REASON_MIN, REFUND_REASON_NEEDED, type Recovery,
 } from "@/lib/order-rules";
 
 async function admin() {
@@ -506,6 +508,14 @@ export const listPublishedFacultyEventCards = createServerFn({ method: "GET" })
     }));
   });
 
+/** Five wrong codes pause this person for 15 minutes. The database counts them and tells the admins. */
+async function checkEventCode(userId: string, eventId: string, code: string) {
+  const { data: answer, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_check_event_code", { p_user: userId, p_event: eventId, p_code: code });
+  if (error) { console.error("[events] code not checked:", error.message); throw new Error("Could not check this code. Please try again."); }
+  if (answer === "locked") throw new Error("Too many wrong codes. Wait 15 minutes, then ask the organiser for the right code.");
+  if (answer !== "ok") throw new Error("Invalid Event Access Code. Check the 7-digit code and try again.");
+}
+
 /** Checks the event code before returning any event details or participant tokens. */
 export const verifyFacultyEventAccessCode = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -516,6 +526,8 @@ export const verifyFacultyEventAccessCode = createServerFn({ method: "POST" })
     if (profileError || !profile || !isPublishedEventViewerRole(profile.role) || !profile.current_canteen_id) {
       throw new Error("Events are for members of this canteen.");
     }
+
+    await checkEventCode(context.userId, data.eventId, data.eventCode);
 
     const { data: event, error: eventError } = await db.from("faculty_events")
       .select("id,canteen_id,faculty_user_id,name,serial_number,description,category,event_date,event_time,venue,approved_capacity,event_logo_path")
@@ -605,6 +617,7 @@ export const issueFacultyEventToken = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: profile, error: profileError } = await db.from("profiles").select("role,current_canteen_id").eq("id", context.userId).maybeSingle();
     if (profileError || !profile?.current_canteen_id || !isPublishedEventViewerRole(profile.role)) throw new Error("Events are for members of this canteen.");
+    await checkEventCode(context.userId, data.eventId, data.eventCode);
     const { data: tokens, error } = await db.rpc("hungry_issue_faculty_event_token", {
       p_event_id: data.eventId,
       p_event_code: data.eventCode,
@@ -945,6 +958,17 @@ export const saveParcelCharge = createServerFn({ method: "POST" })
     const { data: canteen, error } = await db.from("canteens").update({ parcel_charge: data.parcelCharge }).eq("owner_user_id", context.userId).eq("is_active", true).select("id,parcel_charge").maybeSingle();
     if (error || !canteen) throw new Error("Could not save the parcel charge. Please try again.");
     return canteen;
+  });
+
+/** Where customers collect an order with dishes from several counters. Orders already placed keep their way. */
+export const saveCollectionMode = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ mode: z.enum(["common", "individual"]) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = (await admin()) as unknown as SupabaseClient;
+    const { data: canteen, error } = await db.from("canteens").update({ collection_mode: data.mode }).eq("owner_user_id", context.userId).eq("is_active", true).select("collection_mode").maybeSingle();
+    if (error || !canteen) throw new Error("Could not save this setting. Please try again.");
+    return { mode: canteen["collection_mode"] as "common" | "individual" };
   });
 
 /** The owner chooses who can find the canteen, or pauses new orders. Orders already placed are not touched. */
@@ -1441,7 +1465,7 @@ export const approveRefund = createServerFn({ method: "POST" })
 
 export const rejectRefund = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), note: z.string().trim().min(3, "Enter the reason. The customer will see it.").max(480) }).parse(input))
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), note: z.string().trim().min(REFUND_REASON_MIN, REFUND_REASON_NEEDED).max(480) }).parse(input))
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const refunds = await import("@/lib/refunds.server");
@@ -2118,7 +2142,7 @@ export const getOwnOrderDetails = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: order } = await db
       .from("orders")
-      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes,ready_at,collect_by")
+      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes,ready_at,collect_by,counter_parts,collection_mode")
       .eq("id", data.orderId)
       .eq("user_id", context.userId)
       .maybeSingle();
@@ -2254,7 +2278,7 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
 /** The food was handed over: checks the pickup code and completes the order, once. The customer is told only by the first call. */
 export const ownerCompleteOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), pickupCode: z.string().trim().max(12) }).parse(input))
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), pickupCode: z.string().trim().max(12), /** Only for an order that is collected at each counter. */ counters: z.array(z.string().max(60)).max(30).optional() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
     const orders = await import("@/lib/orders.server");
@@ -2263,18 +2287,27 @@ export const ownerCompleteOrder = createServerFn({ method: "POST" })
     const { data: c } = await db.from("canteens").select("owner_user_id").eq("id", o.canteen_id).maybeSingle();
     if (!c || c.owner_user_id !== context.userId) throw new Error("Forbidden");
     const problem = completionProblem(o, data.pickupCode);
-    if (problem === "done") return { alreadyDone: true };
+    if (problem === "done") return { alreadyDone: true, left: [] };
     if (problem) throw new Error(problem);
+    if (eachCounter(o as unknown as { counter_parts?: unknown; collection_mode?: string })) {
+      const { data: result, error } = await (db as unknown as SupabaseClient).rpc("hungry_owner_hand_over", { p_order: o.id, p_owner: context.userId, p_pickup_code: data.pickupCode, p_counters: data.counters ?? [] });
+      if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not complete this order. Please try again.");
+      if (result === "partly") return { alreadyDone: false, left: openCounters((await orders.getOrder(o.id)) as unknown as { counter_parts?: unknown }, "collected_at") };
+      if (result === "done") return { alreadyDone: true, left: [] };
+      try { await orders.sendOrderStatusUpdate(o.id, "collected"); }
+      catch (e) { console.error("[ownerCompleteOrder] email", e instanceof Error ? e.message : e); }
+      return { alreadyDone: false, left: [] };
+    }
     const { data: updated } = await db.from("orders").update({ status: "collected", completion_workflow: "manual" }).eq("id", o.id).eq("status", "ready").eq("payment_status", "paid").select("id").maybeSingle();
     if (!updated) {
       // Staff, or a second tap, was a moment faster.
-      if ((await orders.getOrder(o.id))?.status === "collected") return { alreadyDone: true };
+      if ((await orders.getOrder(o.id))?.status === "collected") return { alreadyDone: true, left: [] };
       throw new Error("This order was just updated. Refresh and try again.");
     }
     // The order is complete. A mail problem must never look like a failed hand-over.
     try { await orders.sendOrderStatusUpdate(o.id, "collected"); }
     catch (e) { console.error("[ownerCompleteOrder] email", e instanceof Error ? e.message : e); }
-    return { alreadyDone: false };
+    return { alreadyDone: false, left: [] };
   });
 
 /** The canteen received the money at the counter. The database starts the countdown, tells the customer and does this only once. */
@@ -2291,6 +2324,20 @@ export const ownerConfirmCounterPayment = createServerFn({ method: "POST" })
       catch (e) { console.error("[ownerConfirmCounterPayment] email", e instanceof Error ? e.message : e); }
     }
     return { alreadyPaid: result === "already_paid" };
+  });
+
+/**
+ * The money of a counter order arrived, but nobody confirmed it in time. For 30 minutes the order can go on, once. When the food
+ * can't be made, the canteen records the payment and its refund request together (refund: true).
+ */
+export const ownerRecoverPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), refund: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: result, error } = await ((await admin()) as unknown as SupabaseClient).rpc("hungry_recover_counter_order", { p_order: data.orderId, p_owner: context.userId, p_actor: context.userId, p_pickup_code: newPickupCode(), p_refund: data.refund });
+    if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not save this payment. Please try again.");
+    await (await import("@/lib/orders.server")).afterRecovery(data.orderId, result as Recovery);
+    return { result: result as Recovery };
   });
 
 /** The food is ready. The customer is told once, and only now. */

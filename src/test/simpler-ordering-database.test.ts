@@ -152,10 +152,10 @@ describe("late food: cancelled by itself", () => {
     expect(await read(id)).toMatchObject({ status: "cancelled", cancel_reason: "ready_timeout", payment_status: "paid", ready_by: null });
     expect(await q(`SELECT * FROM payments`)).toEqual(payments);
     expect((await q(`SELECT stock FROM menu_items WHERE id=$1`, [dosa]))[0].stock).toEqual(stock);
-    // Everyone is told once. No refund starts by itself.
-    expect((await notes(customer)).filter((n) => /cancelled$/i.test(n.title))).toEqual([{ title: "Order Cancelled", body: expect.stringMatching(/^We sincerely apologise\. Order .* within the allotted time\. Open the order to request a full refund\.$/) }]);
+    // Everyone is told once. The full refund request is open, and only an admin decides it.
+    expect((await notes(customer)).filter((n) => /cancelled$/i.test(n.title))).toEqual([{ title: "Order Cancelled", body: expect.stringMatching(/^We sincerely apologise\. Order .* within the allotted time\. A full refund request of ₹50 is open\. You don't need to do anything\.$/) }]);
     for (const who of [owner, w.user]) expect((await notes(who)).filter((n) => n.title === "Order cancelled automatically")).toEqual([{ title: "Order cancelled automatically", body: expect.stringContaining(reason) }]);
-    expect(await q(`SELECT id FROM refunds`)).toHaveLength(0);
+    expect(await q(`SELECT order_id, amount, status, channel, source, from_app, decided_by FROM refunds`)).toEqual([{ order_id: id, amount: (await read(id)).total, status: "requested", channel: method, source: "ready_timeout", from_app: true, decided_by: null }]);
     expect(await q(`SELECT id FROM admin_activity WHERE dedupe_key=$1`, ["ready-timeout:" + id])).toHaveLength(1);
     // Closed for everyone.
     expect(await fails(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner])).toContain("not_preparing");
@@ -163,11 +163,8 @@ describe("late food: cancelled by itself", () => {
     expect(await fails(`SELECT hungry_staff_hand_over($1,$2,$3,'4185')`, [w.user, w.session, id])).toContain("order_closed");
     // A payment message that arrives again changes nothing.
     expect((await q(`SELECT hungry_restore_paid_order($1) AS r`, [id]))[0].r).toBe("already_paid");
-    // The usual refund request still works, once.
-    const ask = `SELECT hungry_open_refund($1,NULL,'request','The canteen did not confirm the food') AS id`;
-    expect((await q(ask, [id]))[0].id).toBeTruthy();
-    expect(await fails(ask, [id])).toContain("refund_open");
-    expect((await q(`SELECT amount, status, channel FROM refunds`))).toEqual([{ amount: (await read(id)).total, status: "requested", channel: method }]);
+    // The customer can't ask a second time.
+    expect(await fails(`SELECT hungry_open_refund($1,NULL,'request','The canteen did not confirm the food') AS id`, [id])).toContain("refund_open");
   });
   it("never touches ready, collected or unpaid orders, however late they are", async () => {
     const ready = await paidOrder(), taken = await paidOrder(), unpaid = await place("razorpay"), counter = await place("counter");
@@ -207,7 +204,8 @@ describe("late food: cancelled by itself", () => {
     await q(`SELECT hungry_open_refund($1,NULL,'request','Too slow') AS id`, [id]);
     await late(id, 10); await due();
     expect((await read(id)).status).toBe("cancelled");
-    expect((await notes(customer)).find((n) => n.title === "Order Cancelled")!.body).toContain("Open the order to see your refund.");
+    expect((await notes(customer)).find((n) => n.title === "Order Cancelled")!.body).toContain("A full refund request of ₹50 is open.");
+    expect(await q(`SELECT source FROM refunds WHERE order_id=$1`, [id])).toEqual([{ source: "request" }]);
   });
   it("can only be called by the server", async () => {
     for (const who of ["anon", "authenticated"]) expect((await q(`SELECT has_function_privilege($1,'hungry_mark_due_orders_ready()','EXECUTE') AS r`, [who]))[0].r).toBe(false);
@@ -228,6 +226,7 @@ describe("time to collect", () => {
       await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0060_ten_out_of_ten.sql"), "utf8"));
       await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0061_busy_hours.sql"), "utf8"));
       for (let i = 0; i < 2; i++) expect((await db.exec(latest())).at(-1)!.rows.map((r) => (r as { result: string }).result)).toEqual(["READY", "READY", "READY", "READY"]);
+      await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0064_launch_improvements.sql"), "utf8"));
       expect(await current()).toBe(wanted);
     }
   });
@@ -469,9 +468,10 @@ describe("two-step admin login", () => {
   });
 });
 
-it("can be run again", async () => {
-  await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0057_simpler_ordering.sql"), "utf8"));
-  await db.exec(latest());
-  const [, ...rows] = [null, ...(await q(`SELECT prosrc FROM pg_proc WHERE proname='hz_notify_order_change'`))];
-  expect(rows[0].prosrc.match(/We hold it until/g)).toHaveLength(1);
+it("refuses to run an older file again over the newest rules, and changes nothing", async () => {
+  const rules = async () => (await q(`SELECT string_agg(md5(prosrc), '' ORDER BY proname, oid) AS all FROM pg_proc WHERE pronamespace='public'::regnamespace`))[0].all;
+  const before = await rules();
+  await expect(db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0057_simpler_ordering.sql"), "utf8"))).rejects.toThrow("Nothing was changed");
+  await db.exec("ROLLBACK");
+  expect(await rules()).toBe(before);
 });

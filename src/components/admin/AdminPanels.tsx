@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Banknote, Check, ChevronDown, CreditCard, ImageIcon, KeyRound, Lock, Mail, MapPin, RefreshCw, Store, Ticket, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, confirmCounterRefund, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
-import { refundStage } from "@/lib/order-rules";
+import { REFUND_REASON_MIN, refundStage } from "@/lib/order-rules";
 import { AUTOMATIC_REFUNDS, BY_HAND } from "@/lib/refund-mode";
 import { cn } from "@/lib/utils";
 import { visibilities } from "@/lib/access";
@@ -249,7 +249,7 @@ const REFUND_FILTERS = [
   { id: "all", label: "All", has: ["requested", "failed", "processing", "processed", "rejected"] },
 ] as const;
 const REFUND_STAGES = { requested: "Requested", approved: "Approved", initiated: "Initiated", processing: "Processing", processed: "Completed", failed: "Failed", rejected: "Rejected" } as const;
-const REFUND_SOURCES: Record<string, string> = { request: "Customer's email", late_payment: "Paid after the order was cancelled", duplicate_payment: "Same subscription paid twice", razorpay: "Made directly in Razorpay", canteen_cancelled: "The canteen could not make it" };
+const REFUND_SOURCES: Record<string, string> = { ready_timeout: "Automatic: the canteen did not confirm the food in time", request: "Customer's email", late_payment: "Paid after the order was cancelled", duplicate_payment: "Same subscription paid twice", razorpay: "Made directly in Razorpay", canteen_cancelled: "The canteen could not make it" };
 const RAZORPAY_PAYMENTS = "https://dashboard.razorpay.com/app/payments";
 const dayOf = (date: string) => new Date(`${date}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -346,7 +346,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                 </header>
                 {r.source !== "razorpay" && (!owed || r.source === "canteen_cancelled") && <p className="ad-quote">“{r.reason}”</p>}
                 <Facts items={[
-                  ["From", r.from_app ? "Customer, in the app" : REFUND_SOURCES[r.source ?? "request"] ?? "–"],
+                  ["From", r.from_app && r.source !== "ready_timeout" ? "Customer, in the app" : REFUND_SOURCES[r.source ?? "request"] ?? "–"],
                   ["Opened", when(r.created_at)],
                   ...(atCounter ? [["Paid", "At the canteen counter"] as const] : []),
                   ...(r.orders ? [["Order status", <span className="capitalize">{r.orders.status.replaceAll("_", " ")}</span>] as const] : []),
@@ -377,7 +377,7 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                         return result.status === "failed" ? "Razorpay marked this refund as failed. The customer has been told. You can retry it." : "Approved and sent to Razorpay. It shows as completed when Razorpay confirms it.";
                       }),
                     })}><Check aria-hidden="true" />{busy === r.id ? "Working…" : !retry ? "Approve" : AUTOMATIC_REFUNDS ? "Retry refund" : "Approve again"}</button>
-                    {!retry && !owed && <button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => setAsk({ title: "Reject this refund?", text: "The customer will be told, with your reason.", note: "Reason (sent to the customer)", noteNeeded: true, confirm: "Reject", run: (note) => act(r.id, async () => { await reject({ data: { id: r.id, note } }); return "Refund rejected. The customer has been told."; }) })}><X aria-hidden="true" />Reject</button>}
+                    {!retry && !owed && <button type="button" className="rd-btn-outline" disabled={busy !== null} onClick={() => setAsk({ title: "Reject this refund?", text: r.source === "ready_timeout" ? "Reject this only when you know why, for example when the food was handed over after all. The customer will be told, with your reason." : "The customer will be told, with your reason.", note: "Reason, at least 10 letters (sent to the customer)", noteNeeded: REFUND_REASON_MIN, confirm: "Reject", run: (note) => act(r.id, async () => { await reject({ data: { id: r.id, note } }); return "Refund rejected. The customer has been told."; }) })}><X aria-hidden="true" />Reject</button>}
                   </div>
                 )}
                 {AUTOMATIC_REFUNDS && (retry || (r.status === "requested" && r.failure_reason)) && (

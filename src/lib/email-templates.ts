@@ -13,6 +13,7 @@ export type EmailKind =
   | "order_confirmation"
   | "payment_pending"
   | "order_status"
+  | "order_cancelled"
   | "canteen_order"
   | "canteen_order_status"
   | "support_request"
@@ -301,6 +302,20 @@ const refundEmail = (d: RefundData, subject: string, title: string, message: str
   text: `Hi ${d.customerName},\n\n${message}\n${d.refundId ? `\nRazorpay Refund ID: ${d.refundId}\n` : ""}${d.refundReference ? `\nBank reference (RRN/ARN/UTR): ${d.refundReference}\n` : ""}${trackUrl ? `\nTrack Refund Status: ${trackUrl}\n${TRACK_NOTE}\n` : ""}${next ? `\n${next}\n` : ""}\n${REFUND_HELP}\n\n— Team HUNGRY Z`,
   html: userWrap(title, `<p>Hi ${esc(d.customerName)},</p><p>${esc(message)}</p>${refundRows(d)}${trackUrl ? trackRefund(trackUrl) : ""}${next ? `<p>${esc(next)}</p>` : ""}<p>${REFUND_HELP}</p>`),
 });
+
+/** The canteen or the system ended an order. Sent once, and never when the customer cancelled it. */
+export function orderCancelledEmail(d: { customerName: string; orderNumber: string; canteenName: string; total: number; reason: "ready_timeout" | "payment_timeout" | "canteen"; atCounter: boolean }): EmailContent {
+  const message = d.reason === "ready_timeout" ? `We sincerely apologise. Order ${d.orderNumber} at ${d.canteenName} was cancelled automatically because the canteen did not confirm in time that your food was ready.`
+    : d.reason === "canteen" ? `${d.canteenName} cancelled order ${d.orderNumber}. You were not charged.`
+    : `Order ${d.orderNumber} at ${d.canteenName} was cancelled because its payment was not confirmed at the counter in time.`;
+  const next = d.reason === "ready_timeout" ? (d.total > 0 ? `A full refund request of ${rupee(d.total)} is already open and our team is checking it. You don't need to do anything. We will email you the decision.${d.atCounter ? " If it is approved, the canteen gives the money back at the counter." : ` ${REFUND_TIME}`}` : "")
+    : d.reason === "payment_timeout" ? "If you already paid, show this Order ID at the counter within 30 minutes of the cancellation. If you did not pay, nothing was charged and you can order again." : "You can order again at any time.";
+  return {
+    subject: `Order cancelled — ${d.orderNumber}`,
+    text: `Hi ${d.customerName},\n\n${message}\n${next ? `\n${next}\n` : ""}\nNeed help? Reply to this email with your Order ID.\n\n— Team HUNGRY Z`,
+    html: userWrap("Order cancelled", `<p>Hi ${esc(d.customerName)},</p><p>${esc(message)}</p>${detailRows([["Order ID", d.orderNumber], ["Canteen", d.canteenName], [d.reason === "ready_timeout" ? "Refund under review" : "Order total", rupee(d.total), true]])}${next ? `<p>${esc(next)}</p>` : ""}<p>Need help? Reply to this email with your Order ID.</p>`),
+  };
+}
 
 export function refundRequestedEmail(d: RefundData): EmailContent {
   const next = `${d.source === "request" || !d.source ? "We will tell you the decision." : "You don't need to send a request or pay again."} ${REFUND_TIME}`;

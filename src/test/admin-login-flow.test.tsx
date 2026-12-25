@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
   signInWithPassword: vi.fn(),
-  signedIn: false,
+  signedIn: false, role: true,
   getUserError: null as Error | null,
   from: vi.fn(),
   level: { currentLevel: "aal2", nextLevel: "aal2" },
@@ -75,8 +75,13 @@ describe("admin login flow", () => {
     mocks.unenroll.mockReset().mockResolvedValue({ error: null });
     mocks.verify.mockReset().mockResolvedValue({ error: null });
     mocks.signedIn = false;
+    mocks.role = true;
     mocks.getUserError = null;
-    mocks.from.mockImplementation(() => {
+    mocks.from.mockImplementation((table: string) => {
+      if (table === "user_roles") {
+        const roles = { select: () => roles, eq: () => roles, limit: async () => ({ data: mocks.role ? [{ role: "admin" }] : [], error: null }) };
+        return roles;
+      }
       const query = {
         select: () => query,
         eq: async () => ({ count: 0, data: null, error: null }),
@@ -125,12 +130,11 @@ describe("admin login flow", () => {
 
   it("turns away an account without the admin role and signs it out again", async () => {
     mocks.signInWithPassword.mockResolvedValue({ data: { user: { id: "student" } }, error: null });
-    mocks.rpc.mockResolvedValue({ data: false, error: null });
+    mocks.role = false;
     render(<AdminPage />);
     await submitLogin();
 
     expect(await screen.findByText(/password is correct, but this account does not have the Admin role/)).toBeInTheDocument();
-    expect(mocks.rpc).toHaveBeenCalledWith("has_role", { _user_id: "student", _role: "admin" });
     expect(mocks.signOut).toHaveBeenCalledWith({ scope: "local" });
     expect(screen.queryByRole("heading", { name: "Today" })).not.toBeInTheDocument();
   });
@@ -178,25 +182,37 @@ describe("admin login flow", () => {
     expect(screen.queryByText(/not an admin/)).not.toBeInTheDocument();
   });
 
-  it("offers to set up two-step login, which can wait", async () => {
+  it("opens only after two-step login is set up, and says so when it is switched on", async () => {
     mocks.level = { currentLevel: "aal1", nextLevel: "aal1" };
     signIn();
     render(<AdminPage />);
     await submitLogin();
     expect(await screen.findByText("TESTSECRET")).toBeInTheDocument();
     expect(mocks.unenroll).toHaveBeenCalledWith({ factorId: "old" });
-    fireEvent.click(screen.getByRole("button", { name: "Do this later" }));
+    expect(screen.queryByRole("button", { name: /later|skip/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
+    mocks.verify.mockImplementation(async () => { mocks.level = { currentLevel: "aal2", nextLevel: "aal2" }; return { error: null }; });
+    typeCode("123456");
     expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
   });
 
-  it("never locks an admin out when two-step login can't be set up", async () => {
+  it("stays closed for an admin who signed in before without an authenticator app", async () => {
+    mocks.signedIn = true;
     mocks.level = { currentLevel: "aal1", nextLevel: "aal1" };
-    mocks.enroll.mockResolvedValue({ data: null, error: new Error("MFA is off") });
+    render(<AdminPage />);
+    expect(await screen.findByRole("heading", { name: "Protect your login" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
+  });
+
+  it("lets the admin try again when the set-up could not be prepared", async () => {
+    mocks.level = { currentLevel: "aal1", nextLevel: "aal1" };
+    mocks.enroll.mockResolvedValueOnce({ data: null, error: new Error("offline") });
     signIn();
     render(<AdminPage />);
     await submitLogin();
-    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
-    expect(await screen.findByRole("heading", { name: "Today" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("TESTSECRET")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
   });
 
   it("says which account is already signed in instead of blaming the password", async () => {

@@ -25,7 +25,8 @@ CREATE FUNCTION net.http_post(url text, body jsonb, headers jsonb, timeout_milli
 CREATE FUNCTION cron.schedule(n text, s text, c text) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO cron.job (jobname,schedule,command) VALUES (n,s,c) ON CONFLICT (jobname) DO UPDATE SET schedule=excluded.schedule, command=excluded.command RETURNING jobid $$;
 CREATE FUNCTION cron.unschedule(n text) RETURNS boolean LANGUAGE sql AS $$ DELETE FROM cron.job WHERE jobname = n RETURNING true $$;`);
   for (const file of readdirSync(path.join(root, "database")).filter((f) => /^0\d\d_.*\.sql$/.test(f)).sort()) await db.exec(read(`database/${file}`)).catch((e: Error) => { throw new Error(`${file}: ${e.message}`); });
+  // 0065 is run by hand, after an admin has an authenticator app.
   // 0000–0003 set up a new project with the same content as the database/ folder.
-  for (const file of readdirSync(path.join(root, "drizzle/migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f > "0004").sort()) await db.exec(read(`drizzle/migrations/${file}`)).catch((e: Error) => { throw new Error(`${file}: ${e.message}`); });
+  for (const file of readdirSync(path.join(root, "drizzle/migrations")).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f > "0004" && !f.startsWith("0065")).sort()) await db.exec(read(`drizzle/migrations/${file}`)).catch((e: Error) => { throw new Error(`${file}: ${e.message}`); });
   return db;
 }

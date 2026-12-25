@@ -37,12 +37,14 @@ export function SecondStep({ step, onDone, onCancel }: { step: "code" | "setup";
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const asked = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const asked = useRef(-1);
   const first = step === "setup";
 
   useEffect(() => {
-    if (!first || asked.current) return;
-    asked.current = true;
+    if (!first || asked.current === attempt) return;
+    asked.current = attempt;
+    setUnavailable(false);
     void (async () => {
       try {
         // A set-up that was started before and never finished is thrown away.
@@ -53,7 +55,7 @@ export function SecondStep({ step, onDone, onCancel }: { step: "code" | "setup";
         setSetup({ id: data.id, uri: data.totp.uri, secret: data.totp.secret });
       } catch { setUnavailable(true); }
     })();
-  }, [first]);
+  }, [first, attempt]);
 
   async function run(action: () => Promise<string>) {
     setErr("");
@@ -75,7 +77,7 @@ export function SecondStep({ step, onDone, onCancel }: { step: "code" | "setup";
   return (
     <AuthFrame headline={["Admin", "Access"]} back={<button type="button" onClick={onCancel} aria-label="Back to admin login" className="oz-round is-glass"><ChevronLeft aria-hidden="true" /></button>}>
       <h1 className="fx-auth-title">{first ? "Protect your login" : "Enter your code"}</h1>
-      <p className="fx-auth-sub">{first ? "Even if someone learns your password, they can't get in without your phone." : "Open your authenticator app and type the 6 digits for HUNGRY Z."}</p>
+      <p className="fx-auth-sub">{first ? "Every admin login needs a code from your phone. Even if someone learns your password, they can't get in without it." : "Open your authenticator app and type the 6 digits for HUNGRY Z."}</p>
       <form onSubmit={submit} className="fx-form" noValidate>
         {first && setup && <>
           <ol className="ad-2fa-steps">
@@ -86,7 +88,7 @@ export function SecondStep({ step, onDone, onCancel }: { step: "code" | "setup";
           <div className="ad-2fa-qr"><QRCodeSVG value={setup.uri} size={176} marginSize={2} level="M" title="Authenticator QR code" /></div>
           <p className="ad-2fa-key"><span>Can't scan? Type this key in the app:</span><b data-no-translate>{setup.secret}</b></p>
         </>}
-        {first && !setup && <p role="status" className="rd-notice">{unavailable ? "Two-step login can't be set up right now. You can continue and set it up next time." : "Preparing your code…"}</p>}
+        {first && !setup && <p role="status" className="rd-notice">{unavailable ? "Two-step login can't be set up right now. Check your internet connection and try again." : "Preparing your code…"}</p>}
         {(!first || setup) && (
           <div className="fx-field">
             <ShieldCheck className="fx-field-icon" aria-hidden="true" />
@@ -95,7 +97,7 @@ export function SecondStep({ step, onDone, onCancel }: { step: "code" | "setup";
         )}
         {err && <p role="alert" className="rd-form-error">{err}</p>}
         {(!first || setup) && <button disabled={busy} className="rd-btn w-full">{busy ? "Checking…" : first ? "Turn on two-step login" : "Continue"}</button>}
-        {first && (setup || unavailable) && <button type="button" className="fx-forgot" disabled={busy} onClick={() => void run(async () => { await onDone(); return ""; })}>{unavailable ? "Continue" : "Do this later"}</button>}
+        {first && unavailable && <button type="button" className="rd-btn w-full" onClick={() => setAttempt((n) => n + 1)}>Try again</button>}
         {!first && <p className="fx-note text-center">Lost your phone? Remove this account's authenticator in Supabase, under Authentication, then log in again.</p>}
       </form>
     </AuthFrame>

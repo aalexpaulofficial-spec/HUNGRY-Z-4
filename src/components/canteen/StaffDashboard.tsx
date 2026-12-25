@@ -10,17 +10,18 @@ import { StaffCodeForm } from "@/components/canteen/StaffAuth";
 import { StaffEvents, useStaffEvents } from "@/components/canteen/StaffEvents";
 import { UndoReady, orderTime, type ReadyTap } from "@/components/canteen/OrderBoard";
 import { PickupScanner } from "@/components/canteen/PickupScanner";
-import { StaffAccess, StaffCollection, StaffOrder } from "@/lib/canteen-staff";
+import { sameCounter, type StaffAccess, type StaffCollection, type StaffOrder } from "@/lib/canteen-staff";
 import { LanguageMenu, confirmInLanguage, type DashboardLanguage } from "@/lib/dashboard-language";
 import { syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_LABELS } from "@/lib/access";
 import { useDueSync } from "@/lib/due-sync";
-import { LATE_FOR_CANTEEN, cancelReason, clockText, counterSecondsLeft, lateFood, lateNote, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { LATE_FOR_CANTEEN, canRecoverPayment, cancelReason, clockText, counterSecondsLeft, lateFood, lateNote, orderCountdownEnd, orderLane, recoverPayment } from "@/lib/order-rules";
+import { eachCounter, isMainCounter, openCounters, partAt, partsOf } from "@/lib/counter-parts";
 import { qrDetector } from "@/lib/pickup-qr";
 import { useBackStep } from "@/lib/back-nav";
 import { useNewOrderSound } from "@/lib/new-order-sound";
 import { useSessionState } from "@/lib/session-state";
-import { getStaffOrders, staffCollectOrder, staffConfirmPayment, staffMarkReady, staffUndoReady } from "@/lib/staff.functions";
+import { getStaffOrders, staffCollectOrder, staffConfirmPayment, staffMarkReady, staffRecoverPayment, staffUndoReady } from "@/lib/staff.functions";
 import { cn } from "@/lib/utils";
 import "@/components/canteen/canteen.css";
 
@@ -37,12 +38,17 @@ const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint:
 const paymentText = (order: StaffOrder) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
   : order.payment_status === "refunded" ? "Refunded" : order.payment_status === "refund_pending" ? "Refund started" : "Not paid";
 /** Null for uncollected orders: there is nothing left for staff to hand over. */
-function laneOf(order: StaffOrder): Lane | null {
+function laneOf(order: StaffOrder, counter: string): Lane | null {
   const lane = orderLane(order);
   if (lane === "uncollected") return null;
   if (lane === "cancelled") return "cancelled";
   if (lane === "completed") return "done";
   if (lane === "payment") return "payment";
+  const mine = partAt(order, counter);
+  // Several counters: this counter gave its food, or passed it to the common counter, so its work is over.
+  if (mine && (eachCounter(order) ? mine.collected_at : !isMainCounter(order, counter) && (mine.ready_at || order.status === "ready"))) return "done";
+  // Its own dishes wait here until the other counters are ready too.
+  if (mine?.ready_at && eachCounter(order)) return "awaiting";
   return order.status === "ready" ? "awaiting" : "live";
 }
 function clockOf(order: StaffOrder, now: number) {
@@ -75,6 +81,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const undoReady = useServerFn(staffUndoReady);
   const [readyTap, setReadyTap] = useState<ReadyTap | null>(null);
   const takePayment = useServerFn(staffConfirmPayment);
+  const recover = useServerFn(staffRecoverPayment);
   const [collecting, setCollecting] = useState<string | null>(null);
   const [scanned, setScanned] = useState("");
   const [scanning, setScanning] = useState(false);
@@ -165,7 +172,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   useDueSync(orders ?? [], syncDue);
 
   const q = query.trim().toLocaleLowerCase();
-  const all = (orders ?? []).flatMap((order) => { const at = laneOf(order); return at ? [{ order, lane: at }] : []; });
+  const all = (orders ?? []).flatMap((order) => { const at = laneOf(order, staff.counter); return at ? [{ order, lane: at }] : []; });
   const counts = { payment: 0, live: 0, awaiting: 0, done: 0, cancelled: 0 };
   for (const item of all) counts[item.lane] += 1;
   const shown = q ? all.filter(({ order }) => `${order.order_number} ${order.customer_name}`.toLocaleLowerCase().includes(q)) : all.filter((item) => item.lane === lane);
@@ -196,23 +203,36 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     } catch (cause) { setNotice(cause instanceof Error ? cause.message : "Something went wrong. Please try again."); }
     finally { setBusy(null); void load(); }
   }, [load]);
-  const ready = useCallback((order: StaffOrder) => void act(order, async () => { await markReady({ data: { orderId: order.id } }); setReadyTap({ id: order.id, number: order.order_number, at: Date.now() }); return ""; }, { status: "ready", ready_at: new Date().toISOString() } as Partial<StaffOrder>), [act, markReady]);
+  const ready = useCallback((order: StaffOrder) => {
+    const at = new Date().toISOString(), parts = partsOf(order).map((part) => sameCounter(part.counter, staff.counter) ? { ...part, ready_at: at } : part);
+    // Several counters: the common counter speaks for the whole order. Otherwise the last counter makes it ready.
+    const all = !parts.length || (eachCounter(order) ? parts.every((part) => part.ready_at) : isMainCounter(order, staff.counter));
+    const waiting = all ? openCounters(order, "ready_at").filter((name) => !sameCounter(name, staff.counter)) : [];
+    if (waiting.length && !confirmInLanguage(`Is everything ready for ${order.order_number}? Not finished yet: ${waiting.join(", ")}`)) return;
+    void act(order, async () => {
+      const { told } = await markReady({ data: { orderId: order.id } });
+      setReadyTap({ id: order.id, number: order.order_number, at: Date.now(), part: !told });
+      return "";
+    }, { ...(parts.length ? { counter_parts: parts } : {}), ...(all ? { status: "ready", ready_at: at } : {}) });
+  }, [act, markReady, staff.counter]);
   async function takeReadyBack(tap: ReadyTap) {
     const order = orders?.find((row) => row.id === tap.id);
-    if (order) await act(order, async () => { await undoReady({ data: { orderId: tap.id } }); return `${tap.number} is not ready any more. The customer has been told.`; }, { status: "preparing", ready_at: null } as Partial<StaffOrder>);
+    if (order) await act(order, async () => { await undoReady({ data: { orderId: tap.id } }); return tap.part ? `${tap.number}: your dishes are not done yet.` : `${tap.number} is not ready any more. The customer has been told.`; }, tap.part ? {} : { status: "preparing", ready_at: null });
     setReadyTap(null);
   }
   const pay = useCallback((order: StaffOrder) => {
     if (!confirmInLanguage(`Did you receive ₹${order.total} for ${order.order_number}? Preparation starts now and this cannot be undone.`)) return;
     void act(order, async () => (await takePayment({ data: { orderId: order.id } })).alreadyPaid ? `${order.order_number}: this payment was already confirmed.` : `${order.order_number}: payment confirmed. Preparation has started.`, {});
   }, [act, takePayment]);
+  const save = useCallback((order: StaffOrder) => void act(order, () => recoverPayment(order, confirmInLanguage, (refund) => recover({ data: { orderId: order.id, refund } })), {}), [act, recover]);
   function openScanned(found: { orderId: string; pickupCode: string }) {
     setScanning(false);
     const order = orders?.find((row) => row.id === found.orderId);
-    const at = order && laneOf(order);
+    const at = order && laneOf(order, staff.counter);
     if (!order) return setNotice("This order is not at your counter.");
     if (at !== "live" && at !== "awaiting") return setNotice(at === "payment" ? `${order.order_number} is not paid yet.` : `${order.order_number} was already handed over or closed.`);
     if (at === "live") return setNotice("Tap Ready first.");
+    if (order.status !== "ready") return setNotice(`${order.order_number}: wait until these counters are ready: ${openCounters(order, "ready_at").join(", ")}`);
     setNotice("");
     setScanned(found.pickupCode);
     setCollecting(order.id);
@@ -258,14 +278,14 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         <h2 className="co-staff-heading">{lane === "events" ? "Events" : q ? "Search results" : current.label}</h2>
         {lane === "events" ? <StaffEvents {...eventDesk} /> : !orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>
-          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} label={place === "live" ? liveClock(order, now).label : ""} left={place === "live" ? liveClock(order, now).left : undefined} clock={place === "live" ? liveClock(order, now).clock : place === "payment" ? orderTime(new Date(now + counterSecondsLeft(order, now) * 1000).toISOString()) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onPay={pay} />)}</div>}
+          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} counter={staff.counter} recoverable={staff.takesPayments && canRecoverPayment(order, now)} onRecover={save} lane={place} label={place === "live" ? liveClock(order, now).label : ""} left={place === "live" ? liveClock(order, now).left : undefined} clock={place === "live" ? liveClock(order, now).clock : place === "payment" ? orderTime(new Date(now + counterSecondsLeft(order, now) * 1000).toISOString()) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onPay={pay} />)}</div>}
         <p className="co-staff-foot"><FlamesoneLine /></p>
       </main>
 
       {scanning && <PickupScanner onFound={openScanned} onClose={closeScan} />}
       {target && <CollectDialog key={target.id} order={target} scanned={scanned} onClose={closeCollect} onCollected={(order) => {
         // Shown at once here; the owner, customer and admin screens get the same change from the database.
-        setOrders((rows) => rows?.map((row) => row.id === order.id ? { ...row, status: "collected", completion_workflow: "manual", payment_status: "paid" } : row) ?? null);
+        setOrders((rows) => rows?.map((row) => row.id === order.id ? { ...row, ...handedOver(row, staff.counter) } : row) ?? null);
         setNotice(`${order.order_number} was handed over.`);
         void load();
       }} onChanged={() => void load()} />}
@@ -278,7 +298,22 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   );
 }
 
-const StaffOrderCard = memo(function StaffOrderCard({ order, lane, label, left, clock, collection, busy, onCollect, onReady, onPay }: { order: StaffOrder; lane: Lane; label: string; /** Seconds of the extra 10 minutes. */ left: number | undefined; clock: string; collection: StaffCollection | undefined; busy: boolean; onCollect: (id: string) => void; onReady: (order: StaffOrder) => void; onPay: (order: StaffOrder) => void }) {
+/** This counter gave its food. The order is complete when no other counter still has some. */
+function handedOver(order: StaffOrder, counter: string): Partial<StaffOrder> {
+  const parts = partsOf(order).map((part) => sameCounter(part.counter, counter) ? { ...part, collected_at: new Date().toISOString() } : part);
+  return eachCounter(order) && parts.some((part) => !part.collected_at) ? { counter_parts: parts } : { ...(parts.length ? { counter_parts: parts } : {}), status: "collected", completion_workflow: "manual" };
+}
+
+/** The other counters of the same order, for the counter that has to wait for them. */
+function OtherCounters({ order, counter }: { order: StaffOrder; counter: string }) {
+  const others = partsOf(order).filter((part) => !sameCounter(part.counter, counter));
+  if (!others.length) return null;
+  if (!eachCounter(order) && !isMainCounter(order, counter)) return <p className="co-staff-parts"><span>Tap Done when your dishes are made. Bring them to</span> <b data-no-translate>{order.counter}</b></p>;
+  return <p className="co-staff-parts"><span>Other counters of this order</span>{others.map((part) => <span key={part.counter}><b data-no-translate>{part.counter}</b> <em>{part.collected_at ? "Collected" : part.ready_at || order.status === "ready" ? "Ready" : "Preparing"}</em></span>)}</p>;
+}
+
+const StaffOrderCard = memo(function StaffOrderCard({ order, counter, recoverable, onRecover, lane, label, left, clock, collection, busy, onCollect, onReady, onPay }: { order: StaffOrder; counter: string; /** Paid, but cancelled before anyone confirmed it. */ recoverable: boolean; onRecover: (order: StaffOrder) => void; lane: Lane; label: string; /** Seconds of the extra 10 minutes. */ left: number | undefined; clock: string; collection: StaffCollection | undefined; busy: boolean; onCollect: (id: string) => void; onReady: (order: StaffOrder) => void; onPay: (order: StaffOrder) => void }) {
+  const helper = partsOf(order).length > 1 && !eachCounter(order) && !isMainCounter(order, counter);
   return (
     <article className="co-card co-staff-order" data-lane={lane} aria-label={order.order_number}>
       <header>
@@ -289,21 +324,23 @@ const StaffOrderCard = memo(function StaffOrderCard({ order, lane, label, left, 
       <ul data-no-translate>{order.lines.map((line, index) => <li key={`${line.name}-${index}`}><b>{line.qty}×</b><span>{line.name}</span></li>)}</ul>
       <dl>
         <div><dt>Payment</dt><dd className={cn(order.payment_status === "paid" ? "is-ok" : "is-due")}>{paymentText(order)}</dd></div>
-        <div><dt>Counter</dt><dd data-no-translate>{order.counter}</dd></div>
+        <div><dt>Counter</dt><dd data-no-translate>{partAt(order, counter)?.counter ?? order.counter}</dd></div>
         {lane === "payment" ? <div className="is-clock"><dt>Held until</dt><dd><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
           : lane === "live" ? <div className="is-clock"><dt>{label}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Time is up</dd>}</div>
-          : lane === "awaiting" ? <div><dt>Status</dt><dd className="is-ok">Ready</dd></div>
+          : lane === "awaiting" ? <div><dt>Status</dt><dd className={order.status === "ready" ? "is-ok" : "is-due"}>{order.status === "ready" ? "Ready" : "Waiting for other counters"}</dd></div>
           : lane === "cancelled" ? <div><dt>Status</dt><dd className="is-due">Cancelled</dd></div>
-          : <div><dt>Status</dt><dd className="is-ok">{ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
+          : <div><dt>Status</dt><dd className="is-ok">{helper && order.status !== "collected" ? "Done" : partAt(order, counter)?.collected_at ? "Collected" : ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
       </dl>
       {left !== undefined && <p className="co-late-note"><b>{lateNote(left).title}</b>{" "}<span>{lateNote(left).text}</span></p>}
       {cancelReason(order) && <p className="co-late-note"><span>{cancelReason(order)}</span></p>}
+      {lane !== "cancelled" && lane !== "payment" && !(lane === "done" && helper) && <OtherCounters order={order} counter={counter} />}
+      {recoverable && <button type="button" className="co-primary" disabled={busy} onClick={() => onRecover(order)}><Banknote aria-hidden="true" /> <span>Payment received</span> <span data-no-translate>₹{Number(order.total).toLocaleString("en-IN")}</span></button>}
       {lane === "done"
         ? collection && <p className="co-staff-by"><PackageCheck aria-hidden="true" /><span>Collected by you</span> <time dateTime={collection.collected_at} data-no-translate>{orderTime(collection.collected_at)}</time></p>
         : lane === "payment" ? <button type="button" className="co-primary" disabled={busy} onClick={() => onPay(order)}><Check aria-hidden="true" /> Confirm Payment</button>
         : lane !== "cancelled" && <>
-          {lane === "live" && <button type="button" className="co-primary" disabled={busy} onClick={() => onReady(order)}><BellRing aria-hidden="true" /> Ready</button>}
-          {lane === "awaiting" && <button type="button" className="co-primary" disabled={busy} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>}
+          {lane === "live" && <button type="button" className="co-primary" disabled={busy} onClick={() => onReady(order)}>{helper ? <Check aria-hidden="true" /> : <BellRing aria-hidden="true" />} <span>{helper ? "Done" : "Ready"}</span></button>}
+          {lane === "awaiting" && order.status === "ready" && <button type="button" className="co-primary" disabled={busy} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>}
         </>}
     </article>
   );

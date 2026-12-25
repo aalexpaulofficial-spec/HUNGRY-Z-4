@@ -75,9 +75,10 @@ export function refundStage(r: { status: string; razorpay_refund_id?: string | n
 }
 
 /** What the customer reads under a refund's status. Owed: the payment came in after the order was cancelled. */
-export function refundMessage(status: string, owed: boolean | "canteen_cancelled" = false, atCounter = false): string {
+export function refundMessage(status: string, owed: boolean | "canteen_cancelled" | "ready_timeout" = false, atCounter = false): string {
   if (atCounter && status !== "requested" && status !== "rejected")
     return status === "processed" ? "The canteen has given your money back at the counter." : "Your refund is approved. Collect the money at the canteen counter. Show your Order ID.";
+  if (status === "requested" && owed === "ready_timeout") return "The canteen did not confirm your food in time. We opened this full refund request for you, and our team is checking it. You don't need to do anything.";
   if (status === "requested") return owed === "canteen_cancelled" ? "Sorry, the canteen could not make this order. Our team will approve your refund. You don't need to do anything." : owed ? "Your payment arrived after this order was cancelled. Our team will approve its refund. You don't need to do anything." : "We are reviewing your request. We'll tell you the decision here and by email.";
   if (status === "approved") return "Your refund is approved. Our team is processing it through Razorpay.";
   if (status === "initiated" || status === "processing") return "Your refund is with Razorpay. We aim to complete it within 1–5 business days. Your bank and Razorpay can take longer.";
@@ -86,6 +87,10 @@ export function refundMessage(status: string, owed: boolean | "canteen_cancelled
   return "This request was not approved.";
 }
 
+/** A rejected refund always says why. The database asks for the same length. */
+export const REFUND_REASON_MIN = 10;
+export const REFUND_REASON_NEEDED = "Write the reason in at least 10 letters. The customer will see it.";
+
 /** A ready-made email to HUNGRY Z for a food order or a subscription invoice. */
 export function refundEmail(number: string, paymentReference = ""): string {
   const body = `${number.startsWith("HZS") ? "Invoice number" : "Order ID"}: ${number}\nPayment reference: ${paymentReference}\nReason for the refund: \n\nPlease attach the invoice you downloaded from HUNGRY Z.\n`;
@@ -93,7 +98,7 @@ export function refundEmail(number: string, paymentReference = ""): string {
 }
 
 /** Shown before every online payment and repeated in the policies. */
-export const PAYMENT_NOTICE = "Once payment is successful, orders cannot be cancelled directly. Uncollected orders are not eligible for automatic refunds. For exceptional refund requests, contact official@flamesone.com.";
+export const PAYMENT_NOTICE = "Once payment is successful, orders cannot be cancelled directly. If the canteen does not confirm your food in time, the order is cancelled and a full refund request opens by itself. Uncollected orders are not refunded automatically. For other refund requests, contact official@flamesone.com.";
 
 /** A paid order can only be ended by a refund that a HUNGRY Z admin approved. The database enforces the same rule. */
 export function isPaymentLocked(o: { payment_status: string }): boolean {
@@ -108,8 +113,8 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
 /**
  * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
  * starts when an order is paid and is only an estimate: the owner or staff tap Ready (its own function, not a transition
- * here). If nobody does within 10 minutes after the estimate, the database cancels the order and the customer can ask for a
- * refund (lateFood).
+ * here). If nobody does within 10 minutes after the estimate, the database cancels the order and opens a full refund
+ * request (lateFood).
  * Ready stops every countdown. The owner then checks the pickup code and completes the order, which also prints the bill
  * (completionProblem). Reprinting never changes anything. The canteen cancels an order that is not paid yet, or marks a ready
  * order uncollected after closing time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
@@ -121,13 +126,14 @@ export const OWNER_TRANSITIONS: Record<string, string[]> = {
   ready: ["cancelled", "uncollected"],
 };
 
+const WRONG_CODE = "That pickup code doesn't match this order. Ask the customer to show it again.";
 /** Why the owner can't complete this order with this pickup code: "" when it can be, "done" when it already is. */
 export function completionProblem(o: { status: string; payment_status?: string | null; pickup_code?: string | null }, code: string): string {
   if (o.status === "collected") return "done";
   if (["cancelled", "uncollected"].includes(o.status)) return "This order is already closed.";
   if (o.payment_status !== "paid") return ["refund_pending", "refunded"].includes(o.payment_status ?? "") ? "This order is being refunded, so it can't be collected." : "Confirm the counter payment first.";
   if (o.status !== "ready") return "Tap Ready first.";
-  return o.pickup_code && o.pickup_code === code.trim() ? "" : "That pickup code doesn't match this order. Ask the customer to show it again.";
+  return o.pickup_code && o.pickup_code === code.trim() ? "" : WRONG_CODE;
 }
 
 export type OrderLane = "payment" | "new" | "awaiting" | "completed" | "cancelled" | "uncollected";
@@ -223,6 +229,11 @@ const SQL_ERRORS: Record<string, string> = {
   not_counter_order: "This order is paid online, not at the counter.",
   order_closed: "This order was already cancelled, so its payment can't be confirmed. Ask the customer to order again.",
   payment_needed: "Confirm the counter payment first.",
+  not_recoverable: "This order can't be continued. Ask the customer to order again.",
+  recovery_over: "More than 30 minutes have passed, so this order can't be continued. Give the money back and ask the customer to order again.",
+  wrong_code: WRONG_CODE,
+  choose_counter: "Choose the counters whose food you are handing over.",
+  not_all_collected: "Some counters still have food for this order.",
   undo_too_late: UNDO_TOO_LATE,
   time_over: "Time can only be added before the food time ends.",
   not_preparing: "This order was just updated. Refresh and try again.",
@@ -245,6 +256,36 @@ export const COUNTER_PAYMENT_SECONDS = 600;
 export function counterSecondsLeft(o: { created_at: string; payment_due_at?: string | null }, now = Date.now()) {
   const due = o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
   return Math.max(0, Math.ceil((due - now) / 1000));
+}
+
+/** A counter order that was cancelled because its payment was not confirmed can still be saved this long after its deadline (0064). */
+export const COUNTER_RECOVERY_SECONDS = 1800;
+export function canRecoverPayment(o: { status: string; payment_method?: string | null; payment_status?: string | null; cancel_reason?: string | null; created_at: string; payment_due_at?: string | null }, now = Date.now()) {
+  if (o.status !== "cancelled" || o.payment_method !== "counter" || o.payment_status !== "unpaid" || o.cancel_reason !== "payment_timeout") return false;
+  const due = o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
+  return now < due + COUNTER_RECOVERY_SECONDS * 1000;
+}
+
+/** What happened with a payment that is confirmed late. The last three change nothing: the canteen can only record the money and give it back. */
+export type Recovery = "paid" | "already_paid" | "refund" | "sold_out" | "closed" | "ordered_again";
+export const RECOVERY_PROBLEMS: Partial<Record<Recovery, string>> = {
+  sold_out: "Some of this food is not available any more.",
+  closed: "The canteen is closed.",
+  ordered_again: "This customer has already ordered again. If this money is for the new order, choose Cancel and confirm it there.",
+};
+const REFUND_QUESTION = "Record that you received this money and ask HUNGRY Z for a refund? You give the cash back after the approval.";
+/** The same steps for the owner and the staff: go on with the order, or record the money and its refund. Returns what to tell them. */
+export async function recoverPayment(order: { order_number: string; total: number }, ask: (question: string) => boolean, send: (refund: boolean) => Promise<{ result: Recovery }>): Promise<string> {
+  if (!ask(`Did you receive ₹${order.total} for ${order.order_number}? The order continues and preparation starts now.`)) return "";
+  let { result } = await send(false);
+  const problem = RECOVERY_PROBLEMS[result];
+  if (problem) {
+    if (!ask(problem) || !ask(REFUND_QUESTION)) return "";
+    ({ result } = await send(true));
+  }
+  return result === "paid" ? `${order.order_number}: payment confirmed. Preparation has started.`
+    : result === "refund" ? `${order.order_number}: the payment is recorded. Give the money back after HUNGRY Z approves the refund.`
+    : `${order.order_number}: this payment was already confirmed.`;
 }
 
 /** The 4 digits a customer shows to collect an order. */

@@ -256,6 +256,7 @@ export type Database = {
       canteens: {
         Row: {
           parcel_charge: number
+          collection_mode: string
           address: string | null
           latitude: number | null
           longitude: number | null
@@ -278,6 +279,7 @@ export type Database = {
         }
         Insert: {
           parcel_charge?: number
+          collection_mode?: string
           address?: string | null
           latitude?: number | null
           longitude?: number | null
@@ -300,6 +302,7 @@ export type Database = {
         }
         Update: {
           parcel_charge?: number
+          collection_mode?: string
           address?: string | null
           latitude?: number | null
           longitude?: number | null
@@ -673,6 +676,8 @@ export type Database = {
           payment_due_at: string | null
           payment_confirmed_by: string | null
           cancel_reason: string | null
+          collection_mode: string | null
+          counter_parts: Json | null
           collect_by: string | null
           late_since: string | null
           ready_at: string | null
@@ -716,6 +721,8 @@ export type Database = {
           payment_due_at?: string | null
           payment_confirmed_by?: string | null
           cancel_reason?: string | null
+          collection_mode?: string | null
+          counter_parts?: Json | null
           collect_by?: string | null
           late_since?: string | null
           ready_at?: string | null
@@ -759,6 +766,8 @@ export type Database = {
           payment_due_at?: string | null
           payment_confirmed_by?: string | null
           cancel_reason?: string | null
+          collection_mode?: string | null
+          counter_parts?: Json | null
           collect_by?: string | null
           late_since?: string | null
           ready_at?: string | null

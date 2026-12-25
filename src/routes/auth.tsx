@@ -12,7 +12,7 @@ import { Check, ChevronLeft, Eye, EyeOff, IdCard, Lock, Mail, UserRound, X } fro
 import { AuthFrame, Onboarding, TapRipple } from "@/components/foodexa/UserKit";
 import { BackButton, useBackNavigationEnabled, useBackStep } from "@/lib/back-nav";
 import { SocialIconLinks } from "@/components/foodexa/SocialIconLinks";
-import { readStoredDashboardLanguage, translateDashboardText, type DashboardLanguage } from "@/lib/dashboard-language";
+import { loadDashboardLanguage, readStoredDashboardLanguage, translateDashboardText, type DashboardLanguage } from "@/lib/dashboard-language";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { privacyPolicy, termsConditions } from "@/content/legal";
 import { markStudentIntroCompleted } from "@/components/foodexa/MobileAppIntro";
@@ -47,8 +47,11 @@ function AuthPage() {
   useBackStep(mode !== "welcome", () => setMode("welcome"));
 
   useEffect(() => {
-    setLanguage(readStoredDashboardLanguage());
-    const updateLanguage = () => setLanguage(readStoredDashboardLanguage());
+    const updateLanguage = () => {
+      const chosen = readStoredDashboardLanguage();
+      loadDashboardLanguage(chosen).then(() => setLanguage(chosen)).catch(() => { /* English stays on screen. */ });
+    };
+    updateLanguage();
     window.addEventListener("storage", updateLanguage);
     return () => window.removeEventListener("storage", updateLanguage);
   }, []);

@@ -25,14 +25,11 @@ describe("asking for a refund", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("We are reviewing your request");
     expect(h.sent).toEqual([{ orderId: "o1", reason: "The food was never made" }]);
   });
-  it("needs one tap when the reason is known, and sends it once", async () => {
-    h.sent.length = 0;
-    render(<RefundRequest purchase={{ orderId: "o2" }} number="HZ-2" oneTapReason="The canteen did not confirm the food." />);
-    const button = screen.getByRole("button", { name: "Request Refund" });
-    fireEvent.click(button);
-    fireEvent.click(button);
-    expect(await screen.findByRole("status")).toHaveTextContent("We are reviewing your request");
-    expect(h.sent).toEqual([{ orderId: "o2", reason: "The canteen did not confirm the food." }]);
+  it("asks nothing of the customer when the system opened it", () => {
+    render(<RefundProgress refund={refund({ status: "requested", source: "ready_timeout", requested_by: "system" })} number="HZ-2" />);
+    expect(screen.getByText(/Refund under review/)).toBeInTheDocument();
+    expect(screen.getByText(/You don't need to do anything/)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
   it("shows the exact stage and the reason for a rejection", () => {
     const view = render(<RefundProgress refund={refund({})} number="HZ-1" />);

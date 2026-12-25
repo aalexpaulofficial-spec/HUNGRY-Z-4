@@ -14,9 +14,15 @@ function signInMessage(error: { code?: string | undefined; status?: number | und
   return "Sign-in is unavailable right now. Please try again.";
 }
 
+/** Whether this account has the admin role. It opens nothing: every admin page and action asks the database again, with the second step. */
+export async function ownAdminRole(userId: string) {
+  const { data, error } = await supabase.from("user_roles").select("role").eq("user_id", userId).eq("role", "admin").limit(1);
+  return { isAdmin: !!data?.length, error };
+}
+
 /** Signs in with Supabase Authentication; only accounts holding the database admin role get through. */
-export function AdminLogin({ onDone, initialError = "", codeNeeded = false }: { onDone: () => Promise<void>; initialError?: string; /** Already signed in with the password, but not yet with the app's code. */ codeNeeded?: boolean }) {
-  const [step, setStep] = useState<"code" | "setup" | null>(codeNeeded ? "code" : null);
+export function AdminLogin({ onDone, initialError = "", stepNeeded = null }: { onDone: () => Promise<void>; initialError?: string; /** Already signed in with the password, but the authenticator app is still to be used or set up. */ stepNeeded?: "code" | "setup" | null }) {
+  const [step, setStep] = useState<"code" | "setup" | null>(stepNeeded);
   const [mode, setMode] = useState<"login" | "reset">("login");
   const [err, setErr] = useState(initialError);
   const [rejected, setRejected] = useState(false);
@@ -46,10 +52,10 @@ export function AdminLogin({ onDone, initialError = "", codeNeeded = false }: { 
         setRejected(true);
         throw new Error(signInMessage(error));
       }
-      // With an authenticator app, the database answers "not an admin" until its code is given too.
+      // The database answers "not an admin" until the authenticator's code is given too, so the own role is read instead.
       const next = await secondStepNeeded();
       if (next === "code") return setStep("code");
-      const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
+      const { isAdmin, error: roleError } = await ownAdminRole(data.user.id);
       if (roleError || !isAdmin) {
         // Don't leave a non-admin signed in from the admin page.
         await supabase.auth.signOut({ scope: "local" });

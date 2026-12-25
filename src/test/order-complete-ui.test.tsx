@@ -4,7 +4,9 @@ import type { ComponentProps } from "react";
 
 const mocks = vi.hoisted(() => ({
   orders: [] as Record<string, unknown>[],
-  complete: vi.fn(async () => ({ alreadyDone: false })),
+  complete: vi.fn(async () => ({ alreadyDone: false, left: [] as string[] })),
+  recover: vi.fn(async () => ({ result: "paid" })),
+  saveMode: vi.fn(async ({ data }: { data: { mode: string } }) => data),
   recordPrint: vi.fn(async () => ({ ok: true, alreadyConfirmed: false, confirmedAt: "2026-12-25T10:20:00.000Z" })),
   saveVisibility: vi.fn(async ({ data }: { data: { visibility: string } }) => ({ id: "canteen-1", visibility: data.visibility })),
 }));
@@ -57,6 +59,8 @@ vi.mock("@/lib/hungry.functions", () => ({
   ownerCannotMakeOrder: vi.fn(),
   ownerCompleteOrder: mocks.complete,
   ownerConfirmCounterPayment: vi.fn(),
+  ownerRecoverPayment: mocks.recover,
+  saveCollectionMode: mocks.saveMode,
   confirmCounterRefund: vi.fn(),
   saveParcelCharge: vi.fn(),
   syncDueOrders: vi.fn(async () => ({ advanced: 0 })),
@@ -108,6 +112,36 @@ describe("Ready, then Print Bill & Complete Order", { timeout: 30_000 }, () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mocks.complete).toHaveBeenCalledTimes(1);
     expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands over one counter's food first and completes the order, with its bill, only at the last one", async () => {
+    const at = new Date().toISOString(), part = (counter: string, item: string) => ({ counter, items: [item], ready_at: at, collected_at: null });
+    mocks.orders = [order({ status: "ready", ready_at: at, ready_by: "owner-1", collection_mode: "individual", lines: [{ id: "d", name: "Dosa", qty: 1, price: 10 }, { id: "t", name: "Tea", qty: 1, price: 10 }], counter_parts: [part("Counter 1", "d"), part("Drinks", "t")] })];
+    show();
+    lane(/^Awaiting Collection/);
+    fireEvent.click(within(await screen.findByRole("article", { name: "Order HG-TEST01" })).getByRole("button", { name: /Complete Order/ }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Check the pickup code" }));
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Drinks" }));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "4821" } });
+    mocks.complete.mockResolvedValueOnce({ alreadyDone: false, left: ["Drinks"] });
+    fireEvent.click(dialog.getByRole("button", { name: "Hand over this food" }));
+    expect(await screen.findByText("HG-TEST01: food handed over. Still to collect: Drinks")).toBeInTheDocument();
+    expect(mocks.complete).toHaveBeenCalledWith({ data: { orderId: "order-1", pickupCode: "4821", counters: ["Counter 1"] } });
+    expect(print).not.toHaveBeenCalled();
+    expect(screen.getByRole("article", { name: "Order HG-TEST01" })).toBeInTheDocument();
+  });
+
+  it("saves a counter payment that was confirmed too late, and records the money when the food ran out", async () => {
+    const now = new Date().toISOString();
+    mocks.orders = [order({ status: "cancelled", cancel_reason: "payment_timeout", payment_method: "counter", payment_status: "unpaid", payment_due_at: now, updated_at: now })];
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    mocks.recover.mockResolvedValueOnce({ result: "sold_out" }).mockResolvedValueOnce({ result: "refund" });
+    show();
+    lane(/^Cancelled Orders/);
+    fireEvent.click(within(await screen.findByRole("article", { name: "Order HG-TEST01" })).getByRole("button", { name: "Payment received" }));
+    expect(await screen.findByText("HG-TEST01: the payment is recorded. Give the money back after HUNGRY Z approves the refund.")).toBeInTheDocument();
+    expect(mocks.recover.mock.calls).toEqual([[{ data: { orderId: "order-1", refund: false } }], [{ data: { orderId: "order-1", refund: true } }]]);
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 
   it("lists an automatically cancelled order under Cancelled Orders with the reason, without Ready or a countdown", async () => {

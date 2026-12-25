@@ -12,7 +12,6 @@ export const Route = createFileRoute("/reset-password")({
       { title: "Reset your password — HUNGRY Z" },
       { name: "robots", content: "noindex,nofollow" },
     ],
-    links: [{ rel: "preconnect", href: "https://fonts.googleapis.com" }, { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" }],
   }),
   component: ResetPasswordPage,
 });

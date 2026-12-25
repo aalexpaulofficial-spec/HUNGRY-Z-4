@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
+import { beforeAll, afterEach, describe, expect, it } from "vitest";
+import { loadDashboardLanguage, localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
 
 afterEach(() => document.body.replaceChildren());
+
+beforeAll(() => loadDashboardLanguage("hi"));
 
 describe("event dashboard language and status presentation", () => {
   it("translates the POS physical and on-screen keyboard controls to Hindi and Kannada", () => {

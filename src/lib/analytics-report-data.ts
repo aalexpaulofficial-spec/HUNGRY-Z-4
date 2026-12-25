@@ -25,20 +25,27 @@ export async function loadOnlineReportData(canteenId: string, start: Date, end: 
   return { orders, refunds, menu };
 }
 
-type DeviceBill = Omit<ReportBill, "number">;
+export type DeviceBill = Omit<ReportBill, "number">;
+/** Every offline bill of the canteen that reached the server, from all devices. */
+export async function loadSavedBills(canteenId: string, start: Date, end: Date): Promise<ReportBill[]> {
+  const saved = await everyRow<{ transaction_id: string; client_created_at: string; lines: unknown; subtotal: number; total: number; payment_method: string; payment_status: string }>((a, b) =>
+    supabase.from("offline_pos_transactions").select("transaction_id,client_created_at,lines,subtotal,total,payment_method,payment_status").eq("canteen_id", canteenId).gte("client_created_at", start.toISOString()).lt("client_created_at", end.toISOString()).order("client_created_at").order("transaction_id").range(a, b));
+  return saved.map((row) => ({
+    id: row.transaction_id, number: offlineBillNumber(row.transaction_id), createdAt: row.client_created_at, subtotal: Number(row.subtotal), total: Number(row.total), paymentMethod: row.payment_method, paymentStatus: row.payment_status,
+    lines: (Array.isArray(row.lines) ? row.lines as { name: string; qty: number; unit_price: number }[] : []).map((line) => ({ name: line.name, qty: Number(line.qty), price: Number(line.unit_price) })),
+  }));
+}
+
+/** All devices plus this one. A bill keeps its ID when it is sent, so one that is in both places counts once. Newest first. */
+export function mergeBills(saved: ReportBill[], device: DeviceBill[], start: Date, end: Date): ReportBill[] {
+  const inside = (bill: DeviceBill) => { const at = Date.parse(bill.createdAt); return at >= start.getTime() && at < end.getTime(); };
+  const bills = new Map(device.filter(inside).map((bill): [string, ReportBill] => [bill.id, { ...bill, number: offlineBillNumber(bill.id) }]));
+  for (const bill of saved) if (inside(bill)) bills.set(bill.id, bill);
+  return [...bills.values()].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+}
+
 /** Bills from every device, plus the ones on this device that have not been sent yet. */
 export async function loadOfflineReportBills(canteenId: string, start: Date, end: Date, device: DeviceBill[]) {
-  const local = device.map((bill): ReportBill => ({ ...bill, number: offlineBillNumber(bill.id) }));
-  try {
-    const saved = await everyRow<{ transaction_id: string; client_created_at: string; lines: unknown; subtotal: number; total: number; payment_method: string; payment_status: string }>((a, b) =>
-      supabase.from("offline_pos_transactions").select("transaction_id,client_created_at,lines,subtotal,total,payment_method,payment_status").eq("canteen_id", canteenId).gte("client_created_at", start.toISOString()).lt("client_created_at", end.toISOString()).order("client_created_at").order("transaction_id").range(a, b));
-    const bills = new Map(local.map((bill) => [bill.id, bill]));
-    for (const row of saved) bills.set(row.transaction_id, {
-      id: row.transaction_id, number: offlineBillNumber(row.transaction_id), createdAt: row.client_created_at, subtotal: Number(row.subtotal), total: Number(row.total), paymentMethod: row.payment_method, paymentStatus: row.payment_status,
-      lines: (Array.isArray(row.lines) ? row.lines as { name: string; qty: number; unit_price: number }[] : []).map((line) => ({ name: line.name, qty: Number(line.qty), price: Number(line.unit_price) })),
-    });
-    return { bills: [...bills.values()], source: "all" as const };
-  } catch {
-    return { bills: local, source: "device" as const };
-  }
+  try { return { bills: mergeBills(await loadSavedBills(canteenId, start, end), device, start, end), source: "all" as const }; }
+  catch { return { bills: mergeBills([], device, start, end), source: "device" as const }; }
 }

@@ -6,13 +6,13 @@ import { emailAdminAbout } from "@/lib/admin-mail.server";
 import { raiseAlert } from "@/lib/alerts.server";
 import * as T from "@/lib/email-templates";
 import { sendEmailOnce } from "@/lib/mailer.server";
-import { canOpenRefund, rupeesToPaise } from "@/lib/order-rules";
+import { REFUND_REASON_NEEDED, canOpenRefund, rupeesToPaise } from "@/lib/order-rules";
 import {
   RazorpayError, createRazorpayRefund, fetchRazorpayBalance, fetchRazorpayPayment, fetchRazorpayPaymentRefunds, fetchRazorpayRefund, razorpayKeys, type RzpPayment, type RzpRefund,
 } from "@/lib/razorpay.server";
 import { AUTOMATIC_REFUNDS, BY_HAND } from "@/lib/refund-mode";
 
-export type RefundSource = "request" | "late_payment" | "duplicate_payment" | "razorpay" | "canteen_cancelled";
+export type RefundSource = "request" | "late_payment" | "duplicate_payment" | "razorpay" | "canteen_cancelled" | "ready_timeout";
 export type RefundRecord = {
   id: string; order_id: string | null; subscription_id: string | null; user_id: string | null; payment_id: string | null; amount: number; reason: string; status: string;
   source: RefundSource; razorpay_payment_id: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; failure_reason?: string | null; initiated_at?: string | null; retry_of: string | null; due_on: string | null; decided_at: string | null; channel?: string;
@@ -29,7 +29,7 @@ const ERRORS: Record<string, string> = {
   refund_not_waiting: "This refund isn't waiting for a decision. It may have just been handled.",
   refund_needs_approval: "Only a HUNGRY Z admin can decide about a refund.",
   refund_owed: "This money is owed to the customer, so it can't be rejected.",
-  refund_reason_needed: "Enter the reason. The customer will see it.",
+  refund_reason_needed: REFUND_REASON_NEEDED,
   refund_latest_first: "This customer has a later renewal. Refund that one first.",
   not_canteen_owner: "Only this canteen's owner or a HUNGRY Z admin can confirm this refund.",
   refund_locked: "This refund has already been decided.",
@@ -119,6 +119,15 @@ export async function cannotMakeOrder(orderId: string, ownerId: string, soldOut:
   await tell(refund, "refund_requested");
   const { reference } = await describe(refund).catch(() => ({ reference: refund.id }));
   await raiseAlert({ key: `refund-owed:${refund.id}`, category: "refunds", title: "A payment is waiting for your refund approval", detail: `${reference}, ₹${refund.amount}. ${refund.reason}. Approve it in Admin > Refunds.` });
+}
+
+/** The canteen recorded a late counter payment that it gives back. The database opened the refund together with the payment. */
+export async function tellAboutLateCash(orderId: string) {
+  const { data: refund } = await db.from("refunds").select("*").eq("order_id", orderId).eq("status", "requested").limit(1).maybeSingle() as Result<RefundRecord | null>;
+  if (!refund) return;
+  await tell(refund, "refund_requested");
+  const { reference } = await describe(refund).catch(() => ({ reference: refund.id }));
+  await raiseAlert({ key: `refund-owed:${refund.id}`, category: "refunds", title: "A payment is waiting for your refund approval", detail: `${reference}, ₹${refund.amount}. The canteen received the money after the order was cancelled and could not make the food. Approve it in Admin > Refunds.` });
 }
 
 /** A customer's own request from the app. Our records supply the payment and amount; nothing from the browser is trusted. */

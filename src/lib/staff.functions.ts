@@ -5,7 +5,8 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, sameCounter, staffCodeProblem, type StaffAccess, type StaffEvent, type StaffOrder } from "@/lib/canteen-staff";
-import { UNDO_TOO_LATE } from "@/lib/order-rules";
+import { hasCounter, isMainCounter, linesOfPart, partAt } from "@/lib/counter-parts";
+import { UNDO_TOO_LATE, canRecoverPayment, type Recovery } from "@/lib/order-rules";
 import { generateOwnerLoginCode, generateOwnerLoginId, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerLoginCode } from "@/lib/owner-credentials";
 
 type Failure = { message: string } | null;
@@ -227,10 +228,10 @@ export const endStaffSession = createServerFn({ method: "POST" })
 
 /* ---------------- Orders of the worker's counter ---------------- */
 /** Never the pickup code: the customer shows it, and the server compares it. */
-const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,cancel_reason,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
+const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,cancel_reason,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at,counter_parts,collection_mode";
 /**
  * The open paid orders of the signed-in worker's own canteen and counter, those of the last 24 hours, and for staff who may take
- * payments also the counter orders that wait for one. Browsers can't read these from the database. `elsewhere` names other counters with paid orders waiting right now, without any order
+ * payments also the counter orders that wait for one, or that were cancelled in the last 30 minutes before anyone confirmed it. Browsers can't read these from the database. `elsewhere` names other counters with paid orders waiting right now, without any order
  * details, so a worker at the wrong counter sees why their list is empty.
  */
 export const getStaffOrders = createServerFn({ method: "POST" })
@@ -244,7 +245,7 @@ export const getStaffOrders = createServerFn({ method: "POST" })
     const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
     const orderRows = () => db.from("orders").select(STAFF_ORDER_COLUMNS)
       .eq("canteen_id", String(staff["canteen_id"]))
-      .or(`and(status.neq.pending_payment,payment_status.in.(paid,refund_pending,refunded))${staff["can_take_payments"] === true ? ",and(status.eq.pending_payment,payment_method.eq.counter)" : ""}`)
+      .or(`and(status.neq.pending_payment,payment_status.in.(paid,refund_pending,refunded))${staff["can_take_payments"] === true ? ",and(status.eq.pending_payment,payment_method.eq.counter),and(status.eq.cancelled,payment_method.eq.counter,payment_status.eq.unpaid,cancel_reason.eq.payment_timeout)" : ""}`)
       .order("created_at", { ascending: false });
     // Open orders are asked for separately, so finished ones can never push a waiting order off the list.
     const [open, finished] = await Promise.all([
@@ -254,12 +255,15 @@ export const getStaffOrders = createServerFn({ method: "POST" })
     const ordersError = open.error ?? finished.error;
     if (ordersError) { console.error("[staff] orders not loaded:", ordersError.message); throw new Error("Orders could not be loaded."); }
     const all = open.data as unknown as StaffOrder[], counter = String(staff["counter"]);
-    const own = (order: StaffOrder) => sameCounter(order.counter, counter);
-    const orders = [...all.filter(own), ...(finished.data as unknown as StaffOrder[]).filter(own).slice(0, 200)].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    // One counter takes the payment. After that every counter with a dish in the order sees it.
+    const own = (order: StaffOrder) => order.payment_status === "unpaid" ? isMainCounter(order, counter) && (order.status !== "cancelled" || canRecoverPayment(order)) : hasCounter(order, counter);
+    // A counter sees its own dishes. The common collection counter sees everything, because it hands everything over.
+    const mine = (order: StaffOrder) => order.collection_mode === "individual" || !isMainCounter(order, counter) ? { ...order, lines: linesOfPart(order.lines, partAt(order, counter)) } : order;
+    const orders = [...all.filter(own), ...(finished.data as unknown as StaffOrder[]).filter(own).slice(0, 200)].map(mine).sort((a, b) => b.created_at.localeCompare(a.created_at));
     const elsewhere: { counter: string; count: number }[] = [];
     for (const order of all) {
       const waiting = ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid" && !order.food_received_confirmed_at && Date.parse(order.created_at) > Date.now() - 12 * 3_600_000;
-      if (!waiting || sameCounter(order.counter, counter)) continue;
+      if (!waiting || hasCounter(order, counter)) continue;
       const known = elsewhere.find((row) => sameCounter(row.counter, order.counter));
       if (known) known.count += 1; else elsewhere.push({ counter: order.counter || "Counter 1", count: 1 });
     }
@@ -335,7 +339,8 @@ export const staffMarkReady = createServerFn({ method: "POST" })
       try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(data.orderId, "ready"); }
       catch (cause) { console.error("[staff] ready update not sent:", cause instanceof Error ? cause.message : cause); }
     }
-    return { ok: true };
+    // False when other counters are still working on the same order: the customer is told when everything is ready.
+    return { told: changed === true };
   });
 
 /** Ready was tapped by mistake. Only the worker who tapped it, and only for a moment. The customer is told. */
@@ -346,6 +351,19 @@ export const staffUndoReady = createServerFn({ method: "POST" })
     const { error } = await (await staffDb()).rpc("hungry_staff_undo_ready", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId });
     check(error, "Could not undo this. Please try again.");
     return { ok: true };
+  });
+
+/** A counter payment that arrived but was not confirmed in time: the order goes on, or the money and its refund are recorded. */
+export const staffRecoverPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), refund: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { newPickupCode, friendlyOrderError } = await import("@/lib/order-rules");
+    const { data: result, error } = await (await staffDb()).rpc("hungry_staff_recover_order", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId, p_pickup_code: newPickupCode(), p_refund: data.refund });
+    if (error && !problemOf(error)) throw new Error(friendlyOrderError(error.message) ?? "Could not save this payment. Please try again.");
+    check(error, "Could not save this payment. Please try again.");
+    await (await import("@/lib/orders.server")).afterRecovery(data.orderId, result as Recovery);
+    return { result: result as Recovery };
   });
 
 /** A worker the owner chose received the money at the counter. The database checks that, and counts the payment only once. */

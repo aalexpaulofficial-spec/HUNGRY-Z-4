@@ -92,6 +92,36 @@ beforeEach(async () => {
   await h.pg.exec(`DELETE FROM support_requests; DELETE FROM refunds; DELETE FROM admin_mail_queue; DELETE FROM email_logs; DELETE FROM notifications; UPDATE profiles SET role = 'guest';`);
 });
 
+describe("a cancelled order", () => {
+  let placed = 0;
+  const place = async (reason: string, method = "razorpay", payment = "paid", total = 120) => {
+    const number = `HG-X${++placed}`;
+    const id = (await q(`INSERT INTO orders (order_number,canteen_id,user_id,customer_name,lines,subtotal,total,payment,pickup_code,counter,prep_minutes,status,payment_method,payment_status)
+      VALUES ($5,$1,$2,'Asha','[]',$6,$6,'online','1234','1',20,'pending_payment',$3,$4) RETURNING id`, [canteen, customer, method, payment, number, total]))[0]!["id"] as string;
+    await q(`DELETE FROM admin_mail_queue`);
+    if (reason === "ready_timeout") {
+      await q(`UPDATE orders SET status='placed', payment_status='paid', paid_at=now() WHERE id=$1`, [id]);
+      await q(`UPDATE orders SET preparing_started_at = now() - interval '2 hours' WHERE id=$1`, [id]);
+      await q(`SELECT hungry_mark_due_orders_ready()`);
+    } else await q(`UPDATE orders SET status='cancelled', cancel_reason=$2 WHERE id=$1`, [id, reason]);
+    return id;
+  };
+  const toCustomer = () => (h.inbox as Mail[]).filter((mail) => mail.to === "asha@x.com");
+  it.each([["ready_timeout", "razorpay", "paid", /A full refund request of ₹120 is already open/], ["payment_timeout", "counter", "unpaid", /show this Order ID at the counter within 30 minutes/], ["canteen", "counter", "unpaid", /You were not charged/]] as const)("(%s, %s) is emailed to the customer once", async (reason, method, payment, words) => {
+    await place(reason, method, payment);
+    await runSchedule(); await makeDue(); await runSchedule();
+    expect(toCustomer()).toHaveLength(1);
+    expect(toCustomer()[0]!.subject).toMatch(/^Order cancelled/);
+    expect(toCustomer()[0]!.text).toMatch(words);
+  });
+  it("sends nothing when the payment was saved before the email left", async () => {
+    const id = await place("payment_timeout", "counter", "unpaid");
+    expect((await q(`SELECT hungry_recover_counter_order($1,$2,$2,'4321',true) AS r`, [id, owner]))[0]!["r"]).toMatch(/^(paid|refund)$/);
+    await runSchedule(); await makeDue(); await runSchedule();
+    expect(toCustomer().filter((mail) => /^Order cancelled/.test(mail.subject))).toHaveLength(0);
+  });
+});
+
 describe("the admin inbox", () => {
   it.each(["Feedback", "Suggestion", "Enquiry", "Complaint", "Report an issue", "Order issue", "Payment issue", "Other"])("gets a customer's %s once", async (category) => {
     await submit({ category });

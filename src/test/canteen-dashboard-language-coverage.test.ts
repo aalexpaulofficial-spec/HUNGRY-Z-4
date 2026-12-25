@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
+import { beforeAll, afterEach, describe, expect, it } from "vitest";
+import { loadDashboardLanguage, localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
 
 afterEach(() => { document.body.replaceChildren(); delete document.documentElement.dataset.theme; });
 
@@ -14,6 +14,8 @@ const canteenDashboardCopy = [
   "Faculty Events", "Event Requests", "Review each canteen response, quotation, budget and publication stage.",
   "Quotation sent to Faculty", "ONLINE BUSINESS INSIGHTS", "OFFLINE BUSINESS INSIGHTS",
 ];
+
+beforeAll(() => loadDashboardLanguage("hi"));
 
 describe("Canteen Dashboard language coverage", () => {
   it("translates header, availability, menu, POS, events and analytics copy in both themes", () => {

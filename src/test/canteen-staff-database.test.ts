@@ -34,12 +34,12 @@ async function order({ counter = "Counter 1", at = canteen, status = "placed", p
   return o.id as string;
 }
 const collect = (w: Worker, id: string, pickup = "4185", paid = false) => fails(`SELECT hungry_staff_collect_order($1,$2,$3,$4,$5)`, [w.user, w.session, id, pickup, paid]);
-/** An older file that runs again brings back its older rules, so the newest one has to follow it. */
-const latestRules = async () => {
-  // 0058 looks for its own sentence, which 0060 and 0061 replaced.
-  await db.exec(`DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('hz_notify_order_change()'::regprocedure), 'It waits for you until the canteen closes.', 'After that the order closes, without an automatic refund.'); END $x$`);
-  for (const file of ["0057_simpler_ordering", "0058_ready_and_collect_times", "0059_late_food_choice", "0060_ten_out_of_ten", "0061_busy_hours", "0062_automatic_cancellation", "0063_counter_payment_10_minutes"]) await db.exec(readFileSync(path.resolve(__dirname, `../../drizzle/migrations/${file}.sql`), "utf8"));
-};
+/** Runs an older file again on a copy, because it brings back its older rules. The other tests keep the newest ones. */
+async function onCopy(run: () => Promise<void>) {
+  const real = db;
+  db = await real.clone() as PGlite;
+  try { await run(); } finally { await db.close(); db = real; }
+}
 /** Runs a query exactly as that signed-in browser would. */
 async function as(who: string, session: string, sql: string, args: unknown[] = []) {
   await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub = '${who}'; SET request.jwt.claims = '${JSON.stringify({ sub: who, session_id: session })}';`);
@@ -223,10 +223,11 @@ describe("which counter an order goes to", () => {
   });
   it("0050 can run again and names counters without staff", async () => {
     await dish("Counter 7"); await worker("Counter 1");
-    const rows = (await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0050_staff_counter_routing.sql"), "utf8"))).at(-1)!.rows as { part: string; result: string }[];
-    await latestRules();
-    expect(rows.slice(0, 3).map((r) => r.result)).toEqual(["READY", "READY", "READY"]);
-    expect(rows.find((r) => r.part === "Main · Counter 7")!.result).toContain("NO STAFF");
+    await onCopy(async () => {
+      const rows = (await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0050_staff_counter_routing.sql"), "utf8"))).at(-1)!.rows as { part: string; result: string }[];
+      expect(rows.slice(0, 3).map((r) => r.result)).toEqual(["READY", "READY", "READY"]);
+      expect(rows.find((r) => r.part === "Main · Counter 7")!.result).toContain("NO STAFF");
+    });
   });
 });
 
@@ -301,11 +302,12 @@ describe("signing in", () => {
 
 it("can be run again without losing anything, and reports READY", async () => {
   const w = await worker(); await collect(w, await order());
-  const result = await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0045_canteen_staff.sql"), "utf8"));
-  await latestRules();
-  expect(result.at(-1)!.rows.map((r) => (r as { result: string }).result)).toEqual(["READY", "READY", "READY", "READY"]);
-  expect(await q(`SELECT 1 FROM canteen_order_collections`)).toHaveLength(1);
-  expect(await seen(w)).toHaveLength(1);
+  await onCopy(async () => {
+    const result = await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0045_canteen_staff.sql"), "utf8"));
+    expect(result.at(-1)!.rows.map((r) => (r as { result: string }).result)).toEqual(["READY", "READY", "READY", "READY"]);
+    expect(await q(`SELECT 1 FROM canteen_order_collections`)).toHaveLength(1);
+    expect(await q(`SELECT status FROM canteen_staff WHERE id=$1`, [w.id])).toEqual([{ status: "active" }]);
+  });
 });
 
 describe("event tokens", () => {

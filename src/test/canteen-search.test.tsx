@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ calls: [] as [string, string, unknown[]][], rows: {} as Record<string, unknown[]>, release: null as null | (() => void), hold: false }));
 vi.mock("@/integrations/supabase/client", () => ({
@@ -20,7 +20,7 @@ import type { Order } from "@/components/canteen/OrderBoard";
 import type { MenuItem } from "@/lib/access";
 import { LEGAL_DOCUMENTS } from "@/content/legal";
 import { databaseSearchTerm, searchCanteen, type SearchData } from "@/lib/canteen-search";
-import { translateDashboardText } from "@/lib/dashboard-language";
+import { loadDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
 
 const dish = (id: string, name: string) => ({ id, canteen_id: "c1", name, description: "", image: null, price: 60, category: "South Indian", veg: true, prep_minutes: 5, counter: "Counter 1", tag: null, available: true, stock: null }) as unknown as MenuItem;
 const order = (id: string, number: string, code: string) => ({ id, order_number: number, pickup_code: code, customer_name: "Asha", status: "placed", total: 120, created_at: "2026-12-20T07:30:00.000Z", lines: [{ name: "Masala Dosa", qty: 2, price: 60 }] }) as unknown as Order;
@@ -35,6 +35,8 @@ const find = (query: string, t: (text: string) => string = (text) => text) => se
 Element.prototype.scrollIntoView ??= () => undefined; // jsdom has no scrolling
 beforeEach(() => { db.calls = []; db.rows = {}; db.hold = false; db.release = null; });
 afterEach(cleanup);
+
+beforeAll(() => loadDashboardLanguage("hi"));
 
 describe("searchCanteen", () => {
   it("finds each kind of record and points straight at it", () => {

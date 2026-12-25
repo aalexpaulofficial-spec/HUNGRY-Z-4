@@ -3,9 +3,51 @@
  * one or two languages. `{}` stands for a value that is shown unchanged (a name, number or amount) and `{t}` for
  * a value that is itself translated. src/test/canteen-copy-audit.test.ts fails when a dashboard text has no row.
  */
+import { translationTable } from "@/lib/dashboard-sentences";
+
 export type TranslationRow = readonly [english: string, hindi: string, kannada: string];
 
 export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
+  // Collection counters, counter payment recovery and bills from every device
+  ["Is everything ready for {}? Not finished yet: {}", "क्या {} के लिए सब तैयार है? अभी बाकी: {}", "{} ಗಾಗಿ ಎಲ್ಲವೂ ಸಿದ್ಧವೇ? ಇನ್ನೂ ಮುಗಿದಿಲ್ಲ: {}"],
+  ["{}: food handed over. Still to collect: {}", "{}: खाना दे दिया गया। अभी लेना बाकी: {}", "{}: ಆಹಾರ ನೀಡಲಾಗಿದೆ. ಇನ್ನೂ ಪಡೆಯಬೇಕಾದದ್ದು: {}"],
+  ["Could not save this payment. Please try again.", "यह भुगतान सहेजा नहीं जा सका। कृपया फिर कोशिश करें।", "ಈ ಪಾವತಿಯನ್ನು ಉಳಿಸಲಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],
+  ["Paid POS bills on all devices", "सभी डिवाइस के भुगतान हुए POS बिल", "ಎಲ್ಲಾ ಸಾಧನಗಳ ಪಾವತಿಯಾದ POS ಬಿಲ್‌ಗಳು"],
+  ["Payment received", "भुगतान मिल गया", "ಪಾವತಿ ಬಂದಿದೆ"],
+  ["Counters", "काउंटर", "ಕೌಂಟರ್‌ಗಳು"],
+  ["The customer collects from each counter.", "ग्राहक हर काउंटर से अपना खाना लेता है।", "ಗ್ರಾಹಕರು ಪ್ರತಿ ಕೌಂಟರ್‌ನಿಂದ ಪಡೆಯುತ್ತಾರೆ."],
+  ["The customer collects everything at", "ग्राहक सब कुछ यहाँ से लेता है:", "ಗ್ರಾಹಕರು ಎಲ್ಲವನ್ನೂ ಇಲ್ಲಿ ಪಡೆಯುತ್ತಾರೆ:"],
+  ["Did the customer pay before the order was cancelled? For 30 minutes you can confirm it here, and the order continues.", "क्या ग्राहक ने ऑर्डर रद्द होने से पहले भुगतान किया था? 30 मिनट तक आप यहाँ पुष्टि कर सकते हैं और ऑर्डर जारी रहेगा।", "ಆರ್ಡರ್ ರದ್ದಾಗುವ ಮೊದಲು ಗ್ರಾಹಕರು ಪಾವತಿಸಿದ್ದರೇ? 30 ನಿಮಿಷಗಳವರೆಗೆ ಇಲ್ಲಿ ದೃಢೀಕರಿಸಬಹುದು, ಆರ್ಡರ್ ಮುಂದುವರಿಯುತ್ತದೆ."],
+  ["{}: your dishes are done. The customer is told when everything is ready.", "{}: आपके व्यंजन तैयार हैं। सब तैयार होने पर ग्राहक को बताया जाएगा।", "{}: ನಿಮ್ಮ ಖಾದ್ಯಗಳು ಸಿದ್ಧ. ಎಲ್ಲವೂ ಸಿದ್ಧವಾದಾಗ ಗ್ರಾಹಕರಿಗೆ ತಿಳಿಸಲಾಗುತ್ತದೆ."],
+  ["Which counters are handing over their food now?", "अभी कौन से काउंटर अपना खाना दे रहे हैं?", "ಈಗ ಯಾವ ಕೌಂಟರ್‌ಗಳು ಆಹಾರ ನೀಡುತ್ತಿವೆ?"],
+  ["Hand over this food", "यह खाना दें", "ಈ ಆಹಾರವನ್ನು ನೀಡಿ"],
+  ["{}: your dishes are not done yet.", "{}: आपके व्यंजन अभी तैयार नहीं हैं।", "{}: ನಿಮ್ಮ ಖಾದ್ಯಗಳು ಇನ್ನೂ ಸಿದ್ಧವಾಗಿಲ್ಲ."],
+  ["{}: wait until these counters are ready: {}", "{}: इन काउंटरों के तैयार होने तक रुकें: {}", "{}: ಈ ಕೌಂಟರ್‌ಗಳು ಸಿದ್ಧವಾಗುವವರೆಗೆ ಕಾಯಿರಿ: {}"],
+  ["Tap Done when your dishes are made. Bring them to", "आपके व्यंजन बन जाएँ तो पूरा हुआ दबाएँ। उन्हें यहाँ लाएँ:", "ನಿಮ್ಮ ಖಾದ್ಯಗಳು ಸಿದ್ಧವಾದಾಗ ಮುಗಿದಿದೆ ಒತ್ತಿ. ಅವುಗಳನ್ನು ಇಲ್ಲಿಗೆ ತನ್ನಿ:"],
+  ["Other counters of this order", "इस ऑर्डर के दूसरे काउंटर", "ಈ ಆರ್ಡರ್‌ನ ಇತರ ಕೌಂಟರ್‌ಗಳು"],
+  ["Waiting for other counters", "दूसरे काउंटरों का इंतज़ार", "ಇತರ ಕೌಂಟರ್‌ಗಳಿಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ"],
+  ["Food Collection", "खाना लेने का तरीका", "ಆಹಾರ ಪಡೆಯುವ ವಿಧಾನ"],
+  ["Only for orders with dishes from more than one counter.", "सिर्फ़ उन ऑर्डर के लिए जिनमें एक से ज़्यादा काउंटर के व्यंजन हों।", "ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ಕೌಂಟರ್‌ಗಳ ಖಾದ್ಯಗಳಿರುವ ಆರ್ಡರ್‌ಗಳಿಗೆ ಮಾತ್ರ."],
+  ["Common Collection Counter", "एक ही काउंटर से लेना", "ಒಂದೇ ಸಾಮಾನ್ಯ ಕೌಂಟರ್"],
+  ["Customers collect everything from one counter. The other counters bring their dishes there.", "ग्राहक सब कुछ एक काउंटर से लेते हैं। दूसरे काउंटर अपने व्यंजन वहीं लाते हैं।", "ಗ್ರಾಹಕರು ಎಲ್ಲವನ್ನೂ ಒಂದೇ ಕೌಂಟರ್‌ನಿಂದ ಪಡೆಯುತ್ತಾರೆ. ಇತರ ಕೌಂಟರ್‌ಗಳು ತಮ್ಮ ಖಾದ್ಯಗಳನ್ನು ಅಲ್ಲಿಗೆ ತರುತ್ತವೆ."],
+  ["Individual Counter Collection", "हर काउंटर से अलग लेना", "ಪ್ರತಿ ಕೌಂಟರ್‌ನಿಂದ ಪ್ರತ್ಯೇಕವಾಗಿ"],
+  ["Customers collect each dish from the counter that makes it, with the same pickup code.", "ग्राहक हर व्यंजन उसी काउंटर से लेते हैं जहाँ वह बनता है, एक ही पिकअप कोड से।", "ಗ್ರಾಹಕರು ಪ್ರತಿ ಖಾದ್ಯವನ್ನು ಅದನ್ನು ತಯಾರಿಸುವ ಕೌಂಟರ್‌ನಿಂದ, ಅದೇ ಪಿಕಪ್ ಕೋಡ್‌ನೊಂದಿಗೆ ಪಡೆಯುತ್ತಾರೆ."],
+  ["Saved. Orders already placed do not change.", "सहेजा गया। पहले से किए गए ऑर्डर नहीं बदलते।", "ಉಳಿಸಲಾಗಿದೆ. ಈಗಾಗಲೇ ಮಾಡಿದ ಆರ್ಡರ್‌ಗಳು ಬದಲಾಗುವುದಿಲ್ಲ."],
+  ["Could not save this setting. Please try again.", "यह सेटिंग सहेजी नहीं जा सकी। कृपया फिर कोशिश करें।", "ಈ ಸೆಟ್ಟಿಂಗ್ ಉಳಿಸಲಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."],
+  ["Confirmed OFFLINE POS bills for", "पुष्टि हुए OFFLINE POS बिल:", "ದೃಢೀಕರಿಸಿದ OFFLINE POS ಬಿಲ್‌ಗಳು:"],
+  ["Bills from all your devices.", "आपके सभी डिवाइस के बिल।", "ನಿಮ್ಮ ಎಲ್ಲಾ ಸಾಧನಗಳ ಬಿಲ್‌ಗಳು."],
+  ["Showing this device only. Bills from other devices appear when you are online.", "सिर्फ़ इस डिवाइस के बिल दिख रहे हैं। ऑनलाइन होने पर दूसरे डिवाइस के बिल दिखेंगे।", "ಈ ಸಾಧನದ ಬಿಲ್‌ಗಳು ಮಾತ್ರ. ಆನ್‌ಲೈನ್ ಆದಾಗ ಇತರ ಸಾಧನಗಳ ಬಿಲ್‌ಗಳು ಕಾಣುತ್ತವೆ."],
+  ["Try a wider date range.", "तारीख़ की अवधि बढ़ाकर देखें।", "ದಿನಾಂಕದ ಅವಧಿಯನ್ನು ಹೆಚ್ಚಿಸಿ ನೋಡಿ."],
+  ["Some of this food is not available any more.", "इसमें से कुछ खाना अब उपलब्ध नहीं है।", "ಇದರಲ್ಲಿ ಕೆಲವು ಆಹಾರ ಈಗ ಲಭ್ಯವಿಲ್ಲ."],
+  ["The canteen is closed.", "कैंटीन बंद है।", "ಕ್ಯಾಂಟೀನ್ ಮುಚ್ಚಿದೆ."],
+  ["This customer has already ordered again. If this money is for the new order, choose Cancel and confirm it there.", "इस ग्राहक ने फिर से ऑर्डर कर दिया है। अगर यह पैसा नए ऑर्डर का है, तो रद्द करें चुनें और वहाँ पुष्टि करें।", "ಈ ಗ್ರಾಹಕರು ಈಗಾಗಲೇ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಿದ್ದಾರೆ. ಈ ಹಣ ಹೊಸ ಆರ್ಡರ್‌ಗಾಗಿ ಆಗಿದ್ದರೆ, ರದ್ದು ಆಯ್ಕೆಮಾಡಿ ಅಲ್ಲಿ ದೃಢೀಕರಿಸಿ."],
+  ["Record that you received this money and ask HUNGRY Z for a refund? You give the cash back after the approval.", "यह पैसा मिलने का रिकॉर्ड करके HUNGRY Z से रिफ़ंड माँगें? मंज़ूरी के बाद आप नकद लौटाएँगे।", "ಈ ಹಣ ಬಂದಿದೆ ಎಂದು ದಾಖಲಿಸಿ HUNGRY Z ನಿಂದ ಮರುಪಾವತಿ ಕೇಳಬೇಕೇ? ಅನುಮೋದನೆಯ ನಂತರ ನೀವು ನಗದು ಹಿಂತಿರುಗಿಸುತ್ತೀರಿ."],
+  ["Did you receive ₹{} for {}? The order continues and preparation starts now.", "क्या आपको ₹{} (ऑर्डर {}) मिल गए? ऑर्डर जारी रहेगा और तैयारी अभी शुरू होगी।", "₹{} (ಆರ್ಡರ್ {}) ಸಿಕ್ಕಿತೇ? ಆರ್ಡರ್ ಮುಂದುವರಿಯುತ್ತದೆ ಮತ್ತು ತಯಾರಿ ಈಗಲೇ ಆರಂಭವಾಗುತ್ತದೆ."],
+  ["{}: the payment is recorded. Give the money back after HUNGRY Z approves the refund.", "{}: भुगतान दर्ज हो गया। HUNGRY Z के रिफ़ंड मंज़ूर करने के बाद पैसा लौटाएँ।", "{}: ಪಾವತಿ ದಾಖಲಾಗಿದೆ. HUNGRY Z ಮರುಪಾವತಿ ಅನುಮೋದಿಸಿದ ನಂತರ ಹಣ ಹಿಂತಿರುಗಿಸಿ."],
+  ["This order can't be continued. Ask the customer to order again.", "यह ऑर्डर जारी नहीं रह सकता। ग्राहक से फिर ऑर्डर करने को कहें।", "ಈ ಆರ್ಡರ್ ಮುಂದುವರಿಸಲಾಗದು. ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಲು ಗ್ರಾಹಕರಿಗೆ ಹೇಳಿ."],
+  ["More than 30 minutes have passed, so this order can't be continued. Give the money back and ask the customer to order again.", "30 मिनट से ज़्यादा हो गए हैं, इसलिए यह ऑर्डर जारी नहीं रह सकता। पैसा लौटाएँ और ग्राहक से फिर ऑर्डर करने को कहें।", "30 ನಿಮಿಷಗಳಿಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ, ಆದ್ದರಿಂದ ಈ ಆರ್ಡರ್ ಮುಂದುವರಿಸಲಾಗದು. ಹಣ ಹಿಂತಿರುಗಿಸಿ, ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಲು ಗ್ರಾಹಕರಿಗೆ ಹೇಳಿ."],
+  ["Choose the counters whose food you are handing over.", "जिन काउंटरों का खाना दे रहे हैं, उन्हें चुनें।", "ನೀವು ನೀಡುತ್ತಿರುವ ಆಹಾರದ ಕೌಂಟರ್‌ಗಳನ್ನು ಆಯ್ಕೆಮಾಡಿ."],
+  ["Some counters still have food for this order.", "कुछ काउंटरों पर इस ऑर्डर का खाना अभी बाकी है।", "ಕೆಲವು ಕೌಂಟರ್‌ಗಳಲ್ಲಿ ಈ ಆರ್ಡರ್‌ನ ಆಹಾರ ಇನ್ನೂ ಇದೆ."],
   // Navigation, search and general
   ["All", "सभी", "ಎಲ್ಲಾ"],
   ["Analytics", "विश्लेषण", "ವಿಶ್ಲೇಷಣೆ"],
@@ -1061,63 +1103,11 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["Pay ₹{} for order {} at {} when you arrive. We hold it until {}. Your food is prepared after you pay.", "₹{} (ऑर्डर {}) पहुँचने पर {} पर दें। हम इसे {} तक रखते हैं। भुगतान के बाद आपका खाना बनता है।", "₹{} (ಆರ್ಡರ್ {}) ಅನ್ನು ತಲುಪಿದಾಗ {} ನಲ್ಲಿ ಪಾವತಿಸಿ. {} ವರೆಗೆ ಇಡುತ್ತೇವೆ. ಪಾವತಿಸಿದ ನಂತರ ಆಹಾರ ತಯಾರಾಗುತ್ತದೆ."],
 ];
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const sentencePattern = (english: string) => new RegExp(`^${english.split(/\{t?\}/).map(escape).join("(.+?)")}$`);
-const exact = new Map<string, TranslationRow>();
-const patterns: { match: RegExp; translate: boolean[]; row: TranslationRow }[] = [];
-for (const row of DASHBOARD_TRANSLATIONS) {
-  const slots = row[0].match(/\{t?\}/g);
-  if (!slots) exact.set(row[0], row);
-  else patterns.push({ row, translate: slots.map((slot) => slot === "{t}"), match: sentencePattern(row[0]) });
-}
-// The most specific sentence wins, so "Order {}" never swallows a longer message that starts the same way.
-const fixed = (text: string) => text.replace(/\{t?\}/g, "").length;
-patterns.sort((a, b) => fixed(b.row[0]) - fixed(a.row[0]));
-
-/** Tamil and Malayalam live in their own file, which only a browser that chose one of them downloads. */
-export type LazyLanguage = "ta" | "ml";
-type LazyRow = readonly [english: string, tamil: string, malayalam: string];
-const lazyExact = new Map<string, LazyRow>();
-let lazyPatterns: { match: RegExp; translate: boolean[]; row: LazyRow }[] = [];
-let lazyLoad: Promise<void> | null = null;
-export const tamilMalayalamReady = () => lazyExact.size > 0;
-export function loadTamilMalayalam(): Promise<void> {
-  lazyLoad ??= import("@/lib/dashboard-translations-ta-ml").then(({ TAMIL_MALAYALAM }) => {
-    const found: typeof lazyPatterns = [];
-    for (const row of TAMIL_MALAYALAM) {
-      const slots = row[0].match(/\{t?\}/g);
-      if (slots) found.push({ row, translate: slots.map((slot) => slot === "{t}"), match: sentencePattern(row[0]) });
-      else lazyExact.set(row[0], row);
-    }
-    lazyPatterns = found.sort((a, b) => fixed(b.row[0]) - fixed(a.row[0]));
-  }).catch((error: unknown) => { lazyLoad = null; throw error; });
-  return lazyLoad;
-}
+const table = translationTable(DASHBOARD_TRANSLATIONS);
 
 /** The Hindi or Kannada for a text that is exactly one of the rows. */
-export const lookUpText = (input: string, language: "hi" | "kn"): string | undefined => exact.get(input)?.[language === "hi" ? 1 : 2];
-
-type Pattern = { match: RegExp; translate: boolean[]; row: readonly [string, string, string] };
-function fillSentence(input: string, among: readonly Pattern[], column: 1 | 2, translate: (text: string) => string): string | null {
-  for (const pattern of among) {
-    const match = input.match(pattern.match);
-    if (!match) continue;
-    let index = 0;
-    return pattern.row[column].replace(/\{t?\}/g, () => {
-      const value = match[index + 1] ?? "";
-      return pattern.translate[index++] ? translate(value) : value;
-    });
-  }
-  return null;
-}
+export const lookUpText = (input: string, language: "hi" | "kn"): string | undefined => table.text(input, language === "hi" ? 1 : 2);
 
 /** The Hindi or Kannada for a sentence with values in it, or null when no row fits. */
 export const lookUpSentence = (input: string, language: "hi" | "kn", translate: (text: string) => string): string | null =>
-  fillSentence(input, patterns, language === "hi" ? 1 : 2, translate);
-
-/** The Tamil or Malayalam for a text or sentence, or null when it is not loaded or no row fits. */
-export function lookUpTamilMalayalam(input: string, language: LazyLanguage, translate: (text: string) => string): string | null {
-  const column = language === "ta" ? 1 : 2;
-  const text = input.replace(/&amp;/g, "&");
-  return lazyExact.get(text)?.[column] ?? fillSentence(text, lazyPatterns, column, translate);
-}
+  table.sentence(input, language === "hi" ? 1 : 2, translate);

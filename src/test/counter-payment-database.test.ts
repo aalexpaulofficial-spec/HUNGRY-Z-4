@@ -86,7 +86,7 @@ describe("a Pay at Counter order", () => {
     expect((await q(`SELECT status FROM coupon_redemptions`))[0].status).toBe("released");
     const last = (await notices(customer)).filter((n) => n.title === "Unpaid order cancelled");
     expect(last).toHaveLength(1);
-    expect(last[0].body).toContain("not paid at the counter in time");
+    expect(last[0].body).toContain("its payment was not confirmed at the counter in time");
     expect((await report()).food.counter).toBe(0);
   });
   it("never ends up both paid and cancelled, whichever comes first", async () => {

@@ -363,7 +363,7 @@ describe("Razorpay payment workflow", () => {
     it("declines with a reason and keeps the order as it was", async () => {
       const { id, refund } = await paidOrder();
       const { rejectRefund, approveRefund } = await refunds();
-      await expect(rejectRefund(refund, adminId, " ")).rejects.toThrow("Enter the reason");
+      await expect(rejectRefund(refund, adminId, " ")).rejects.toThrow("Write the reason in at least 10 letters");
       expect(await rejectRefund(refund, adminId, "Food was collected")).toEqual({ emailed: true });
       expect(await orderState(id)).toEqual({ status: "placed", payment_status: "paid" });
       await expect(approveRefund(refund, adminId)).rejects.toThrow("isn't waiting");

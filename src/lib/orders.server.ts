@@ -14,8 +14,8 @@ import {
   razorpayKeys,
   type RzpPayment,
 } from "@/lib/razorpay.server";
-import { openRefund } from "@/lib/refunds.server";
-import { counterSecondsLeft, isPaymentLocked, paymentSecondsLeft, rupeesToPaise } from "@/lib/order-rules";
+import { openRefund, tellAboutLateCash } from "@/lib/refunds.server";
+import { counterSecondsLeft, isPaymentLocked, paymentSecondsLeft, rupeesToPaise, type Recovery } from "@/lib/order-rules";
 
 type Order = Database["public"]["Tables"]["orders"]["Row"];
 type OrderLine = { id: string; name: string; price: number; qty: number };
@@ -133,6 +133,14 @@ export async function sendPaymentPendingNotice(orderId: string) {
   }), `order:${order.id}:payment-pending`);
 }
 
+/** A late counter payment was saved. The money is recorded already, so a mail problem must never look like a payment problem. */
+export async function afterRecovery(orderId: string, result: Recovery) {
+  try {
+    if (result === "paid") await sendOrderConfirmation(orderId);
+    if (result === "refund") await tellAboutLateCash(orderId);
+  } catch (e) { console.error("[recovery] email", e instanceof Error ? e.message : e); }
+}
+
 export async function sendOrderStatusUpdate(orderId: string, status: string) {
   // Status changes reach the customer through the order screen and push / in-app notifications.
   if (!routineOrderEmailsEnabled()) return { sent: true, skipped: true as const, results: [] as Awaited<ReturnType<typeof sendEmailOnce>>[] };
@@ -144,7 +152,8 @@ export async function sendOrderStatusUpdate(orderId: string, status: string) {
   ]);
   const ref = `order:${order.id}:status:${status}`;
   const tasks = [];
-  if (who.email) tasks.push(sendEmailOnce("order_status", who.email, T.orderStatusEmail({
+  // A cancellation has its own email (admin-mail.server.ts).
+  if (who.email && status !== "cancelled") tasks.push(sendEmailOnce("order_status", who.email, T.orderStatusEmail({
     customerName: order.customer_name,
     orderNumber: order.order_number,
     canteenName: canteen.data?.name ?? "your canteen",

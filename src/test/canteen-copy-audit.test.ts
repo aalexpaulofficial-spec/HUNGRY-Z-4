@@ -7,11 +7,11 @@ import { LEGAL_DOCUMENTS } from "@/content/legal";
 import { loadDashboardLanguage, localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
 
 const LANGUAGES = ["hi", "kn", "ta", "ml"] as const;
-beforeAll(() => loadDashboardLanguage("ta"));
+beforeAll(async () => { await Promise.all([loadDashboardLanguage("hi"), loadDashboardLanguage("ta")]); });
 
 const SCREENS = [
   "src/routes/canteen.tsx",
-  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard", "StaffAuth", "StaffDashboard", "StaffEvents", "StaffPanel", "ParcelChargePanel"].map((name) => `src/components/canteen/${name}.tsx`),
+  ...["BillReceipt", "CanteenAuthShell", "CanteenSearch", "OrderBoard", "StaffAuth", "StaffDashboard", "StaffEvents", "StaffPanel", "ParcelChargePanel", "CollectionModePanel"].map((name) => `src/components/canteen/${name}.tsx`),
   ...["CanteenAnalytics", "CanteenAvailabilityPanel", "CanteenLocationPanel", "CanteenOwnerLoginForm", "CanteenVisibilityPanel", "FeedbackDialog", "NotificationBell", "OfflinePOSAnalytics", "OrderStatusBadge"].map((name) => `src/components/foodexa/${name}.tsx`),
   ...["EventImageField", "EventParts", "EventWizard", "OwnerEvents"].map((name) => `src/components/events/${name}.tsx`),
   "src/lib/faculty-event-flow.ts",

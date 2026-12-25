@@ -31,7 +31,7 @@ describe("order & payment rules", () => {
     for (const payment_status of ["pending", "unpaid", "failed"]) expect(isPaymentLocked({ payment_status })).toBe(false);
   });
   it("shows the exact notice agreed for the payment page", () => {
-    expect(PAYMENT_NOTICE).toBe("Once payment is successful, orders cannot be cancelled directly. Uncollected orders are not eligible for automatic refunds. For exceptional refund requests, contact official@flamesone.com.");
+    expect(PAYMENT_NOTICE).toBe("Once payment is successful, orders cannot be cancelled directly. If the canteen does not confirm your food in time, the order is cancelled and a full refund request opens by itself. Uncollected orders are not refunded automatically. For other refund requests, contact official@flamesone.com.");
   });
   it("kitchens can move an order to cancelled only before collection, and to uncollected only when ready", () => {
     expect(canOwnerMove("placed", "cancelled")).toBe(true);

@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeAll, afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { FoodCard } from "@/routes/_authenticated/app";
-import { localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
+import { loadDashboardLanguage, localizeDashboard, translateDashboardText } from "@/lib/dashboard-language";
 import type { MenuItem } from "@/lib/access";
 
 afterEach(cleanup);
@@ -34,6 +34,8 @@ const expectedTabCopy = {
   hi: ["आज के खास व्यंजन", "झटपट नाश्ता", "व्यंजन खोजें…", "टोकरी में जोड़ें", "अभी कोई ऑर्डर नहीं", "ऑर्डर आईडी", "पिकअप कोड", "वर्तमान कैंटीन", "सत्यापित HUNGRYZ कैंटीन", "लॉग आउट"],
   kn: ["ಇಂದಿನ ವಿಶೇಷಗಳು", "ತ್ವರಿತ ತಿಂಡಿಗಳು", "ತಿನಿಸುಗಳನ್ನು ಹುಡುಕಿ…", "ಕಾರ್ಟ್‌ಗೆ ಸೇರಿಸಿ", "ಇನ್ನೂ ಆರ್ಡರ್‌ಗಳಿಲ್ಲ", "ಆರ್ಡರ್ ಐಡಿ", "ಪಿಕಪ್ ಕೋಡ್", "ಪ್ರಸ್ತುತ ಕ್ಯಾಂಟೀನ್", "ಪರಿಶೀಲಿಸಿದ HUNGRYZ ಕ್ಯಾಂಟೀನ್", "ಲಾಗ್ ಔಟ್"],
 } as const;
+
+beforeAll(() => loadDashboardLanguage("hi"));
 
 describe("multilingual mobile dashboard layout", () => {
   it("translates HOME, MENU, ORDERS and YOU labels in Hindi and Kannada without changing owner content", () => {

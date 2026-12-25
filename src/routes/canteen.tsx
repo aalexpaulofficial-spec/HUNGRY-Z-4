@@ -9,21 +9,23 @@ import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, 
 import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
-import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerCompleteOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
+import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerCompleteOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerRecoverPayment, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
 import { useDueSync } from "@/lib/due-sync";
-import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
+import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, recoverPayment, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
 import { cn } from "@/lib/utils";
 import { backendConfigured } from "@/lib/backend-config";
 import { SetupNotice } from "@/components/SetupNotice";
 import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginForm";
+import { smallerPhoto } from "@/lib/smaller-photo";
 import { LanguageMenu, confirmInLanguage, dashboardDate, localizeDashboard, useDashboardLanguage, type DashboardLanguage } from "@/lib/dashboard-language";
 import { isStandaloneApp } from "@/lib/pwa-install";
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
 import { NOT_ABANDONED_CHECKOUT, boardOrders, loadBoardOrders } from "@/lib/board-orders";
 import { CanteenAnalytics, type AnalyticsOrder } from "@/components/foodexa/CanteenAnalytics";
 import { OfflinePOSAnalytics } from "@/components/foodexa/OfflinePOSAnalytics";
+import { useOfflineBills } from "@/lib/use-offline-bills";
 import { OwnerEvents } from "@/components/events/OwnerEvents";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
@@ -44,6 +46,8 @@ import { CanteenSearch } from "@/components/canteen/CanteenSearch";
 import type { SearchBill, SearchTarget } from "@/lib/canteen-search";
 import { CanteenAuthShell } from "@/components/canteen/CanteenAuthShell";
 import { ParcelChargePanel } from "@/components/canteen/ParcelChargePanel";
+import { CollectionModePanel } from "@/components/canteen/CollectionModePanel";
+import { countersOf, openCounters } from "@/lib/counter-parts";
 import { StaffPanel, UnstaffedCounters } from "@/components/canteen/StaffPanel";
 import { StaffDashboard } from "@/components/canteen/StaffDashboard";
 import { StaffCodeForm, StaffLoginForm } from "@/components/canteen/StaffAuth";
@@ -76,7 +80,7 @@ export const Route = createFileRoute("/canteen")({
 const field =
   "w-full rounded-2xl border border-input bg-ink-soft px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none transition focus:border-primary";
 
-type Canteen = { id: string; code: string; name: string; university_name: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: AvailabilitySettings["operating_hours"]; timezone: string; parcel_charge?: number };
+type Canteen = { id: string; code: string; name: string; university_name: string; visibility: string; is_active: boolean; availability_mode: "schedule" | "open" | "closed"; operating_hours: AvailabilitySettings["operating_hours"]; timezone: string; parcel_charge?: number; collection_mode?: "common" | "individual" };
 
 const EMPTY_LANES: Record<OrderLane, string> = {
   payment: "No payments to confirm.", new: "No new orders right now.", awaiting: "Nothing waiting for collection.",
@@ -171,7 +175,7 @@ function CanteenPage() {
       }
       const q = supabase
         .from("canteens")
-        .select("id, code, name, university_name, visibility, is_active, availability_mode, operating_hours, timezone, parcel_charge")
+        .select("id, code, name, university_name, visibility, is_active, availability_mode, operating_hours, timezone, parcel_charge, collection_mode")
         .eq("owner_user_id", sessionUser.id);
       const { data: rows, error } = await q.limit(1);
       if (error) throw new Error("Could not load your canteen. Please try again.");
@@ -621,6 +625,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const move = useServerFn(ownerUpdateOrderStatus);
   const delay = useServerFn(ownerDelayOrder);
   const markReady = useServerFn(ownerMarkReady);
+  const recover = useServerFn(ownerRecoverPayment);
   const undoReady = useServerFn(ownerUndoReady);
   const [readyTap, setReadyTap] = useState<ReadyTap | null>(null);
   const cannotMake = useServerFn(ownerCannotMakeOrder);
@@ -642,7 +647,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   todayStart.setHours(0, 0, 0, 0);
   const tomorrowStart = new Date(todayStart);
   tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-  const todayOfflineBills = posState.completed.filter((sale) => new Date(sale.createdAt) >= todayStart && new Date(sale.createdAt) < tomorrowStart);
+  const { bills: todayOfflineBills, everywhere: allDevices } = useOfflineBills(canteen.id, todayStart, tomorrowStart, posState.completed);
   const todayOfflineRevenue = todayOfflineBills.filter((sale) => sale.paymentStatus === "paid").reduce((sum, sale) => sum + sale.total, 0);
   const todayOnlineCollected = todayOnlineSales?.filter((order) => order.payment_status === "paid" && order.status !== "cancelled").reduce((sum, order) => sum + Number(order.total || 0), 0) ?? null;
   // Paid orders only: a counter order that is not paid yet, or never was, is not a sale.
@@ -712,6 +717,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       onReady: () => void sayReady(order),
       onCannotMake: () => { setOrderMsg(""); setCannotMakeOrder(order); },
       onConfirmPayment: () => void takePayment(order),
+      onRecoverPayment: () => void recoverOrder(order),
       onRefundGiven: () => void giveRefund(order),
     };
   }
@@ -1092,6 +1098,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
 
   /** The food is ready. Only now is the customer told to come. */
   async function sayReady(o: Order) {
+    // Ready is for the whole order, also for the counters that did not say that they are done.
+    const waiting = openCounters(o, "ready_at");
+    if (waiting.length && !confirmInLanguage(`Is everything ready for ${o.order_number}? Not finished yet: ${waiting.join(", ")}`)) return;
     setBusyOrder(o.id);
     setOrderMsg("");
     try {
@@ -1128,9 +1137,13 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     <button type="button" className="co-link" onClick={() => { selectSection("orders"); setSearch(""); setOrderStatusFilter(orderLane(refundsDue[0]!)); setSelectedOrderId(refundsDue[0]!.id); revealRecord(`order-${refundsDue[0]!.id}`); }}>Show orders</button></p>;
 
   /** The code is right and the food is handed over: the order is complete, then its bill prints, unless it was printed before. Errors stay in the dialog. */
-  async function completeOrder(o: Order, code: string) {
-    await complete({ data: { orderId: o.id, pickupCode: code } });
+  async function completeOrder(o: Order, code: string, counters?: string[]) {
+    const { left } = await complete({ data: { orderId: o.id, pickupCode: code, ...(counters ? { counters } : {}) } });
     setCompletingOrder(null);
+    if (left.length) {
+      setOrderMsg(`${o.order_number}: food handed over. Still to collect: ${left.join(", ")}`);
+      return reloadOrder(o.id);
+    }
     setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status: "collected", completion_workflow: "manual" } : order));
     setOrderMsg(`${o.order_number} is complete. If the bill did not print, print it again from Completed Orders.`);
     void refreshActiveOrderCount();
@@ -1164,6 +1177,19 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       if (data) setOrders((current) => current.map((order) => order.id === o.id ? data as unknown as Order : order));
     } finally {
       setBusyOrder(null);
+    }
+  }
+
+  /** The customer had paid, but nobody confirmed it in time. */
+  async function recoverOrder(o: Order) {
+    setBusyOrder(o.id);
+    setOrderMsg("");
+    try { setOrderMsg(await recoverPayment(o, confirmInLanguage, (refund) => recover({ data: { orderId: o.id, refund } }))); }
+    catch (e) { setOrderMsg(e instanceof Error ? e.message : "Could not save this payment. Please try again."); }
+    finally {
+      await reloadOrder(o.id);
+      setBusyOrder(null);
+      void refreshActiveOrderCount();
     }
   }
 
@@ -1389,17 +1415,19 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         const extension = mimeToExtension[foodImageFile.type];
         if (!extension) throw new Error("Choose a JPG, PNG, WEBP, or AVIF food image.");
         if (foodImageFile.size > 8 * 1024 * 1024) throw new Error("Food images must be 8 MB or smaller.");
+        const photo = await smallerPhoto(foodImageFile);
         const uploadTarget = await prepareMenuImageUpload({
           data: {
             canteenId: canteen.id,
-            contentType: foodImageFile.type as "image/jpeg" | "image/png" | "image/webp" | "image/avif",
+            contentType: photo.type as "image/jpeg" | "image/png" | "image/webp" | "image/avif",
           },
         });
         uploadedPath = uploadTarget.path;
         const storage = supabase.storage.from("canteen-menu-images");
-        const { error: uploadError } = await storage.uploadToSignedUrl(uploadedPath, uploadTarget.token, foodImageFile, {
-          cacheControl: "3600",
-          contentType: foodImageFile.type,
+        const { error: uploadError } = await storage.uploadToSignedUrl(uploadedPath, uploadTarget.token, photo, {
+          // Every upload has its own address, so a phone may keep the picture for a year.
+          cacheControl: "31536000",
+          contentType: photo.type,
         });
         if (uploadError) throw new Error(`Could not upload the food image: ${uploadError.message}`);
         row.image = uploadTarget.publicUrl;
@@ -1558,7 +1586,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
             {refundBar}
             {undoBar}
             {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
-            <UnstaffedCounters canteenId={canteen.id} counters={orders.filter((order) => ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid").map((order) => order.counter || "Counter 1")} onManage={() => selectSection("staff")} />
+            <UnstaffedCounters canteenId={canteen.id} counters={orders.filter((order) => ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid").flatMap(countersOf)} onManage={() => selectSection("staff")} />
             {!orders.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>No online orders yet.</p><span>Paid orders and orders to be paid at the counter appear here at once.</span></div> : !filteredOrders.length ? <div className="co-card co-empty"><Search aria-hidden="true" /><p>{search ? "No matching orders." : EMPTY_LANES[orderStatusFilter]}</p><span>{search ? "Try another search term." : "Orders move here automatically."}</span></div> : (
               <div className="co-grid" aria-label="Online orders">
                 {filteredOrders.map((order) => <OrderCard key={order.id} order={order} photoOf={photoOf} selected={trackedOrder?.id === order.id} highlighted={notificationOrderId === order.id} onSelect={() => { setSelectedOrderId(order.id); setTrackOpen(true); }} actions={orderActions(order)} />)}
@@ -1573,6 +1601,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
               <div className="co-stack">
               <CanteenAvailabilityPanel isActive={availability.is_active} visibility={availability.visibility} settings={{ availability_mode: availability.availability_mode, operating_hours: availability.operating_hours }} saving={availabilitySaving} onSave={updateAvailability} />
               <CanteenVisibilityPanel visibility={availability.visibility} saving={visibilitySaving} onSave={updateVisibility} />
+              <CollectionModePanel mode={availability.collection_mode ?? "common"} onSaved={(collection_mode) => setAvailability((current) => ({ ...current, collection_mode }))} />
               <ParcelChargePanel charge={availability.parcel_charge ?? 0} onSaved={(parcel_charge) => setAvailability((current) => ({ ...current, parcel_charge }))} />
         {printerSettingsOpen ? (
           <section id="printer-settings-panel" className="co-printer-settings" aria-labelledby="printer-settings-title">
@@ -1620,7 +1649,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           <section className="co-analytics" aria-label="Select analytics mode">
             <div className="co-analytics-revenue" aria-label="Today's online, offline, and total revenue">
               <article><span className="co-analytics-revenue-icon"><ShoppingBag aria-hidden="true" /></span><div><p>ONLINE REVENUE · TODAY</p><strong>{todayOnlineCollected === null ? "Loading…" : `₹${todayOnlineCollected.toLocaleString("en-IN")}`}</strong><small>Paid online orders</small></div></article>
-              <article><span className="co-analytics-revenue-icon"><Receipt aria-hidden="true" /></span><div><p>OFFLINE REVENUE · TODAY</p><strong>₹{todayOfflineRevenue.toLocaleString("en-IN")}</strong><small>Paid POS bills on this device</small></div></article>
+              <article><span className="co-analytics-revenue-icon"><Receipt aria-hidden="true" /></span><div><p>OFFLINE REVENUE · TODAY</p><strong>₹{todayOfflineRevenue.toLocaleString("en-IN")}</strong><small>{allDevices ? "Paid POS bills on all devices" : "Paid POS bills on this device"}</small></div></article>
               <article className="is-total"><span className="co-analytics-revenue-icon"><ChartNoAxesCombined aria-hidden="true" /></span><div><p>TOTAL REVENUE · TODAY</p><strong>{todayOnlineCollected === null ? "Loading…" : `₹${(todayOnlineCollected + todayOfflineRevenue).toLocaleString("en-IN")}`}</strong><small>Online plus offline collected sales</small></div></article>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3">
@@ -1695,7 +1724,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         </div>
       </main>
 
-      {completingOrder && <CompleteOrderDialog key={completingOrder.id} order={completingOrder} onClose={closeCompleting} onConfirm={(code) => completeOrder(completingOrder, code)} />}
+      {completingOrder && <CompleteOrderDialog key={completingOrder.id} order={completingOrder} onClose={closeCompleting} onConfirm={(code, counters) => completeOrder(completingOrder, code, counters)} />}
       {cannotMakeOrder && <CannotMakeDialog key={cannotMakeOrder.id} order={cannotMakeOrder} onClose={closeCannotMake} onConfirm={(soldOut) => endOrder(cannotMakeOrder, soldOut)} />}
       {ownerFeedbackOpen && <FeedbackDialog mode="canteen-report" onClose={() => setOwnerFeedbackOpen(false)} />}
       {ownerLegalPage && <LegalDialog legalDocument={ownerLegalPage} onClose={() => setOwnerLegalPage(null)} themeScope="canteen" />}
