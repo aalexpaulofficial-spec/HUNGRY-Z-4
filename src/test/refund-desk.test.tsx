@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
 const h = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], calls: [] as [string, unknown][], auto: false }));
-vi.mock("@/lib/refund-mode", () => ({ get AUTOMATIC_REFUNDS() { return h.auto; } }));
+vi.mock("@/lib/refund-mode", () => ({ get AUTOMATIC_REFUNDS() { return h.auto; }, BY_HAND: "Refund it in the Razorpay Dashboard." }));
 vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
 vi.mock("@/lib/hungry.functions", () => {
   const fn = (name: string, result: unknown) => (input?: { data: unknown }) => { h.calls.push([name, input?.data]); return Promise.resolve(result); };
@@ -54,6 +54,19 @@ describe("the refund desk", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve and refund" }));
     await waitFor(() => expect(called("approve")).toEqual([{ id: "a" }]));
     expect(await screen.findByText(/Approved and sent to Razorpay/)).toBeInTheDocument();
+  });
+  it("offers the Razorpay Dashboard when Razorpay does not let HUNGRY Z send an approved refund", async () => {
+    h.auto = true;
+    await show([row("a", "processing", { razorpay_payment_id: "pay_ABC", failure_reason: "Refund it in the Razorpay Dashboard." })]);
+    fireEvent.click(screen.getByRole("button", { name: /In progress/ }));
+    expect(screen.getByRole("link", { name: "Open Razorpay Dashboard" })).toBeInTheDocument();
+    expect(screen.queryByText("Approved, not sent")).not.toBeInTheDocument();
+  });
+  it("says that the canteen could not make an order, which can only be approved", async () => {
+    await show([row("a", "requested", { source: "canteen_cancelled", reason: "The canteen ran out of: Dosa" })]);
+    expect(screen.getByText("The canteen could not make it")).toBeInTheDocument();
+    expect(screen.getByText(/ran out of: Dosa/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
   });
   it("sends a counter payment's refund to the canteen's counter, never to Razorpay", async () => {
     await show([row("a", "requested", { channel: "counter" }), row("b", "processing", { channel: "counter" })]);
@@ -116,7 +129,7 @@ describe("refund messages for customers", () => {
     const { refundMessage } = await import("@/lib/order-rules");
     const { translateDashboardText } = await import("@/lib/dashboard-language");
     await (await import("@/lib/dashboard-translations")).loadTamilMalayalam();
-    const texts = [...["requested", "approved", "initiated", "processed", "failed", "rejected"].map((s) => refundMessage(s)), refundMessage("requested", true), "Refund under review",
+    const texts = [...["requested", "approved", "initiated", "processed", "failed", "rejected"].map((s) => refundMessage(s)), refundMessage("requested", true), refundMessage("requested", "canteen_cancelled"), "Refund under review",
       "This payment is with our team for a refund. Please don't pay again.", "Refund initiated", "Refund rejected", "Refund request rejected", "Request a refund", "What went wrong?", "Send request", "To send photos or other proof, email", "If you have new details, email", "Could not use your plan, or charged by mistake? HUNGRY Z reviews every refund request.", "Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision.", "Your payment arrived after the time limit. Our team will refund it, so please don't pay again.",
       "Payment wasn't received. If money was deducted, don't pay again. We'll confirm your order, or our team will refund you."];
     for (const language of ["hi", "kn", "ta", "ml"] as const) for (const text of texts) expect(translateDashboardText(text, language), `${language}: ${text}`).not.toBe(text);

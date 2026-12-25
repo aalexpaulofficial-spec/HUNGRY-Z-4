@@ -4,7 +4,7 @@ import { Banknote, Check, ChevronDown, CreditCard, ImageIcon, KeyRound, Lock, Ma
 import { supabase } from "@/integrations/supabase/client";
 import { approveApplication, approveRefund, checkOpenRefunds, checkRefundStatus, confirmCounterRefund, createCoupon, inspectRefund, issueCanteenOwnerCredentials, listCanteenOwnerIds, rejectApplication, rejectRefund, openRefundRequest, reviewCanteenLocationChange, setCanteenVisibility, setCouponActive } from "@/lib/hungry.functions";
 import { refundStage } from "@/lib/order-rules";
-import { AUTOMATIC_REFUNDS } from "@/lib/refund-mode";
+import { AUTOMATIC_REFUNDS, BY_HAND } from "@/lib/refund-mode";
 import { cn } from "@/lib/utils";
 import { visibilities } from "@/lib/access";
 import { LocationPreview } from "@/components/maps/LocationPreview";
@@ -249,7 +249,7 @@ const REFUND_FILTERS = [
   { id: "all", label: "All", has: ["requested", "failed", "processing", "processed", "rejected"] },
 ] as const;
 const REFUND_STAGES = { requested: "Requested", approved: "Approved", initiated: "Initiated", processing: "Processing", processed: "Completed", failed: "Failed", rejected: "Rejected" } as const;
-const REFUND_SOURCES: Record<string, string> = { request: "Customer's email", late_payment: "Paid after the order was cancelled", duplicate_payment: "Same subscription paid twice", razorpay: "Made directly in Razorpay" };
+const REFUND_SOURCES: Record<string, string> = { request: "Customer's email", late_payment: "Paid after the order was cancelled", duplicate_payment: "Same subscription paid twice", razorpay: "Made directly in Razorpay", canteen_cancelled: "The canteen could not make it" };
 const RAZORPAY_PAYMENTS = "https://dashboard.razorpay.com/app/payments";
 const dayOf = (date: string) => new Date(`${date}T00:00:00+05:30`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
@@ -330,19 +330,21 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
             const reference = r.orders?.order_number ?? r.subscriptions?.invoice_number ?? "–";
             const purchase = r.orders ? `order ${reference}` : `the ${r.subscriptions?.plan_name ?? ""} subscription ${reference}`;
             const retry = r.status === "failed" && !retried.has(r.id);
-            const unclear = r.channel !== "counter" && AUTOMATIC_REFUNDS && r.status === "processing" && !r.razorpay_refund_id;
+            /** Approved, but Razorpay does not let HUNGRY Z send it. */
+            const refused = r.failure_reason === BY_HAND;
+            const unclear = r.channel !== "counter" && AUTOMATIC_REFUNDS && !refused && r.status === "processing" && !r.razorpay_refund_id;
             // Approved, but nobody has refunded it in Razorpay yet.
             const atCounter = r.channel === "counter";
-            const byHand = !atCounter && !AUTOMATIC_REFUNDS && refundStage(r) === "approved";
+            const byHand = !atCounter && (!AUTOMATIC_REFUNDS || refused) && refundStage(r) === "approved";
             const late = r.status === "processing" && !!r.due_on && r.due_on < new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-            const owed = r.source === "late_payment" || r.source === "duplicate_payment";
+            const owed = r.source === "late_payment" || r.source === "duplicate_payment" || r.source === "canteen_cancelled";
             return (
               <article key={r.id} className="ad-card">
                 <header>
                   <div><h3>₹{r.amount}</h3><p>{r.orders ? "Order" : r.subscriptions?.plan_name ?? "Subscription"} <b data-no-translate>{reference}</b> · <span data-no-translate>{r.customer}</span>{r.email && <> · <span data-no-translate>{r.email}</span></>}</p></div>
                   <Status status={late || unclear ? "failed" : r.status}>{unclear ? "Approved, not sent" : late ? `${REFUND_STAGES[refundStage(r)]}, late` : REFUND_STAGES[refundStage(r)]}</Status>
                 </header>
-                {r.source !== "razorpay" && !owed && <p className="ad-quote">“{r.reason}”</p>}
+                {r.source !== "razorpay" && (!owed || r.source === "canteen_cancelled") && <p className="ad-quote">“{r.reason}”</p>}
                 <Facts items={[
                   ["From", r.from_app ? "Customer, in the app" : REFUND_SOURCES[r.source ?? "request"] ?? "–"],
                   ["Opened", when(r.created_at)],
@@ -364,14 +366,14 @@ export function RefundsPanel({ onChanged, invoice = "" }: { onChanged: () => Pro
                 {(r.status === "requested" || retry) && (
                   <div className="ad-actions">
                     <button type="button" className="rd-btn" disabled={busy !== null} onClick={() => setAsk({
-                      title: AUTOMATIC_REFUNDS ? `Refund ₹${r.amount}?` : `Approve ₹${r.amount} refund?`,
+                      title: AUTOMATIC_REFUNDS && !atCounter ? `Refund ₹${r.amount}?` : `Approve ₹${r.amount} refund?`,
                       text: atCounter ? `The customer will be told that ₹${r.amount} for ${purchase} is approved. The customer paid the canteen directly, so the canteen gives the money back at its counter and confirms it. An approval cannot be undone.` : !AUTOMATIC_REFUNDS ? `The customer will be told that ₹${r.amount} for ${purchase} is approved.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} HUNGRY Z sends no money: you then refund it yourself in the Razorpay Dashboard. An approval cannot be undone.` : `₹${r.amount} for ${purchase} goes back to ${r.customer} through Razorpay.${r.subscriptions && r.source === "request" ? " Their plan ends straight away." : ""} This cannot be undone.`,
                       confirm: atCounter || !AUTOMATIC_REFUNDS ? "Approve" : retry ? "Retry refund" : "Approve and refund",
                       run: () => act(r.id, async () => {
                         const result = await approve({ data: { id: r.id } });
                         if (result.status !== "failed") setFilter("processing");
                         if (atCounter) return `Approved. The canteen now gives ₹${r.amount} back at its counter.`;
-                        if (result.status === "approved") return `Approved. Now refund ₹${r.amount} in the Razorpay Dashboard.`;
+                        if (result.status === "approved") return `Approved. ${AUTOMATIC_REFUNDS ? "Razorpay does not let HUNGRY Z send refunds yet. " : ""}Now refund ₹${r.amount} in the Razorpay Dashboard.`;
                         return result.status === "failed" ? "Razorpay marked this refund as failed. The customer has been told. You can retry it." : "Approved and sent to Razorpay. It shows as completed when Razorpay confirms it.";
                       }),
                     })}><Check aria-hidden="true" />{busy === r.id ? "Working…" : !retry ? "Approve" : AUTOMATIC_REFUNDS ? "Retry refund" : "Approve again"}</button>

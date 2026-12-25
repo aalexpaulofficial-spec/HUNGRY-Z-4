@@ -8,7 +8,7 @@ type Pay = { id: string; order_id: string; amount: number; currency: string; sta
 const h = vi.hoisted(() => ({ db: null as unknown as PGlite, payments: new Map<string, unknown>(), refunds: [] as { id: string; key: string; amount: number; status: string; payment_id: string; notes: Record<string, string> }[], refund: "processed" as "processed" | "pending" | "refuse" | "timeout", orders: 0, emails: [] as string[], alerts: [] as string[] }));
 
 // Subscriptions follow the same two ways as food orders. The automatic one is tested here.
-vi.mock("@/lib/refund-mode", () => ({ AUTOMATIC_REFUNDS: true }));
+vi.mock("@/lib/refund-mode", () => ({ AUTOMATIC_REFUNDS: true, BY_HAND: "Refund it in the Razorpay Dashboard." }));
 
 // Just enough of the Supabase client to run our queries on Postgres.
 vi.mock("@/integrations/supabase/client.server", () => {

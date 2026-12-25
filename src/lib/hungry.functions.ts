@@ -30,6 +30,7 @@ import {
   isPaymentAllowed,
   mergeLines,
   isPaymentLocked,
+  newPickupCode,
 } from "@/lib/order-rules";
 
 async function admin() {
@@ -1967,12 +1968,6 @@ export const quoteOrder = createServerFn({ method: "POST" })
     };
   });
 
-function pickupCode() {
-  const a = new Uint32Array(1);
-  crypto.getRandomValues(a);
-  return String(1000 + (a[0]! % 9000));
-}
-
 export const placeOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
@@ -2017,7 +2012,7 @@ export const placeOrder = createServerFn({ method: "POST" })
           p_discount: q.discount,
           p_idempotency_key: data.idempotencyKey,
           p_order_number: "HG-" + generateCanteenCode().slice(0, 6),
-          p_pickup_code: pickupCode(),
+          p_pickup_code: newPickupCode(),
           p_expected_parcel_charge: data.orderType === "parcel" ? data.parcelCharge : 0,
         });
         if (error) {
@@ -2212,7 +2207,7 @@ export const ownerConfirmCounterPayment = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }) => {
     const db = await admin();
-    const { data: result, error } = await db.rpc("hungry_confirm_counter_payment", { p_order: data.orderId, p_owner: context.userId, p_pickup_code: pickupCode() });
+    const { data: result, error } = await db.rpc("hungry_confirm_counter_payment", { p_order: data.orderId, p_owner: context.userId, p_pickup_code: newPickupCode() });
     if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not confirm this payment. Please try again.");
     if (result === "paid") {
       // The payment is saved. A mail problem must never look like a payment problem.
@@ -2220,6 +2215,33 @@ export const ownerConfirmCounterPayment = createServerFn({ method: "POST" })
       catch (e) { console.error("[ownerConfirmCounterPayment] email", e instanceof Error ? e.message : e); }
     }
     return { alreadyPaid: result === "already_paid" };
+  });
+
+/** The food is ready. The customer is told once, and only now. */
+export const ownerMarkReady = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = (await admin()) as unknown as SupabaseClient;
+    const { data: changed, error } = await db.rpc("hungry_mark_order_ready", { p_order: data.orderId, p_owner: context.userId });
+    if (error) throw new Error(friendlyOrderError(error.message) ?? "Could not mark this order as ready. Please try again.");
+    if (changed) await tellReady(data.orderId);
+    return { ok: true };
+  });
+async function tellReady(orderId: string) {
+  // The order is ready and the app has told the customer. A mail problem must never look like an order problem.
+  try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(orderId, "ready"); }
+  catch (e) { console.error("[ready] email", e instanceof Error ? e.message : e); }
+}
+
+/** A paid order the canteen can't make: it ends, the finished dishes are sold out and an admin is asked to approve the refund. */
+export const ownerCannotMakeOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), soldOut: z.array(z.string().uuid()).max(30) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { cannotMakeOrder } = await import("@/lib/refunds.server");
+    await cannotMakeOrder(data.orderId, context.userId, data.soldOut);
+    return { ok: true };
   });
 
 /** The money of an approved counter refund was given back. The database checks that this is the canteen's owner or an admin. */
@@ -2249,9 +2271,9 @@ export const ownerDelayOrder = createServerFn({ method: "POST" })
   });
 
 /**
- * Switches orders whose preparation countdown has ended to "ready" right away, instead of
- * waiting for the database job, and cancels counter orders whose 10 minutes to pay are over. Safe to call
- * repeatedly from any signed-in user: it only moves orders whose time is really up.
+ * Does at once what the database job does every minute: reminds the owner of orders whose estimate is over, moves on the
+ * ones nobody marked for 15 minutes more, and cancels counter orders that were not paid in time. Safe to call
+ * repeatedly from any signed-in user: it only touches orders whose time is really up.
  */
 export const syncDueOrders = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

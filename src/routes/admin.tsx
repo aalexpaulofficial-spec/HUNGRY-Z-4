@@ -8,6 +8,7 @@ import { GlobalLoadingScreen } from "@/components/foodexa/GlobalLoadingScreen";
 import { TapRipple } from "@/components/foodexa/UserKit";
 import { AdminDashboard } from "@/components/admin/AdminDashboard";
 import { AdminLogin } from "@/components/admin/AdminLogin";
+import { secondStepNeeded } from "@/components/admin/SecondStep";
 import "@/components/admin/admin.css";
 
 export const Route = createFileRoute("/admin")({
@@ -29,9 +30,11 @@ export const Route = createFileRoute("/admin")({
 function AdminPage() {
   const [state, setState] = useState<"loading" | "login" | "ok">("loading");
   const [gateError, setGateError] = useState("");
+  const [codeNeeded, setCodeNeeded] = useState(false);
   const [adminUserId, setAdminUserId] = useState("");
   const check = useCallback(async () => {
     setGateError("");
+    setCodeNeeded(false);
     try {
       const { data, error } = await supabase.auth.getUser();
       // Supabase reports AuthSessionMissingError for a normal signed-out visitor.
@@ -40,6 +43,7 @@ function AdminPage() {
         throw new Error("Could not verify the current Supabase session. Please try signing in again.");
       }
       if (!data.user) { setAdminUserId(""); return setState("login"); }
+      if ((await secondStepNeeded()) === "code") { setAdminUserId(""); setCodeNeeded(true); return setState("login"); }
       const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
       if (roleError) throw new Error("Could not verify your Admin role in Supabase. Please try again.");
       setAdminUserId(isAdmin ? data.user.id : "");
@@ -71,6 +75,6 @@ function AdminPage() {
     }
   }, [check]);
   if (state === "loading") return <GlobalLoadingScreen tone="student" />;
-  if (state === "login") return <div className="oz-page"><TapRipple /><AdminLogin onDone={check} initialError={gateError} /></div>;
+  if (state === "login") return <div className="oz-page"><TapRipple /><AdminLogin key={codeNeeded ? "code" : "login"} onDone={check} initialError={gateError} codeNeeded={codeNeeded} /></div>;
   return <AdminDashboard userId={adminUserId} onSignOut={async () => { clearSessionState("hungry-admin-dashboard-tab"); setGateError(""); setAdminUserId(""); setState("login"); await supabase.auth.signOut({ scope: "local" }); }} />;
 }

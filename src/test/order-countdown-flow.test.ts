@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ORDER_LANES, canOwnerMove, clockText, collectSecondsLeft, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 
 describe("automatic countdown → time to collect → mark collected flow", () => {
-  it("only lets the canteen mark collected or cancel; there is no approve, preparing or ready button", () => {
+  it("only lets the canteen mark collected or cancel; ready has its own function", () => {
     expect(canOwnerMove("placed", "preparing")).toBe(false);
     expect(canOwnerMove("placed", "ready")).toBe(false);
     expect(canOwnerMove("preparing", "ready")).toBe(false);
@@ -31,10 +31,10 @@ describe("automatic countdown → time to collect → mark collected flow", () =
     expect(ORDER_LANES.map((lane) => lane.label)).toEqual(["Awaiting Payment", "New Paid Orders", "Awaiting Collection", "Completed Orders", "Cancelled Orders", "Uncollected Orders"]);
   });
 
-  it("counts the 10 minutes from the server's deadline, so a refresh never restarts it", () => {
+  it("counts the holding time from the server's deadline, so a refresh never restarts it", () => {
     const created_at = "2026-12-23T10:00:00.000Z", now = Date.parse(created_at) + 4 * 60_000;
     expect(counterSecondsLeft({ created_at, payment_due_at: "2026-12-23T10:10:00.000Z" }, now)).toBe(360);
-    expect(counterSecondsLeft({ created_at }, now)).toBe(360);
+    expect(counterSecondsLeft({ created_at }, now)).toBe(1560);
     expect(counterSecondsLeft({ created_at }, now + 60 * 60_000)).toBe(0);
   });
 
@@ -42,8 +42,8 @@ describe("automatic countdown → time to collect → mark collected flow", () =
     const start = "2026-12-18T10:00:00.000Z", at = (minutes: number) => Date.parse(start) + minutes * 60_000;
     const cooking = { status: "preparing", preparing_started_at: start, prep_minutes: 10 }, ready = { ...cooking, status: "ready", ready_at: "2026-12-18T10:10:05.000Z" };
     expect(collectSecondsLeft(cooking, at(9))).toBeNull();
-    // The countdown ended on this phone a moment before the server said so.
-    expect(collectSecondsLeft(cooking, at(10))).toBe(600);
+    // The estimate is over, but nobody has said that the food is ready.
+    expect(collectSecondsLeft(cooking, at(10))).toBeNull();
     expect(collectSecondsLeft(ready, at(11))).toBe(545);
     expect(collectSecondsLeft(ready, at(21))).toBe(0);
     // A phone whose clock runs behind never shows more than 10 minutes.

@@ -35,7 +35,9 @@ const PROBLEMS: Record<string, string> = {
   token_unknown: "No token of this event has this number.",
   token_served: "Already served. Do not serve it again.",
   token_cancelled: "This token was cancelled.",
-  payment_needed: "The canteen owner has not confirmed this payment yet.",
+  payment_needed: "This payment is not confirmed yet.",
+  payments_not_allowed: "Your canteen owner has not allowed you to confirm payments.",
+  locked: "Too many wrong codes. Wait 15 minutes, or ask your canteen owner to hand this order over.",
 };
 const problemOf = (error: Failure) => /STAFF:([a-z_]+)/.exec(error?.message ?? "")?.[1] ?? "";
 function check(error: Failure, fallback: string) {
@@ -98,6 +100,16 @@ export const setStaffStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), status: z.enum(["active", "inactive", "revoked"]) }).parse(input))
   .handler(async ({ data, context }) => {
     const { error } = await (await staffDb()).rpc("hungry_set_staff_status", { p_owner: context.userId, p_staff: data.id, p_status: data.status });
+    check(error, "Could not change this account. Please try again.");
+    return { ok: true };
+  });
+
+/** The owner chooses which staff may confirm Pay at Counter payments. */
+export const setStaffPayments = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ id: z.string().uuid(), allowed: z.boolean() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { error } = await (await staffDb()).rpc("hungry_set_staff_payments", { p_owner: context.userId, p_staff: data.id, p_allowed: data.allowed });
     check(error, "Could not change this account. Please try again.");
     return { ok: true };
   });
@@ -176,7 +188,7 @@ export const getStaffAccess = createServerFn({ method: "POST" })
     if (canteenError || !canteen) throw new Error("Could not check your staff access. Please try again.");
     return {
       status: staff["must_change_code"] ? "change_code" : "ok", staffId: String(staff["id"]), staffCode: String(staff["staff_code"]), name: String(staff["full_name"]),
-      counter: String(staff["counter"]), canteenId: String(staff["canteen_id"]), canteenName: canteen.name, universityName: canteen.university_name,
+      counter: String(staff["counter"]), canteenId: String(staff["canteen_id"]), canteenName: canteen.name, universityName: canteen.university_name, takesPayments: staff["can_take_payments"] === true,
     };
   });
 
@@ -211,10 +223,11 @@ export const endStaffSession = createServerFn({ method: "POST" })
   });
 
 /* ---------------- Orders of the worker's counter ---------------- */
-const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,pickup_code,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
+/** Never the pickup code: the customer shows it, and the server compares it. */
+const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
 /**
- * The paid orders of the signed-in worker's own canteen and counter from the last 7 days. The same rule as the database's
- * "Staff read their counter orders". `elsewhere` names other counters with paid orders waiting right now, without any order
+ * The paid orders of the signed-in worker's own canteen and counter from the last 7 days, and for staff who may take
+ * payments also the counter orders that wait for one. Browsers can't read these from the database. `elsewhere` names other counters with paid orders waiting right now, without any order
  * details, so a worker at the wrong counter sees why their list is empty.
  */
 export const getStaffOrders = createServerFn({ method: "POST" })
@@ -225,7 +238,8 @@ export const getStaffOrders = createServerFn({ method: "POST" })
     const staff = (data as Row[] | null)?.[0];
     if (!staff || staff["must_change_code"]) return null;
     const { data: rows, error: ordersError } = await (await admin()).from("orders").select(STAFF_ORDER_COLUMNS)
-      .eq("canteen_id", String(staff["canteen_id"])).neq("status", "pending_payment").in("payment_status", ["paid", "refund_pending", "refunded"])
+      .eq("canteen_id", String(staff["canteen_id"]))
+      .or(`and(status.neq.pending_payment,payment_status.in.(paid,refund_pending,refunded))${staff["can_take_payments"] === true ? ",and(status.eq.pending_payment,payment_method.eq.counter)" : ""}`)
       .gt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(1000);
     if (ordersError) { console.error("[staff] orders not loaded:", ordersError.message); throw new Error("Orders could not be loaded."); }
     const all = rows as unknown as StaffOrder[], counter = String(staff["counter"]);
@@ -285,10 +299,41 @@ export const staffCollectOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), pickupCode: z.string().trim().min(1).max(12) }).parse(input))
   .handler(async ({ data, context }) => {
-    const { error } = await (await staffDb()).rpc("hungry_staff_collect_order", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId, p_pickup_code: data.pickupCode, p_payment_taken: false });
+    const { data: result, error } = await (await staffDb()).rpc("hungry_staff_hand_over", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId, p_pickup_code: data.pickupCode });
     check(error, "Could not mark this order as collected. Please try again.");
+    if (result !== "collected") throw new Error(PROBLEMS[String(result)] ?? "Could not mark this order as collected. Please try again.");
     // The same customer update an owner's hand-over sends. A mail problem never undoes the hand-over.
     try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(data.orderId, "collected"); }
     catch (cause) { console.error("[staff] collected update not sent:", cause instanceof Error ? cause.message : cause); }
     return { ok: true };
+  });
+
+/** The food is ready. The customer is told once, and only now. */
+export const staffMarkReady = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: changed, error } = await (await staffDb()).rpc("hungry_staff_mark_ready", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId });
+    check(error, "Could not mark this order as ready. Please try again.");
+    if (changed) {
+      try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(data.orderId, "ready"); }
+      catch (cause) { console.error("[staff] ready update not sent:", cause instanceof Error ? cause.message : cause); }
+    }
+    return { ok: true };
+  });
+
+/** A worker the owner chose received the money at the counter. The database checks that, and counts the payment only once. */
+export const staffConfirmPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { newPickupCode, friendlyOrderError } = await import("@/lib/order-rules");
+    const { data: result, error } = await (await staffDb()).rpc("hungry_staff_confirm_payment", { p_user: context.userId, p_session: sessionId(context.claims), p_order: data.orderId, p_pickup_code: newPickupCode() });
+    if (error && !problemOf(error)) throw new Error(friendlyOrderError(error.message) ?? "Could not confirm this payment. Please try again.");
+    check(error, "Could not confirm this payment. Please try again.");
+    if (result === "paid") {
+      try { await (await import("@/lib/orders.server")).sendOrderConfirmation(data.orderId); }
+      catch (cause) { console.error("[staff] confirmation not sent:", cause instanceof Error ? cause.message : cause); }
+    }
+    return { alreadyPaid: result === "already_paid" };
   });

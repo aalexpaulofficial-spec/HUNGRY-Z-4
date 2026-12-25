@@ -9,6 +9,7 @@ vi.mock("@/components/admin/AdminDashboard", () => ({ AdminDashboard: () => <h1>
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {
   auth: {
     getUser: async () => ({ data: { user: m.user }, error: null }),
+    mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2", nextLevel: "aal2" }, error: null }) },
     onAuthStateChange: (run: (event: string, session: unknown) => void) => { m.listeners.push(run); return { data: { subscription: { unsubscribe: () => {} } } }; },
   },
   rpc: async (_: string, args: { _user_id: string }) => ({ data: args._user_id === "admin", error: null }),

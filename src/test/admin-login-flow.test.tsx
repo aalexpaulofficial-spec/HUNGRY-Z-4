@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   signedIn: false,
   getUserError: null as Error | null,
   from: vi.fn(),
+  level: { currentLevel: "aal2", nextLevel: "aal2" },
+  enroll: vi.fn(), unenroll: vi.fn(), verify: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-start", () => ({ useServerFn: () => vi.fn() }));
@@ -31,6 +33,13 @@ vi.mock("@/integrations/supabase/client", () => ({
       signInWithPassword: mocks.signInWithPassword,
       signOut: mocks.signOut,
       resetPasswordForEmail: mocks.resetPasswordForEmail,
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({ data: mocks.level, error: null }),
+        listFactors: async () => ({ data: { all: [{ id: "old", status: "unverified" }], totp: mocks.level.nextLevel === "aal2" ? [{ id: "f1" }] : [] }, error: null }),
+        enroll: mocks.enroll,
+        unenroll: mocks.unenroll,
+        challengeAndVerify: mocks.verify,
+      },
     },
     rpc: mocks.rpc,
     from: mocks.from,
@@ -60,6 +69,10 @@ describe("admin login flow", () => {
     mocks.signOut.mockReset().mockImplementation(async () => { mocks.signedIn = false; });
     mocks.resetPasswordForEmail.mockReset().mockResolvedValue({ error: null });
     mocks.signInWithPassword.mockReset();
+    mocks.level = { currentLevel: "aal2", nextLevel: "aal2" };
+    mocks.enroll.mockReset().mockResolvedValue({ data: { id: "f2", totp: { uri: "otpauth://totp/test", secret: "TESTSECRET" } }, error: null });
+    mocks.unenroll.mockReset().mockResolvedValue({ error: null });
+    mocks.verify.mockReset().mockResolvedValue({ error: null });
     mocks.signedIn = false;
     mocks.getUserError = null;
     mocks.from.mockImplementation(() => {
@@ -132,6 +145,57 @@ describe("admin login flow", () => {
     expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
     expect(mocks.signInWithPassword).toHaveBeenCalledWith({ email: "test-admin@example.invalid", password: "test-only-password" });
     await waitFor(() => expect(mocks.signInWithPassword).toHaveBeenCalledTimes(1));
+  });
+
+  const signIn = () => mocks.signInWithPassword.mockImplementation(async () => { mocks.signedIn = true; return { data: { user: { id: "test-admin-user" } }, error: null }; });
+  const typeCode = (code: string) => { fireEvent.change(screen.getByLabelText("6-digit code"), { target: { value: code } }); fireEvent.submit(screen.getByLabelText("6-digit code").closest("form")!); };
+
+  it("asks for the authenticator code after the password, and opens only with the right one", async () => {
+    mocks.level = { currentLevel: "aal1", nextLevel: "aal2" };
+    signIn();
+    render(<AdminPage />);
+    await submitLogin();
+    expect(await screen.findByRole("heading", { name: "Enter your code" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Do this later" })).not.toBeInTheDocument();
+    typeCode("123");
+    expect(mocks.verify).not.toHaveBeenCalled();
+    mocks.verify.mockResolvedValueOnce({ error: { code: "mfa_verification_failed", message: "Invalid TOTP code entered" } });
+    typeCode("111111");
+    expect(await screen.findByText(/Wrong code/)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Canteen applications" })).not.toBeInTheDocument();
+    mocks.verify.mockImplementation(async () => { mocks.level = { currentLevel: "aal2", nextLevel: "aal2" }; return { error: null }; });
+    typeCode("222222");
+    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
+    expect(mocks.verify).toHaveBeenLastCalledWith({ factorId: "f1", code: "222222" });
+  });
+
+  it("asks for the code again when the page is opened with only the password login", async () => {
+    mocks.signedIn = true;
+    mocks.level = { currentLevel: "aal1", nextLevel: "aal2" };
+    render(<AdminPage />);
+    expect(await screen.findByRole("heading", { name: "Enter your code" })).toBeInTheDocument();
+    expect(screen.queryByText(/not an admin/)).not.toBeInTheDocument();
+  });
+
+  it("offers to set up two-step login, which can wait", async () => {
+    mocks.level = { currentLevel: "aal1", nextLevel: "aal1" };
+    signIn();
+    render(<AdminPage />);
+    await submitLogin();
+    expect(await screen.findByText("TESTSECRET")).toBeInTheDocument();
+    expect(mocks.unenroll).toHaveBeenCalledWith({ factorId: "old" });
+    fireEvent.click(screen.getByRole("button", { name: "Do this later" }));
+    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
+  });
+
+  it("never locks an admin out when two-step login can't be set up", async () => {
+    mocks.level = { currentLevel: "aal1", nextLevel: "aal1" };
+    mocks.enroll.mockResolvedValue({ data: null, error: new Error("MFA is off") });
+    signIn();
+    render(<AdminPage />);
+    await submitLogin();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByRole("heading", { name: "Canteen applications" })).toBeInTheDocument();
   });
 
   it("says which account is already signed in instead of blaming the password", async () => {

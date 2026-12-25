@@ -12,7 +12,7 @@ import { downloadSubscriptionInvoice } from "@/lib/subscription-invoice-pdf";
 import { SubscriptionRefund } from "@/components/foodexa/RefundRequest";
 import { cn } from "@/lib/utils";
 
-export type MySubscription = { required: boolean; plans: SubscriptionPlan[]; until: string | null; history: SubscriptionRow[]; seller: SubscriptionSeller };
+export type MySubscription = { required: boolean; plans: SubscriptionPlan[]; until: string | null; freeLeft: number; history: SubscriptionRow[]; seller: SubscriptionSeller };
 type Result = { ok: boolean; message: string };
 
 const UNSURE = "We're still confirming your payment with Razorpay. Please don't pay again. Your subscription will start by itself.";
@@ -61,7 +61,9 @@ export function useMySubscription(userId: string | undefined) {
   }, [refresh, userId]);
   const active = !!data?.until && Date.parse(data.until) > now;
   // Until it has loaded nothing is blocked here: the server decides about every order anyway.
-  return { data, failed, active, blocked: !!data?.required && !active, daysLeft: active ? Math.ceil((Date.parse(data!.until!) - now) / DAY) : 0, refresh, refreshPaid };
+  /** First orders that need no plan. Zero once they are used, or when a plan is active. */
+  const freeLeft = data?.required && !active ? data.freeLeft ?? 0 : 0;
+  return { data, failed, active, freeLeft, blocked: !!data?.required && !active && !freeLeft, daysLeft: active ? Math.ceil((Date.parse(data!.until!) - now) / DAY) : 0, refresh, refreshPaid };
 }
 export type SubscriptionState = ReturnType<typeof useMySubscription>;
 
@@ -163,6 +165,21 @@ function PlanPicker({ sub, renewFrom, current, onPaid, cta }: { sub: Subscriptio
   );
 }
 
+/** Says early, before the cart is full, what ordering needs. Nothing for members or while ordering is open to everyone. */
+export function PlanNote({ sub, onOpen }: { sub: SubscriptionState; onOpen: () => void }) {
+  if (!sub.data?.required || sub.active) return null;
+  const left = sub.freeLeft;
+  return (
+    <button type="button" className="sub-note" onClick={onOpen}>
+      <BadgeCheck aria-hidden="true" />
+      <span>{left > 0
+        ? <><b>{left === 1 ? "1 free order left" : `${left} free orders left`}</b><small>No plan needed yet. See plans for later.</small></>
+        : <><b>You need a plan to order</b><small>Browsing is free. See plans and prices.</small></>}</span>
+      <ArrowRight aria-hidden="true" />
+    </button>
+  );
+}
+
 /** Shown when someone without a subscription tries to order. */
 export function SubscribeDialog({ sub, onClose, onSubscribed }: { sub: SubscriptionState; onClose: () => void; onSubscribed: () => void }) {
   const box = useRef<HTMLElement>(null);
@@ -190,7 +207,7 @@ export function SubscribeDialog({ sub, onClose, onSubscribed }: { sub: Subscript
           <button type="button" onClick={onClose} aria-label="Close" className="oz-round is-glass sub-close"><X aria-hidden="true" /></button>
           <span aria-hidden="true"><LockKeyhole /></span>
           <h2 id="sub-title" className="oz-display">{had ? "Your subscription has ended" : "Subscribe to order"}</h2>
-          <p id="sub-text">Browsing the menu is always free. Choose a plan to order food, online or at the counter. No platform fee on any order.</p>
+          <p id="sub-text">{sub.freeLeft > 0 ? `You still have ${sub.freeLeft} free ${sub.freeLeft === 1 ? "order" : "orders"}. ` : "Browsing the menu is always free. "}Choose a plan to order food, online or at the counter. No platform fee on any order.</p>
         </div>
         <div className="sub-body">
           {sub.data ? <PlanPicker sub={sub} renewFrom={null} cta="Subscribe Now" /> : <LoadingPlans sub={sub} />}
@@ -244,7 +261,7 @@ export function SubscriptionPage({ sub, customer, paid, onPaid, onBack, onContin
                     <p>You can order until <b>{subscriptionDate(data.until!)}</b></p>
                     <p>{daysLeft} {daysLeft === 1 ? "day" : "days"} left{next && <> · {next.plan_name} starts on {subscriptionDate(next.starts_at!)}</>}</p>
                   </>
-                ) : <p>{paid ? "Payment received. Updating your subscription…" : data.required ? "Choose a plan to place new orders. Browsing stays free." : "Ordering is open to everyone at the moment."}</p>}
+                ) : <p>{paid ? "Payment received. Updating your subscription…" : sub.freeLeft > 0 ? `You can still place ${sub.freeLeft} free ${sub.freeLeft === 1 ? "order" : "orders"}. After that, choose a plan.` : data.required ? "Choose a plan to place new orders. Browsing stays free." : "Ordering is open to everyone at the moment."}</p>}
               </div>
               {(active || paid) && <button type="button" className="sub-continue" onClick={onContinue}>Continue Ordering<ArrowRight aria-hidden="true" /></button>}
             </section>

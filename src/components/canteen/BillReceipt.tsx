@@ -25,7 +25,9 @@ function billFacts(bill: ReceiptBill) {
   if (bill.kind === "order") return {
     id: bill.order.order_number, createdAt: bill.order.created_at, counter: bill.order.counter || "Counter 1", type: ORDER_TYPE_LABELS[bill.order.order_type as OrderType] ?? "Dine In",
     method: orderPaymentMethodLabel(bill.order.payment_method), status: orderPaymentStatusLabel(bill.order.payment_status),
-    lines: bill.order.lines as ReceiptLine[], subtotal: bill.order.subtotal, discount: bill.order.discount, parcel: bill.order.parcel_charge ?? 0, total: bill.order.total, code: bill.order.pickup_code,
+    lines: bill.order.lines as ReceiptLine[], subtotal: bill.order.subtotal, discount: bill.order.discount, parcel: bill.order.parcel_charge ?? 0, total: bill.order.total,
+    // Not the pickup code: staff handle this paper, and the customer proves the order with that code.
+    code: "",
   };
   return { id: "TEST-0001", createdAt: bill.createdAt, counter: "Counter 1", type: "Dine In", method: "Pay at Counter", status: "Pending", lines: [{ name: "Printer test item", qty: 1, price: 0 }], subtotal: 0, discount: 0, parcel: 0, total: 0, code: "1234" };
 }

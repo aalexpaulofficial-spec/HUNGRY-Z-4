@@ -10,7 +10,7 @@ const Email = ({ number, reference }: { number: string; reference: string }) => 
 
 /** What is happening with a refund, in the same words everywhere. */
 export function RefundProgress({ refund, number }: { refund: Refund; number: string }) {
-  const owed = refund.source === "late_payment", stage = refundStage(refund);
+  const owed = refund.source === "canteen_cancelled" ? "canteen_cancelled" : refund.source === "late_payment", stage = refundStage(refund);
   return (
     <>
       <p className="font-semibold text-primary-bright">{owed && stage === "requested" ? "Refund under review" : REFUND_STATUS_LABELS[stage] ?? stage} · ₹{refund.amount}</p>

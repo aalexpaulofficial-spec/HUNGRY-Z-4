@@ -8,7 +8,7 @@ import { z } from "zod";
 import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
-import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerConfirmCounterPayment, ownerDelayOrder, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
+import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
@@ -32,7 +32,7 @@ import { CanteenLocationPanel } from "@/components/foodexa/CanteenLocationPanel"
 import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/components/foodexa/CanteenAvailabilityPanel";
 import { isPastClosing } from "@/lib/canteen-availability";
 import { FlamesoneLine, OwnerFreeLine } from "@/components/foodexa/FlamesoneLine";
-import { FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
+import { CannotMakeDialog, FoodPhoto, OrderCard, TrackOrderPanel, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions } from "@/components/canteen/OrderBoard";
 import burgerPhoto from "@/assets/oz-burger.webp";
 import platePhoto from "@/assets/oz-plate.webp";
 import { BillReceipt, RECEIPT_ID, fitPageToBill, offlineBillNumber, type OfflinePaymentMethod, type ReceiptBill, type ReceiptPaperWidth } from "@/components/canteen/BillReceipt";
@@ -616,10 +616,14 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const prepareMenuImageUpload = useServerFn(createCanteenMenuImageUpload);
   const move = useServerFn(ownerUpdateOrderStatus);
   const delay = useServerFn(ownerDelayOrder);
+  const markReady = useServerFn(ownerMarkReady);
+  const cannotMake = useServerFn(ownerCannotMakeOrder);
+  const [cannotMakeOrder, setCannotMakeOrder] = useState<Order | null>(null);
+  const closeCannotMake = useCallback(() => setCannotMakeOrder(null), []);
   const syncDue = useServerFn(syncDueOrders);
   const confirmPayment = useServerFn(ownerConfirmCounterPayment);
   const confirmRefund = useServerFn(confirmCounterRefund);
-  // When a countdown ends, the order becomes "ready" straight away, and a counter order nobody paid for is cancelled
+  // When an estimate ends the owner is reminded straight away, and a counter order nobody paid for in time is cancelled
   // (the database jobs also do this, so the customer is told even if this tab is closed).
   const nextDueAt = orders.reduce<number | null>((soonest, order) => {
     const end = order.status === "pending_payment" ? Date.now() + counterSecondsLeft(order) * 1000
@@ -708,6 +712,8 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       onUncollected: () => void setStatus(order, "uncollected"),
       canMarkUncollected: order.status === "ready" && isPastClosing(availability, order.created_at),
       onDelay: (minutes) => void delayOrder(order, minutes),
+      onReady: () => void sayReady(order),
+      onCannotMake: () => { setOrderMsg(""); setCannotMakeOrder(order); },
       onConfirmPayment: () => void takePayment(order),
       onRefundGiven: () => void giveRefund(order),
     };
@@ -1090,6 +1096,36 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     } finally {
       setBusyOrder(null);
     }
+  }
+
+  async function reloadOrder(id: string) {
+    const { data } = await supabase.from("orders").select("*").eq("id", id).maybeSingle();
+    if (data) setOrders((current) => current.map((order) => order.id === id ? data as unknown as Order : order));
+  }
+
+  /** The food is ready. Only now is the customer told to come. */
+  async function sayReady(o: Order) {
+    setBusyOrder(o.id);
+    setOrderMsg("");
+    try {
+      await markReady({ data: { orderId: o.id } });
+      setOrderMsg(`${o.order_number} is ready. The customer has been told.`);
+    } catch (e) {
+      setOrderMsg(e instanceof Error ? e.message : "Could not mark this order as ready. Please try again.");
+    } finally {
+      await reloadOrder(o.id);
+      setBusyOrder(null);
+    }
+  }
+
+  /** Errors stay in the dialog. */
+  async function endOrder(o: Order, soldOut: string[]) {
+    await cannotMake({ data: { orderId: o.id, soldOut } });
+    setCannotMakeOrder(null);
+    setMenu((current) => current.map((item) => soldOut.includes(item.id) ? { ...item, available: false } : item));
+    setOrderMsg(`${o.order_number} was cancelled. The customer has been told and the refund is waiting for approval.`);
+    await reloadOrder(o.id);
+    void refreshActiveOrderCount();
   }
 
   /** The money is in the canteen's hands. The database starts the countdown and shows the order to the counter's staff. */
@@ -1644,6 +1680,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         </div>
       </main>
 
+      {cannotMakeOrder && <CannotMakeDialog key={cannotMakeOrder.id} order={cannotMakeOrder} onClose={closeCannotMake} onConfirm={(soldOut) => endOrder(cannotMakeOrder, soldOut)} />}
       {ownerFeedbackOpen && <FeedbackDialog mode="canteen-report" onClose={() => setOwnerFeedbackOpen(false)} />}
       {ownerLegalPage && <LegalDialog legalDocument={ownerLegalPage} onClose={() => setOwnerLegalPage(null)} themeScope="canteen" />}
       {printJob && <BillReceipt bill={printJob.job} canteenName={canteen.name} paperWidth={printJob.paperWidth} language={language} />}

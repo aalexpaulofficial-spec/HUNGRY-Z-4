@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { BellRing, CalendarDays, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, Search, ShoppingBag, Store, Ticket, UtensilsCrossed, X } from "lucide-react";
+import { Banknote, BellRing, CalendarDays, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, ScanLine, Search, ShoppingBag, Store, UtensilsCrossed, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
@@ -8,41 +8,44 @@ import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { StaffCodeForm } from "@/components/canteen/StaffAuth";
 import { StaffEvents, useStaffEvents } from "@/components/canteen/StaffEvents";
 import { orderTime } from "@/components/canteen/OrderBoard";
-import { sameCounter, type StaffAccess, type StaffCollection, type StaffOrder } from "@/lib/canteen-staff";
-import { LanguageMenu, type DashboardLanguage } from "@/lib/dashboard-language";
+import { PickupScanner } from "@/components/canteen/PickupScanner";
+import { StaffAccess, StaffCollection, StaffOrder } from "@/lib/canteen-staff";
+import { LanguageMenu, confirmInLanguage, type DashboardLanguage } from "@/lib/dashboard-language";
 import { syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_LABELS } from "@/lib/access";
-import { clockText, collectSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { clockText, collectSecondsLeft, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { qrDetector } from "@/lib/pickup-qr";
 import { useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
-import { getStaffOrders, staffCollectOrder } from "@/lib/staff.functions";
+import { getStaffOrders, staffCollectOrder, staffConfirmPayment, staffMarkReady } from "@/lib/staff.functions";
 import { cn } from "@/lib/utils";
 import "@/components/canteen/canteen.css";
 
-type Lane = "live" | "awaiting" | "done";
+type Lane = "payment" | "live" | "awaiting" | "done";
 type View = Lane | "events";
 const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint: string }[] = [
+  { id: "payment", label: "Waiting for Payment", icon: Banknote, empty: "No one is waiting to pay.", hint: "Pay at Counter orders for your counter appear here." },
   { id: "live", label: "Live Online Orders", icon: ChefHat, empty: "No orders are being prepared.", hint: "New orders for your counter appear here by themselves." },
-  { id: "awaiting", label: "Awaiting Collection", icon: BellRing, empty: "No orders are waiting.", hint: "Orders move here when their preparation time is over." },
+  { id: "awaiting", label: "Awaiting Collection", icon: BellRing, empty: "No orders are waiting.", hint: "Orders move here when someone taps Ready." },
   { id: "done", label: "Completed Orders", icon: CircleCheckBig, empty: "No completed orders yet.", hint: "Orders from the last 7 days are kept here." },
 ];
 
-/** The database sends staff only paid orders. This also drops one from the screen the moment its payment changes. */
-const isPaid = (order: StaffOrder) => ["paid", "refund_pending", "refunded"].includes(order.payment_status);
 const paymentText = (order: StaffOrder) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
-  : order.payment_status === "refunded" ? "Refunded" : "Refund started";
+  : order.payment_status === "refunded" ? "Refunded" : order.payment_status === "refund_pending" ? "Refund started" : "Not paid";
 /** Null for cancelled and uncollected orders: there is nothing left for staff to hand over. */
-function laneOf(order: StaffOrder, now: number): Lane | null {
+function laneOf(order: StaffOrder): Lane | null {
   const lane = orderLane(order);
   if (lane === "cancelled" || lane === "uncollected") return null;
   if (lane === "completed") return "done";
-  const end = orderCountdownEnd(order);
-  return order.status === "ready" || (end !== null && end <= now) ? "awaiting" : "live";
+  if (lane === "payment") return "payment";
+  return order.status === "ready" ? "awaiting" : "live";
 }
 function clockOf(order: StaffOrder, now: number) {
   const end = orderCountdownEnd(order);
   if (end === null) return "—";
   const seconds = Math.max(0, Math.ceil((end - now) / 1000));
+  // The estimate is over, and only the kitchen knows if the food is ready.
+  if (!seconds) return "";
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
@@ -60,7 +63,13 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const [lane, setLane] = useSessionState<View>("hungry-staff-lane", "live", (value): value is View => value === "events" || LANES.some((item) => item.id === value));
   const eventDesk = useStaffEvents(staff);
   const [query, setQuery] = useState("");
+  const markReady = useServerFn(staffMarkReady);
+  const takePayment = useServerFn(staffConfirmPayment);
   const [collecting, setCollecting] = useState<string | null>(null);
+  const [scanned, setScanned] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [canScan, setCanScan] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [changingCode, setChangingCode] = useState(false);
   const [reporting, setReporting] = useState(false);
@@ -70,6 +79,8 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const accessChange = useRef(onAccessChange);
   accessChange.current = onAccessChange;
   useBackStep(!!collecting, () => setCollecting(null));
+  useBackStep(scanning, () => setScanning(false));
+  useEffect(() => { void qrDetector().then((detector) => setCanScan(!!detector)); }, []);
 
   useEffect(() => {
     document.body.classList.add("hz-owner");
@@ -88,7 +99,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", esc); };
   }, [menuOpen]);
 
-  /** Counts live changes, so an answer that was already on its way can't put an older state back. */
+  /** Counts changes, so an answer that was already on its way can't put an older state back. */
   const changes = useRef(0);
   const load = useCallback(async (): Promise<void> => {
     const before = changes.current;
@@ -101,25 +112,24 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     setFailed(result === "failed");
     // The access has ended: the page asks the server and goes back to the login.
     if (result === null) accessChange.current();
-    else if (result !== "failed") { setOrders(result.orders.filter(isPaid)); setElsewhere(result.elsewhere); }
+    else if (result !== "failed") { setOrders(result.orders); setElsewhere(result.elsewhere); }
     if (!collected.error) setMine(Object.fromEntries((collected.data as unknown as StaffCollection[]).map((row) => [row.order_id, row])));
   }, [fetchOrders]);
 
   useEffect(() => {
     void load();
     let live = false;
+    let soon: number | undefined;
     const channel = supabase.channel(`staff-${staff.staffId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${staff.canteenId}` }, (payload) => {
-        const row = payload.new as StaffOrder;
-        if (!row?.id) return;
-        changes.current += 1;
-        const counter = sameCounter(row.counter, staff.counter);
-        setOrders((current) => [...(isPaid(row) && counter ? [row] : []), ...(current ?? []).filter((order) => order.id !== row.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 200));
+      // Only says that an order of this canteen changed. The orders come from the server, which leaves the pickup code out.
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "canteen_order_signals", filter: `canteen_id=eq.${staff.canteenId}` }, () => {
+        window.clearTimeout(soon);
+        soon = window.setTimeout(() => { changes.current += 1; void load(); }, 150);
       })
       // Deactivated, revoked, code reset or moved to another counter: ask the server again at once.
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteen_staff", filter: `id=eq.${staff.staffId}` }, (payload) => {
-        const row = payload.new as { status?: string; counter?: string; full_name?: string; must_change_code?: boolean };
-        if (row.status !== "active" || row.must_change_code || row.counter !== staff.counter || row.full_name !== staff.name) accessChange.current();
+        const row = payload.new as { status?: string; counter?: string; full_name?: string; must_change_code?: boolean; can_take_payments?: boolean };
+        if (row.status !== "active" || row.must_change_code || row.counter !== staff.counter || row.full_name !== staff.name || !!row.can_take_payments !== staff.takesPayments) { accessChange.current(); void load(); }
       })
       .subscribe((status) => { live = status === "SUBSCRIBED"; if (live) void load(); });
     const seen = () => document.visibilityState === "visible";
@@ -132,15 +142,16 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     let tick = 0;
     const backup = window.setInterval(() => { tick += 1; if (seen() && (!live || tick % 2 === 0)) void load(); }, 8_000);
     return () => {
+      window.clearTimeout(soon);
       window.clearInterval(timer);
       window.clearInterval(backup);
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("online", refresh);
       void supabase.removeChannel(channel);
     };
-  }, [load, staff.canteenId, staff.staffId, staff.counter, staff.name]);
+  }, [load, staff.canteenId, staff.staffId, staff.counter, staff.name, staff.takesPayments]);
 
-  // When a countdown ends, the order becomes "ready" straight away instead of at the next one-minute job.
+  // When an estimate ends, the owner is reminded straight away instead of at the next one-minute job.
   const nextDue = useMemo(() => (orders ?? []).reduce<number | null>((soonest, order) => {
     const end = order.status === "placed" || order.status === "preparing" ? orderCountdownEnd(order) : null;
     return end !== null && (soonest === null || end < soonest) ? end : soonest;
@@ -152,15 +163,43 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   }, [nextDue, syncDue]);
 
   const q = query.trim().toLocaleLowerCase();
-  const all = (orders ?? []).flatMap((order) => { const at = laneOf(order, now); return at ? [{ order, lane: at }] : []; });
-  const counts = { live: 0, awaiting: 0, done: 0 };
+  const all = (orders ?? []).flatMap((order) => { const at = laneOf(order); return at ? [{ order, lane: at }] : []; });
+  const counts = { payment: 0, live: 0, awaiting: 0, done: 0 };
   for (const item of all) counts[item.lane] += 1;
-  const shown = q ? all.filter(({ order }) => `${order.order_number} ${order.pickup_code} ${order.customer_name}`.toLocaleLowerCase().includes(q)) : all.filter((item) => item.lane === lane);
+  const shown = q ? all.filter(({ order }) => `${order.order_number} ${order.customer_name}`.toLocaleLowerCase().includes(q)) : all.filter((item) => item.lane === lane);
   // The one that must be handed over first is on top. Completed orders keep the newest on top.
   if (!q && lane !== "done") shown.sort((a, b) => (orderCountdownEnd(a.order) ?? Date.parse(a.order.created_at)) - (orderCountdownEnd(b.order) ?? Date.parse(b.order.created_at)));
-  const current = LANES.find((item) => item.id === lane) ?? LANES[0]!;
+  const lanes = LANES.filter((item) => item.id !== "payment" || staff.takesPayments);
+  const current = lanes.find((item) => item.id === lane) ?? LANES[1]!;
   const target = orders?.find((order) => order.id === collecting) ?? null;
-  const openCollect = useCallback((id: string) => { setNotice(""); setCollecting(id); }, []);
+  const openCollect = useCallback((id: string) => { setNotice(""); setScanned(""); setCollecting(id); }, []);
+  const closeScan = useCallback(() => setScanning(false), []);
+  /** Changes one order on this screen at once, and then asks the server. */
+  const act = useCallback(async (order: StaffOrder, action: () => Promise<string>, change: Partial<StaffOrder>) => {
+    setBusy(order.id);
+    setNotice("");
+    try {
+      setNotice(await action());
+      changes.current += 1;
+      setOrders((rows) => rows?.map((row) => row.id === order.id ? { ...row, ...change } : row) ?? null);
+    } catch (cause) { setNotice(cause instanceof Error ? cause.message : "Something went wrong. Please try again."); }
+    finally { setBusy(null); void load(); }
+  }, [load]);
+  const ready = useCallback((order: StaffOrder) => void act(order, async () => { await markReady({ data: { orderId: order.id } }); return `${order.order_number} is ready. The customer has been told.`; }, { status: "ready", ready_at: new Date().toISOString() } as Partial<StaffOrder>), [act, markReady]);
+  const pay = useCallback((order: StaffOrder) => {
+    if (!confirmInLanguage(`Did you receive ₹${order.total} for ${order.order_number}? Preparation starts now and this cannot be undone.`)) return;
+    void act(order, async () => (await takePayment({ data: { orderId: order.id } })).alreadyPaid ? `${order.order_number}: this payment was already confirmed.` : `${order.order_number}: payment confirmed. Preparation has started.`, {});
+  }, [act, takePayment]);
+  function openScanned(found: { orderId: string; pickupCode: string }) {
+    setScanning(false);
+    const order = orders?.find((row) => row.id === found.orderId);
+    const at = order && laneOf(order);
+    if (!order) return setNotice("This order is not at your counter.");
+    if (at !== "live" && at !== "awaiting") return setNotice(at === "payment" ? `${order.order_number} is not paid yet.` : `${order.order_number} was already handed over or closed.`);
+    setNotice("");
+    setScanned(found.pickupCode);
+    setCollecting(order.id);
+  }
   const closeCollect = useCallback(() => setCollecting(null), []);
 
   return (
@@ -188,21 +227,23 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
           <span className="co-staff-counter"><Store aria-hidden="true" /><span><small>Assigned counter</small><b data-no-translate>{staff.counter}</b></span></span>
         </section>
         <div className="co-staff-lanes" role="group" aria-label="Order and event lists">
-          {LANES.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="co-card" aria-pressed={!q && lane === id} onClick={() => { setLane(id); setQuery(""); }}><span className="co-metric-icon"><Icon aria-hidden="true" /></span><strong data-no-translate>{orders ? counts[id] : "—"}</strong><small>{label}</small></button>)}
+          {lanes.map(({ id, label, icon: Icon }) => <button key={id} type="button" className="co-card" aria-pressed={!q && lane === id} onClick={() => { setLane(id); setQuery(""); }}><span className="co-metric-icon"><Icon aria-hidden="true" /></span><strong data-no-translate>{orders ? counts[id] : "—"}</strong><small>{label}</small></button>)}
           <button type="button" className="co-card" aria-pressed={lane === "events"} onClick={() => { setLane("events"); setQuery(""); }}><span className="co-metric-icon"><CalendarDays aria-hidden="true" /></span><strong data-no-translate>{eventDesk.events?.length ?? "—"}</strong><small>Events</small></button>
         </div>
-        {lane !== "events" && <label className="co-search co-staff-search"><Search aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by Order ID or pickup code" aria-label="Search by Order ID or pickup code" autoComplete="off" data-no-draft />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>}
+        {lane !== "events" && <label className="co-search co-staff-search"><Search aria-hidden="true" /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by Order ID or name" aria-label="Search by Order ID or name" autoComplete="off" data-no-draft />{query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X aria-hidden="true" /></button>}</label>}
+        {canScan && lane !== "events" && <button type="button" className="co-primary co-scan-open" onClick={() => { setNotice(""); setScanning(true); }}><ScanLine aria-hidden="true" /> Scan pickup QR</button>}
         {notice && <p className="co-notice" role="status">{notice}</p>}
         {failed && <p className="co-notice" role="alert">Orders could not be loaded. <button type="button" className="co-link" onClick={() => void load()}>Try again</button></p>}
         {elsewhere.length > 0 && <p className="co-notice" role="status"><b data-no-translate>{elsewhere.map((row) => `${row.counter} (${row.count})`).join(", ")}</b>{": "}<span>Paid orders are waiting at another counter. To hand them over, ask your canteen owner to change your assigned counter.</span></p>}
         <h2 className="co-staff-heading">{lane === "events" ? "Events" : q ? "Search results" : current.label}</h2>
         {lane === "events" ? <StaffEvents {...eventDesk} /> : !orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>
-          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} clock={place === "live" ? clockOf(order, now) : place === "awaiting" ? collectClock(order, now) : ""} collection={mine[order.id]} onCollect={openCollect} />)}</div>}
+          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} clock={place === "live" ? clockOf(order, now) : place === "awaiting" ? collectClock(order, now) : place === "payment" ? orderTime(new Date(now + counterSecondsLeft(order, now) * 1000).toISOString()) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onPay={pay} />)}</div>}
         <p className="co-staff-foot"><FlamesoneLine /></p>
       </main>
 
-      {target && <CollectDialog key={target.id} order={target} onClose={closeCollect} onCollected={(order) => {
+      {scanning && <PickupScanner onFound={openScanned} onClose={closeScan} />}
+      {target && <CollectDialog key={target.id} order={target} scanned={scanned} onClose={closeCollect} onCollected={(order) => {
         // Shown at once here; the owner, customer and admin screens get the same change from the database.
         setOrders((rows) => rows?.map((row) => row.id === order.id ? { ...row, status: "collected", completion_workflow: "manual", payment_status: "paid" } : row) ?? null);
         setNotice(`${order.order_number} was handed over.`);
@@ -217,34 +258,39 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   );
 }
 
-const StaffOrderCard = memo(function StaffOrderCard({ order, lane, clock, collection, onCollect }: { order: StaffOrder; lane: Lane; clock: string; collection: StaffCollection | undefined; onCollect: (id: string) => void }) {
+const StaffOrderCard = memo(function StaffOrderCard({ order, lane, clock, collection, busy, onCollect, onReady, onPay }: { order: StaffOrder; lane: Lane; clock: string; collection: StaffCollection | undefined; busy: boolean; onCollect: (id: string) => void; onReady: (order: StaffOrder) => void; onPay: (order: StaffOrder) => void }) {
   return (
     <article className="co-card co-staff-order" data-lane={lane} aria-label={order.order_number}>
       <header>
         <div><strong data-no-translate>{order.order_number}</strong><small data-no-translate>{orderTime(order.created_at)}</small></div>
-        <span className="co-badge" title="Pickup code"><Ticket aria-hidden="true" /><span className="sr-only">Pickup code</span><b data-no-translate>{order.pickup_code}</b></span>
+        {lane === "payment" && <span className="co-badge"><b data-no-translate>₹{Number(order.total).toLocaleString("en-IN")}</b></span>}
       </header>
       <p className="co-staff-customer"><b data-no-translate>{order.customer_name}</b><span className={cn("co-staff-type", order.order_type === "parcel" && "is-parcel")}>{order.order_type === "parcel" ? <ShoppingBag aria-hidden="true" /> : <UtensilsCrossed aria-hidden="true" />}<span>{order.order_type === "parcel" ? "Parcel" : "Dine In"}</span></span></p>
       <ul data-no-translate>{order.lines.map((line, index) => <li key={`${line.name}-${index}`}><b>{line.qty}×</b><span>{line.name}</span></li>)}</ul>
       <dl>
         <div><dt>Payment</dt><dd className={cn(order.payment_status === "paid" ? "is-ok" : "is-due")}>{paymentText(order)}</dd></div>
         <div><dt>Counter</dt><dd data-no-translate>{order.counter}</dd></div>
-        {lane === "live" ? <div className="is-clock"><dt>Ready in</dt><dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
+        {lane === "payment" ? <div className="is-clock"><dt>Held until</dt><dd><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
+          : lane === "live" ? <div className="is-clock"><dt>{clock ? "Ready in" : "Is it ready?"}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Time is up</dd>}</div>
           : lane === "awaiting" ? <div className="is-clock"><dt>{clock ? "Collect within" : "Status"}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Late</dd>}</div>
           : <div><dt>Status</dt><dd className="is-ok">{ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
       </dl>
       {lane === "done"
         ? collection && <p className="co-staff-by"><PackageCheck aria-hidden="true" /><span>Collected by you</span> <time dateTime={collection.collected_at} data-no-translate>{orderTime(collection.collected_at)}</time></p>
-        : <button type="button" className={lane === "awaiting" ? "co-primary" : "co-secondary"} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>}
+        : lane === "payment" ? <button type="button" className="co-primary" disabled={busy} onClick={() => onPay(order)}><Check aria-hidden="true" /> Confirm Payment</button>
+        : <>
+          {lane === "live" && <button type="button" className="co-primary" disabled={busy} onClick={() => onReady(order)}><BellRing aria-hidden="true" /> Ready</button>}
+          <button type="button" className={lane === "awaiting" ? "co-primary" : "co-secondary"} disabled={busy} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>
+        </>}
     </article>
   );
 });
 
 /** The worker types the code the customer shows. The server compares it, so a wrong code can never collect an order. */
-function CollectDialog({ order, onClose, onCollected, onChanged }: { order: StaffOrder; onClose: () => void; onCollected: (order: StaffOrder) => void; onChanged: () => void }) {
+function CollectDialog({ order, scanned, onClose, onCollected, onChanged }: { order: StaffOrder; /** The code read from the customer's QR. */ scanned: string; onClose: () => void; onCollected: (order: StaffOrder) => void; onChanged: () => void }) {
   const collect = useServerFn(staffCollectOrder);
   const title = useId();
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(scanned);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
@@ -282,7 +328,7 @@ function CollectDialog({ order, onClose, onCollected, onChanged }: { order: Staf
           <header><h2 id={title}>Check the pickup code</h2><button type="button" className="co-round" aria-label="Close" disabled={busy} onClick={onClose}><X aria-hidden="true" /></button></header>
           <p><b data-no-translate>{order.customer_name}</b> · <span data-no-translate>{order.order_number}</span></p>
           <ul data-no-translate>{order.lines.map((line, index) => <li key={`${line.name}-${index}`}><b>{line.qty}×</b><span>{line.name}</span></li>)}</ul>
-          <div className="co-code-field"><label htmlFor={`${title}-code`}>Pickup code the customer shows you</label><span><input id={`${title}-code`} className="is-pickup" required inputMode="numeric" autoComplete="off" maxLength={12} autoFocus value={code} onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))} data-no-draft /></span></div>
+          <div className="co-code-field"><label htmlFor={`${title}-code`}>Pickup code the customer shows you</label><span><input id={`${title}-code`} className="is-pickup" required inputMode="numeric" autoComplete="off" maxLength={12} autoFocus={!scanned} value={code} onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))} data-no-draft /></span></div>
           {error && <p role="alert">{error}</p>}
           <button type="submit" className="co-primary" disabled={busy || !code}><Check aria-hidden="true" /> {busy ? "Checking…" : "Mark Collected"}</button>
         </>}

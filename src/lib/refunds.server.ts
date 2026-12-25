@@ -10,9 +10,9 @@ import { canOpenRefund, rupeesToPaise } from "@/lib/order-rules";
 import {
   RazorpayError, createRazorpayRefund, fetchRazorpayBalance, fetchRazorpayPayment, fetchRazorpayPaymentRefunds, fetchRazorpayRefund, razorpayKeys, type RzpPayment, type RzpRefund,
 } from "@/lib/razorpay.server";
-import { AUTOMATIC_REFUNDS } from "@/lib/refund-mode";
+import { AUTOMATIC_REFUNDS, BY_HAND } from "@/lib/refund-mode";
 
-export type RefundSource = "request" | "late_payment" | "duplicate_payment" | "razorpay";
+export type RefundSource = "request" | "late_payment" | "duplicate_payment" | "razorpay" | "canteen_cancelled";
 export type RefundRecord = {
   id: string; order_id: string | null; subscription_id: string | null; user_id: string | null; payment_id: string | null; amount: number; reason: string; status: string;
   source: RefundSource; razorpay_payment_id: string | null; razorpay_refund_id: string | null; refund_reference: string | null; admin_note: string | null; failure_reason?: string | null; initiated_at?: string | null; retry_of: string | null; due_on: string | null; decided_at: string | null; channel?: string;
@@ -33,6 +33,8 @@ const ERRORS: Record<string, string> = {
   refund_latest_first: "This customer has a later renewal. Refund that one first.",
   not_canteen_owner: "Only this canteen's owner or a HUNGRY Z admin can confirm this refund.",
   refund_locked: "This refund has already been decided.",
+  not_preparing: "This order was just updated. Refresh and try again.",
+  payment_needed: "This order is not paid, so you can simply cancel it.",
 };
 const code = (message: string) => /HUNGRY:([a-z_]+)/.exec(message)?.[1] ?? "";
 const fail = (error: { message: string }, otherwise: string) => {
@@ -108,6 +110,17 @@ export async function openRefund(p: { orderId?: string; subscriptionId?: string;
   return { refund, emailed };
 }
 
+/** The canteen can't make a paid order. The database ends the order and opens its refund together, or does neither. */
+export async function cannotMakeOrder(orderId: string, ownerId: string, soldOut: string[]) {
+  const { data: id, error } = await db.rpc("hungry_cannot_make_order", { p_order: orderId, p_owner: ownerId, p_items: soldOut });
+  if (error) throw code(error.message) === "not_canteen_owner" ? new Error("Forbidden") : fail(error, "Could not end this order. Please try again.");
+  const refund = await read(id as string);
+  if (!refund) return;
+  await tell(refund, "refund_requested");
+  const { reference } = await describe(refund).catch(() => ({ reference: refund.id }));
+  await raiseAlert({ key: `refund-owed:${refund.id}`, category: "refunds", title: "A payment is waiting for your refund approval", detail: `${reference}, ₹${refund.amount}. ${refund.reason}. Approve it in Admin > Refunds.` });
+}
+
 /** A customer's own request from the app. Our records supply the payment and amount; nothing from the browser is trusted. */
 export async function requestOwnRefund(userId: string, p: { orderId?: string | undefined; subscriptionId?: string | undefined; reason: string }) {
   let paymentReference: string | undefined;
@@ -177,17 +190,30 @@ export async function approveRefund(id: string, adminId: string): Promise<{ stat
   }
 
   // Without access to refunds the approval could only fail, after the customer was told it was approved. Stop first.
+  let allowed = true;
   try { await fetchRazorpayPaymentRefunds(paymentId); } catch (e) {
     if (!(e instanceof RazorpayError)) throw new Error("Razorpay can't be reached right now. Nothing was sent. Please try again.");
-    const reason = refusal(e);
-    if (e.status === 401 || e.status === 403) await db.from("refunds").update({ failure_reason: reason }).eq("id", id).eq("status", request.status);
-    throw new Error(`Nothing was approved and no money was sent. ${reason}`);
+    // This account may not refund through the API yet. The approval still counts, and the admin refunds it in Razorpay.
+    if (e.status === 403) allowed = false;
+    else {
+      const reason = refusal(e);
+      if (e.status === 401) await db.from("refunds").update({ failure_reason: reason }).eq("id", id).eq("status", request.status);
+      throw new Error(`Nothing was approved and no money was sent. ${reason}`);
+    }
   }
 
   const { data, error } = await db.rpc("hungry_approve_refund", { p_refund: id, p_admin: adminId });
   if (error) throw fail(error, "Could not approve this refund.");
   const approved = data as RefundRecord;
-  return send(approved, paymentId);
+  return allowed ? send(approved, paymentId) : byHand(approved);
+}
+
+/** Approved, but Razorpay does not let us send it. The admin refunds it in the Razorpay Dashboard and its webhooks complete it. */
+async function byHand(r: RefundRecord): Promise<{ status: "approved" }> {
+  await db.from("refunds").update({ failure_reason: BY_HAND }).eq("id", r.id).eq("status", "processing");
+  await stopOrder(r);
+  if (!r.retry_of) await tell(r, "refund_processing");
+  return { status: "approved" };
 }
 
 /** The money of an approved counter refund was given back at the canteen. Works once, and only for its owner or an admin. */
@@ -218,7 +244,7 @@ async function lookUp(r: RefundRecord, paymentId: string): Promise<{ refund: Rzp
     fetchRazorpayPaymentRefunds(paymentId).catch((e) => { if (e instanceof RazorpayError && e.status === 403) return []; throw e; }),
   ]);
   let refund = list.find((x) => isOurs(x, r.id));
-  if (!refund && !AUTOMATIC_REFUNDS && list.length) {
+  if (!refund && list.length) {
     // Made in the Razorpay Dashboard, so it doesn't carry our ID. One that is already recorded belongs to another refund.
     const { data: known } = await db.from("refunds").select("razorpay_refund_id").in("razorpay_refund_id", list.map((x) => x.id)) as Result<{ razorpay_refund_id: string }[] | null>;
     refund = list.find((x) => x.status !== "failed" && !known?.some((k) => k.razorpay_refund_id === x.id));
@@ -227,7 +253,7 @@ async function lookUp(r: RefundRecord, paymentId: string): Promise<{ refund: Rzp
 }
 
 /** Only for a refund an admin has approved. The refund's own ID is Razorpay's receipt, so asking twice pays once. */
-async function send(r: RefundRecord, paymentId: string): Promise<{ status: "processing" | "failed" }> {
+async function send(r: RefundRecord, paymentId: string): Promise<{ status: "approved" | "processing" | "failed" }> {
   if (!AUTOMATIC_REFUNDS) throw new Error("Automatic refunds are switched off. Refund this payment in the Razorpay Dashboard.");
   let refund: RzpRefund | undefined;
   try {
@@ -237,6 +263,8 @@ async function send(r: RefundRecord, paymentId: string): Promise<{ status: "proc
     // A refusal can also mean "already sent". Only when Razorpay has nothing is it safe to call it failed.
     const known = refused ? await lookUp(r, paymentId).catch(() => null) : null;
     refund = known?.refund;
+    // Nothing was sent, and trying again would not help until Razorpay allows it.
+    if (!refund && known?.free && (e as RazorpayError).status === 403) return byHand(r);
     if (!refund && refused && known?.free) {
       const reason = refusal(e as RazorpayError);
       await db.from("refunds").update({ failure_reason: reason }).eq("id", r.id).eq("status", "processing");
@@ -333,7 +361,8 @@ export async function checkRefund(id: string): Promise<{ status: "approved" | "p
   const paymentId = await paymentIdOf(r);
   const found = r.razorpay_refund_id ? { refund: await fetchRazorpayRefund(r.razorpay_refund_id).catch((e) => { throw e instanceof RazorpayError ? new Error(`Razorpay could not show this refund (${e.status}, ${e.answer.description}). Its webhook still updates it here.`) : e; }), free: false } : await lookUp(r, paymentId);
   const refund = found.refund;
-  if (!refund && !AUTOMATIC_REFUNDS) {
+  // A refund the admin makes in Razorpay is only looked up here, never sent a second time.
+  if (!refund && (!AUTOMATIC_REFUNDS || r.failure_reason === BY_HAND)) {
     if (found.free) return { status: "approved" };
     // Money left this payment, but Razorpay doesn't show us the refund itself. Its webhook brings the ID and the result.
     if (!r.initiated_at) {
@@ -383,7 +412,7 @@ export async function inspectRefund(id: string) {
 /** Catches up if a webhook was lost. Never sends money. */
 export async function checkOpenRefunds() {
   const { data } = await db.from("refunds").select("*").eq("status", "processing").order("created_at", { ascending: true }).limit(10) as Result<RefundRecord[] | null>;
-  const old = (data ?? []).filter((r) => r.channel !== "counter" && (r.razorpay_refund_id || (!AUTOMATIC_REFUNDS && !r.initiated_at)) && Date.now() - Date.parse(r.decided_at ?? "2020-01-01") > 10 * 60_000);
+  const old = (data ?? []).filter((r) => r.channel !== "counter" && (r.razorpay_refund_id || ((!AUTOMATIC_REFUNDS || r.failure_reason === BY_HAND) && !r.initiated_at)) && Date.now() - Date.parse(r.decided_at ?? "2020-01-01") > 10 * 60_000);
   const results = await Promise.all(old.map((r) => checkRefund(r.id).then((x) => x.status === "processed" || x.status === "failed").catch(() => false)));
   return { changed: results.filter(Boolean).length };
 }

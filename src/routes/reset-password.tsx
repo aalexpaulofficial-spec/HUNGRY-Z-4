@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { ChevronLeft, Eye, EyeOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { checkAuthenticatorCode } from "@/components/admin/SecondStep";
 import { AuthFrame, TapRipple } from "@/components/foodexa/UserKit";
 
 export const Route = createFileRoute("/reset-password")({
@@ -27,6 +28,9 @@ export function ResetPasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Accounts with an authenticator app must also give its code before the password can change.
+  const [codeNeeded, setCodeNeeded] = useState(false);
+  const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -107,6 +111,11 @@ export function ResetPasswordPage() {
     setBusy(true);
     let updateError: { code?: string; message?: string } | null = null;
     try {
+      if (codeNeeded) {
+        const problem = code.length === 6 ? await checkAuthenticatorCode(code) : "Enter the 6 digits from your app.";
+        if (problem) { setBusy(false); setCode(""); return setError(problem); }
+        setCodeNeeded(false);
+      }
       updateError = (await supabase.auth.updateUser({ password })).error;
     } catch {
       setBusy(false);
@@ -115,6 +124,7 @@ export function ResetPasswordPage() {
     if (updateError) {
       setBusy(false);
       const code = "code" in updateError ? String(updateError.code) : "";
+      if (code === "insufficient_aal") { setCodeNeeded(true); return setError("Also type the 6-digit code from your authenticator app."); }
       if (["session_not_found", "bad_jwt", "otp_expired", "flow_state_expired"].includes(code)) {
         return setError("This reset link is invalid, expired, or has already been used. Request a new password reset email.");
       }
@@ -157,6 +167,12 @@ export function ResetPasswordPage() {
                 </button>
               </div>
             </label>
+            {codeNeeded && (
+              <label className="block space-y-2 text-sm text-muted-foreground">
+                <span>6-digit code</span>
+                <input inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(event) => setCode(event.currentTarget.value.replace(/\D/g, "").slice(0, 6))} data-no-draft className={inputClass} />
+              </label>
+            )}
             {error && <p role="alert" className="rd-form-error">{error}</p>}
             {message && <p role="status" className="rd-notice">{message}</p>}
             {!message && <button disabled={busy} className="rd-btn w-full">{busy ? "Updating…" : "Update Password"}</button>}

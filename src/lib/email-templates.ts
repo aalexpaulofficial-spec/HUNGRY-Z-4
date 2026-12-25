@@ -304,9 +304,10 @@ const refundEmail = (d: RefundData, subject: string, title: string, message: str
 export function refundRequestedEmail(d: RefundData): EmailContent {
   const next = `${d.source === "request" || !d.source ? "We will tell you the decision." : "You don't need to send a request or pay again."} ${REFUND_TIME}`;
   const message = d.source === "late_payment" ? `Your payment of ${rupee(d.amount)} for ${d.about} arrived after the order was cancelled, so the order was not made. Our team will approve its refund.`
+    : d.source === "canteen_cancelled" ? `We are sorry. The canteen could not make ${d.about} and cancelled it. Our team will approve the refund of ${rupee(d.amount)}.`
     : d.source === "duplicate_payment" ? `We received a second payment of ${rupee(d.amount)} for ${d.about}. Our team will approve its refund. Your plan is not affected.`
     : `We have received your refund request of ${rupee(d.amount)} for ${d.about}. A HUNGRY Z administrator will review it.`;
-  if (d.atCounter) return refundEmail(d, `Refund request received — ${d.reference}`, "Refund request received", message, "We will tell you the decision. If it is approved, the canteen gives the money back at the counter.");
+  if (d.atCounter) return refundEmail(d, `Refund request received — ${d.reference}`, "Refund request received", message, d.source === "canteen_cancelled" ? "You don't need to do anything. We will tell you when you can collect the money at the canteen counter." : "We will tell you the decision. If it is approved, the canteen gives the money back at the counter.");
   return refundEmail(d, `${d.source === "request" || !d.source ? "Refund request received" : "Refund under review"} — ${d.reference}`, d.source === "request" || !d.source ? "Refund request received" : "Refund under review", message, next);
 }
 

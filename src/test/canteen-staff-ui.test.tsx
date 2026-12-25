@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), setSession: vi.fn(),
+  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), setSession: vi.fn(),
   elsewhere: [] as { counter: string; count: number }[],
   tables: {} as Record<string, unknown[]>, handlers: [] as { table: string; run: (payload: unknown) => void }[],
 }));
@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
   loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect, staffCollectEventToken: m.serve, getStaffEvents: async () => m.events,
   getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
-  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset,
+  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
 }));
 vi.mock("@/lib/hungry.functions", () => new Proxy({ syncDueOrders: vi.fn(async () => ({})) } as Record<string, unknown>, {
   get: (target, key) => key === "then" ? undefined : target[key as string] ?? vi.fn(), has: () => true,
@@ -31,14 +31,14 @@ import { StaffDashboard } from "@/components/canteen/StaffDashboard";
 import { StaffPanel, UnstaffedCounters } from "@/components/canteen/StaffPanel";
 import { staffCodeProblem, type StaffAccess } from "@/lib/canteen-staff";
 
-const staff: StaffAccess = { status: "ok", staffId: "s1", staffCode: "KP4RW7T", name: "Ravi", counter: "Counter 1", canteenId: "c1", canteenName: "South Canteen", universityName: "Uni" };
-const order = { id: "11111111-1111-4111-8111-111111111111", order_number: "HG-AB5", customer_name: "Asha", lines: [{ name: "Dosa", qty: 2, price: 60 }], total: 120, pickup_code: "4821", counter: "Counter 1", status: "ready", created_at: new Date().toISOString(), order_type: "dine_in", payment_method: "razorpay", payment_status: "paid", preparing_started_at: null, prep_minutes: 10, prep_delay_minutes: null, bill_print_confirmed_at: null, completion_workflow: null, food_received_confirmed_at: null };
+const staff: StaffAccess = { status: "ok", staffId: "s1", staffCode: "KP4RW7T", name: "Ravi", counter: "Counter 1", canteenId: "c1", canteenName: "South Canteen", universityName: "Uni", takesPayments: false };
+const order = { id: "11111111-1111-4111-8111-111111111111", order_number: "HG-AB5", customer_name: "Asha", lines: [{ name: "Dosa", qty: 2, price: 60 }], total: 120, counter: "Counter 1", status: "ready", created_at: new Date().toISOString(), order_type: "dine_in", payment_method: "razorpay", payment_status: "paid", preparing_started_at: null, prep_minutes: 10, prep_delay_minutes: null, bill_print_confirmed_at: null, completion_workflow: null, food_received_confirmed_at: null };
 const access = vi.fn();
-const board = () => render(<StaffDashboard staff={staff} language="en" onLanguageChange={() => {}} onSignOut={() => {}} onAccessChange={access} />);
+const board = (more: Partial<StaffAccess> = {}) => render(<StaffDashboard staff={{ ...staff, ...more }} language="en" onLanguageChange={() => {}} onSignOut={() => {}} onAccessChange={access} />);
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
-  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.setSession, access]) f.mockReset();
+  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.ready, m.pay, m.payments, m.setSession, access]) f.mockReset();
   m.setSession.mockResolvedValue({ error: null });
   m.tables = { orders: [order] };
   m.handlers = [];
@@ -106,11 +106,12 @@ describe("staff login", () => {
 });
 
 describe("staff dashboard", () => {
-  it("shows the order and none of the owner's tools", async () => {
+  it("shows the order without its pickup code, and none of the owner's tools", async () => {
     board();
     fireEvent.click(await screen.findByRole("button", { name: /Awaiting Collection/ }));
     const card = await screen.findByRole("article", { name: "HG-AB5" });
-    for (const text of ["Asha", "Dosa", "2×", "4821", "Paid online", "Counter 1"]) expect(card).toHaveTextContent(text);
+    for (const text of ["Asha", "Dosa", "2×", "Paid online", "Counter 1"]) expect(card).toHaveTextContent(text);
+    expect(card).not.toHaveTextContent(/pickup code/i);
     expect(document.body.textContent).not.toMatch(/print bill|offline pos|analytics|settlement|refund|staff management|settings|revenue/i);
   });
 
@@ -123,11 +124,11 @@ describe("staff dashboard", () => {
     await waitFor(() => expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["HG-collected"]));
   });
 
-  it("finds an order by Order ID or pickup code", async () => {
-    m.tables = { orders: [order, { ...order, id: "o2", order_number: "HG-ZZ9", pickup_code: "7777" }] };
+  it("finds an order by Order ID or name", async () => {
+    m.tables = { orders: [order, { ...order, id: "o2", order_number: "HG-ZZ9", customer_name: "Meera" }] };
     board();
     await waitFor(() => expect(m.handlers.length).toBeGreaterThan(0));
-    for (const [query, found] of [["zz9", "HG-ZZ9"], ["4821", "HG-AB5"]] as const) {
+    for (const [query, found] of [["zz9", "HG-ZZ9"], ["asha", "HG-AB5"]] as const) {
       fireEvent.change(screen.getByRole("searchbox"), { target: { value: query } });
       await waitFor(() => expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual([found]));
     }
@@ -161,31 +162,53 @@ describe("staff dashboard", () => {
     expect(screen.queryByText("Order collected")).not.toBeInTheDocument();
   });
 
-  it("never shows a counter order before the owner confirmed its payment, then shows it at once", async () => {
-    const waiting = { ...order, order_number: "HG-WAIT01", payment_method: "counter", payment_status: "unpaid", status: "pending_payment", order_type: "parcel" };
-    m.tables = { orders: [waiting] };
-    board();
-    await waitFor(() => expect(m.handlers.some((h) => h.table === "orders")).toBe(true));
-    const orders = m.handlers.find((h) => h.table === "orders")!;
-    orders.run({ eventType: "INSERT", new: waiting });
-    expect(screen.queryByText(/HG-WAIT01/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Confirm Payment|Print Bill|Cancel/ })).not.toBeInTheDocument();
-    orders.run({ eventType: "UPDATE", new: { ...waiting, payment_status: "paid", status: "preparing", preparing_started_at: new Date().toISOString(), prep_minutes: 15 } });
-    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
-    expect(await screen.findByText(/HG-WAIT01/)).toBeInTheDocument();
-    expect(screen.getAllByText("Parcel").length).toBeGreaterThan(0);
-  });
+  const signal = async () => { await waitFor(() => expect(m.handlers.some((h) => h.table === "canteen_order_signals")).toBe(true)); m.handlers.filter((h) => h.table === "canteen_order_signals").at(-1)!.run({ new: { id: 1 } }); };
+  const cooking = { ...order, status: "preparing", preparing_started_at: new Date().toISOString(), prep_minutes: 15 };
+  const waiting = { ...order, order_number: "HG-WAIT01", payment_method: "counter", payment_status: "unpaid", status: "pending_payment", payment_due_at: new Date(Date.now() + 1_800_000).toISOString() };
 
-  it("keeps a paid order that arrives live while an older list is still loading", async () => {
+  it("hears that an order changed and asks the server, which never sends a pickup code to the browser", async () => {
     m.tables = { orders: [] };
     board();
-    await waitFor(() => expect(m.handlers.some((h) => h.table === "orders")).toBe(true));
-    m.tables = { orders: [{ ...order, counter: "counter1" }] };
-    m.handlers.find((h) => h.table === "orders")!.run({ eventType: "UPDATE", new: { ...order, counter: "counter1" } });
-    fireEvent.click(await screen.findByRole("button", { name: /Awaiting Collection/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    m.tables = { orders: [cooking] };
+    await signal();
     expect(await screen.findByText("HG-AB5")).toBeInTheDocument();
-    await new Promise((done) => setTimeout(done, 50));
-    expect(screen.getByText("HG-AB5")).toBeInTheDocument();
+    expect(m.handlers.some((h) => h.table === "orders")).toBe(false);
+  });
+
+  it("marks an order ready with one tap, and only then lists it for collection", async () => {
+    // The time is long over, but the kitchen has not said it is ready.
+    m.tables = { orders: [{ ...cooking, preparing_started_at: new Date(Date.now() - 3_600_000).toISOString() }] };
+    m.ready.mockImplementation(async () => { m.tables = { orders: [{ ...cooking, status: "ready", ready_at: new Date().toISOString() }] }; return { ok: true }; });
+    board();
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    expect(await screen.findByText("Is it ready?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ready" }));
+    expect(await screen.findByText(/HG-AB5 is ready/)).toBeInTheDocument();
+    expect(m.ready).toHaveBeenCalledTimes(1);
+    expect(m.ready).toHaveBeenCalledWith({ data: { orderId: order.id } });
+    fireEvent.click(screen.getByRole("button", { name: /Awaiting Collection/ }));
+    expect(await screen.findByText("HG-AB5")).toBeInTheDocument();
+  });
+
+  it("confirms a counter payment only for staff the owner chose, after asking", async () => {
+    m.tables = { orders: [waiting] };
+    board();
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    await screen.findByText("No orders are being prepared.");
+    expect(screen.queryByRole("button", { name: /Waiting for Payment|Confirm Payment/ })).not.toBeInTheDocument();
+    cleanup();
+    board({ takesPayments: true });
+    fireEvent.click(await screen.findByRole("button", { name: /Waiting for Payment/ }));
+    expect(await screen.findByText("Held until")).toBeInTheDocument();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Payment" }));
+    expect(m.pay).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    m.pay.mockResolvedValue({ alreadyPaid: false });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Payment" }));
+    await waitFor(() => expect(m.pay).toHaveBeenCalledWith({ data: { orderId: order.id } }));
+    expect(await screen.findByText(/payment confirmed/)).toBeInTheDocument();
   });
 
   it("says which counter has paid orders waiting instead of only being empty", async () => {
@@ -244,6 +267,17 @@ describe("staff management for owners", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(m.update).toHaveBeenCalledWith({ data: { id: "s1", name: "Ravi", email: "ravi@example.com", counter: "Counter 2" } }));
     await waitFor(() => expect(screen.getByText(/No active staff here/).parentElement).toHaveTextContent("Counter 1"));
+  });
+
+  it("lets the owner choose who confirms payments", async () => {
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    m.payments.mockResolvedValue({ ok: true });
+    panel();
+    fireEvent.click(await screen.findByRole("switch"));
+    expect(m.payments).not.toHaveBeenCalled();
+    ask.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("switch"));
+    await waitFor(() => expect(m.payments).toHaveBeenCalledWith({ data: { id: "s1", allowed: true } }));
   });
 
   it("deactivates, revokes and resets only after a confirmation", async () => {

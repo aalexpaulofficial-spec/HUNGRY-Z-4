@@ -1,6 +1,6 @@
 import { dashboardDate } from "@/lib/dashboard-language";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Banknote, Check, Clock3, MapPin, PackageX, Plus, Printer, ShoppingBag, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { Banknote, BellRing, Check, CookingPot, Clock3, MapPin, PackageX, Plus, Printer, ShoppingBag, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
 import { LeafletMap } from "@/components/maps/LeafletMap";
 import { ORDER_DELAY_STEPS, clockText, collectSecondsLeft, counterSecondsLeft, isPaymentLocked, needsCounterPayment, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 import { foodImage } from "@/lib/foodexa-images";
@@ -14,6 +14,7 @@ export type Order = { id: string; order_number: string; customer_name: string; c
 export type OrderActions = {
   busy: boolean; printing: boolean;
   onPrint: () => void; onReprint: () => void; onCollected: () => void; onCancel: () => void; onUncollected: () => void; canMarkUncollected: boolean; onDelay: (minutes: 5 | 10 | 15) => void;
+  onReady: () => void; onCannotMake: () => void;
   onConfirmPayment: () => void; onRefundGiven: () => void;
 };
 export type CanteenSpot = { address: string; latitude: number; longitude: number };
@@ -39,14 +40,17 @@ function useOrderStage(order: Order) {
   const counting = order.status === "placed" || order.status === "preparing";
   const paying = order.status === "pending_payment";
   const end = counting ? orderCountdownEnd(order) : null;
-  const now = useSecondTicker(end !== null || paying || order.status === "ready");
-  const remaining = paying ? counterSecondsLeft(order, now) * 1000 : end === null ? null : Math.max(0, end - now);
-  const timeUp = order.status === "ready" || (!paying && remaining === 0);
+  const now = useSecondTicker(end !== null || order.status === "ready");
+  const remaining = end === null ? null : Math.max(0, end - now);
+  /** The estimate is over. Only the kitchen knows if the food is ready. */
+  const overdue = remaining === 0;
   const seconds = Math.ceil((remaining ?? 0) / 1000);
   const clock = remaining === null ? "\u2014" : `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-  const stage = order.status === "cancelled" ? "cancelled" as const : order.status === "uncollected" ? "uncollected" as const : lane === "completed" ? "completed" as const : lane === "payment" ? "payment" as const : timeUp ? "collect" as const : "cooking" as const;
+  const stage = order.status === "cancelled" ? "cancelled" as const : order.status === "uncollected" ? "uncollected" as const : lane === "completed" ? "completed" as const : lane === "payment" ? "payment" as const : order.status === "ready" ? "collect" as const : "cooking" as const;
   return {
-    stage, clock, counting, timeUp,
+    stage, clock, counting, overdue,
+    /** An unpaid counter order is kept until then. */
+    heldUntil: paying ? dashboardDate(new Date(Date.now() + counterSecondsLeft(order) * 1000).toISOString(), { hour: "numeric", minute: "2-digit" }) : "",
     /** Time the customer has left to collect. Empty once they are late. */
     collectClock: stage === "collect" ? clockText(collectSecondsLeft(order, now) ?? 0).replace("00:00", "") : "",
     active: lane === "payment" || lane === "new" || lane === "awaiting",
@@ -55,8 +59,6 @@ function useOrderStage(order: Order) {
     due: needsCounterPayment(order),
     /** An admin approved a refund of money that was paid at the counter. */
     refundDue: order.payment_method === "counter" && order.payment_status === "refund_pending",
-    /** Orders from before counter payments had to be confirmed have no deadline. */
-    deadline: paying,
   };
 }
 
@@ -80,7 +82,7 @@ export function useDishPhotos(menu: MenuItem[]) {
 
 /** Less frequent actions: running late, reprint and cancel. */
 function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) {
-  const { active, counting, timeUp, delayed, stage } = useOrderStage(order);
+  const { active, counting, delayed, stage } = useOrderStage(order);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -97,10 +99,11 @@ function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) 
       <button type="button" aria-label={`More actions for ${order.order_number}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}><SlidersHorizontal aria-hidden="true" /></button>
       {open && <div role="menu" className="co-menu-list">
         {order.bill_print_confirmed_at && order.status !== "cancelled" && <button type="button" role="menuitem" disabled={actions.printing || actions.busy} onClick={run(actions.onReprint)}><Printer aria-hidden="true" /> Reprint bill</button>}
-        {counting && !timeUp && stage === "cooking" && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
+        {counting && stage === "cooking" && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
         {actions.canMarkUncollected && <button type="button" role="menuitem" disabled={actions.busy} onClick={run(actions.onUncollected)}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
         {active && !isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> Cancel order</button>}
-        {active && isPaymentLocked(order) && <p>Paid orders can't be cancelled.</p>}
+        {stage === "cooking" && isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCannotMake)}><CookingPot aria-hidden="true" /> Can't make this</button>}
+        {stage === "collect" && !order.bill_print_confirmed_at && !actions.canMarkUncollected && <p>No more actions for this order.</p>}
         {!order.bill_print_confirmed_at && !active && order.status !== "cancelled" && <p>No more actions for this order.</p>}
         {order.status === "cancelled" && <p>This order was cancelled.</p>}
       </div>}
@@ -119,7 +122,7 @@ function OrderTags({ order }: { order: Order }) {
 }
 
 export function OrderCard({ order, photoOf, selected, highlighted, onSelect, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; selected: boolean; highlighted: boolean; onSelect: () => void; actions: OrderActions }) {
-  const { stage, clock, collectClock, active, delayed, due, refundDue, deadline } = useOrderStage(order);
+  const { stage, clock, collectClock, active, delayed, due, refundDue, overdue, heldUntil } = useOrderStage(order);
   const items = order.lines.reduce((sum, line) => sum + line.qty, 0);
   const shown = order.lines.length > 4 ? order.lines.slice(0, 3) : order.lines;
   return (
@@ -136,7 +139,8 @@ export function OrderCard({ order, photoOf, selected, highlighted, onSelect, act
       </ul>
       <dl className="co-band">
         <div><dt data-no-translate className="co-band-name">{order.customer_name}</dt><dd data-no-translate>{order.counter || "Counter 1"}</dd></div>
-        {stage === "payment" && deadline ? <div><dt>Pay within</dt><dd role="timer" aria-live="off" className="co-clock is-due">{clock}</dd></div>
+        {stage === "payment" && heldUntil ? <div><dt>Held until</dt><dd data-no-translate>{heldUntil}</dd></div>
+          : stage === "cooking" && overdue ? <div><dt>Time is up</dt><dd className="is-due">Is it ready?</dd></div>
           : stage === "cooking" ? <div><dt>Ready in</dt><dd role="timer" aria-live="off" className="co-clock">{delayed > 0 && <small>+{delayed} min</small>}{clock}</dd></div>
           : stage === "collect" ? collectClock ? <div><dt>Collect within</dt><dd role="timer" aria-live="off" className="co-clock">{collectClock}</dd></div> : <div><dt>Status</dt><dd className="is-due">Late</dd></div>
           : <div><dt>Payment</dt><dd>{paymentText(order)}</dd></div>}
@@ -147,7 +151,8 @@ export function OrderCard({ order, photoOf, selected, highlighted, onSelect, act
           : stage === "payment" ? <button type="button" disabled={actions.busy} onClick={actions.onConfirmPayment} className="co-outline is-confirm"><Check aria-hidden="true" /><span>Confirm Payment</span></button>
           : active ? <div className="co-order-buttons">
           {!order.bill_print_confirmed_at && <button type="button" disabled={actions.printing || actions.busy} onClick={actions.onPrint} className="co-outline is-print" title="Print Bill"><Printer aria-hidden="true" /><span>Print Bill</span></button>}
-          <button type="button" disabled={actions.busy} onClick={actions.onCollected} className="co-outline is-green" aria-label="Mark Collected" title="Mark Collected"><Check aria-hidden="true" /><span>Collected</span></button>
+          {stage === "cooking" ? <button type="button" disabled={actions.busy} onClick={actions.onReady} className="co-outline is-confirm"><BellRing aria-hidden="true" /><span>Ready</span></button>
+            : <button type="button" disabled={actions.busy} onClick={actions.onCollected} className="co-outline is-green" aria-label="Mark Collected" title="Mark Collected"><Check aria-hidden="true" /><span>Collected</span></button>}
         </div> : stage === "cancelled" ? <span className="co-outline is-red"><X aria-hidden="true" /> Cancelled</span> : stage === "uncollected" ? <span className="co-outline is-red"><PackageX aria-hidden="true" /> Uncollected</span> : <span className="co-outline is-green"><Check aria-hidden="true" /> Completed</span>}
       </footer>
     </article>
@@ -196,12 +201,12 @@ function CollectedBy({ orderId }: { orderId: string }) {
 }
 
 function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; actions: OrderActions }) {
-  const { stage, clock, collectClock, active, due, delayed, refundDue, deadline } = useOrderStage(order);
+  const { stage, clock, collectClock, active, due, delayed, refundDue, overdue, heldUntil } = useOrderStage(order);
   const printed = !!order.bill_print_confirmed_at;
   return <>
-    <p className="co-track-headline">{stage === "collect" && !collectClock ? "The customer is late to collect" : HEADLINE[stage]}</p>
+    <p className="co-track-headline">{stage === "cooking" && overdue ? "The time is up. Is it ready?" : stage === "collect" && !collectClock ? "The customer is late to collect" : HEADLINE[stage]}</p>
     <ol className="co-timeline" data-stage={stage}>
-      <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "payment" && deadline ? <><span>Pay within</span> <span data-no-translate>{clock}</span></> : stage === "cooking" ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : collectClock ? <><span>Collect within</span> <span data-no-translate>{collectClock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
+      <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "payment" && heldUntil ? <><span>Held until</span> <span data-no-translate>{heldUntil}</span></> : stage === "cooking" && !overdue ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : collectClock ? <><span>Collect within</span> <span data-no-translate>{collectClock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
       {order.payment_method === "counter" && <li className={cn(isPaymentLocked(order) && "is-done")}><i aria-hidden="true" /><span>{isPaymentLocked(order) ? "Payment confirmed" : "Payment not confirmed"}</span></li>}
       <li className={cn(printed && "is-done")}><i aria-hidden="true" /><span>{printed ? "Bill printed" : "Bill not printed"}</span></li>
       <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "uncollected" ? "Uncollected" : stage === "completed" ? "Collected" : "Awaiting Collection"}{order.status === "collected" && <CollectedBy orderId={order.id} />}</span></li>
@@ -220,13 +225,53 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
       <p className="co-track-note">HUNGRY Z approved a refund. Give the customer the money, then confirm it here.</p>
       <button type="button" className="co-primary" disabled={actions.busy} onClick={actions.onRefundGiven}><Banknote aria-hidden="true" /> <span>Refund given</span> <span data-no-translate>{rupees(order.total)}</span></button>
     </div> : stage === "payment" ? <div className="co-track-actions">
-      <p className="co-track-note">Take the payment first. Preparation starts and staff see the order when you confirm it.</p>
+      <p className="co-track-note">Take the payment first. Preparation starts when you confirm it.</p>
       <button type="button" className="co-primary" disabled={actions.busy} onClick={actions.onConfirmPayment}><Check aria-hidden="true" /> <span>Confirm Payment</span> <span data-no-translate>{rupees(order.total)}</span></button>
       <button type="button" className="co-secondary" disabled={actions.busy} onClick={actions.onCancel}><X aria-hidden="true" /> Cancel order</button>
     </div> : active && <div className="co-track-actions">
-      {!printed && <button type="button" className="co-primary" disabled={actions.printing || actions.busy} onClick={actions.onPrint}><Printer aria-hidden="true" /> Print Bill</button>}
-      <button type="button" className={printed ? "co-primary" : "co-secondary"} disabled={actions.busy} onClick={actions.onCollected}><Check aria-hidden="true" /> Mark Collected</button>
+      {stage === "cooking" && <button type="button" className="co-primary" disabled={actions.busy} onClick={actions.onReady}><BellRing aria-hidden="true" /> Ready</button>}
+      {!printed && <button type="button" className="co-secondary" disabled={actions.printing || actions.busy} onClick={actions.onPrint}><Printer aria-hidden="true" /> Print Bill</button>}
+      <button type="button" className={stage === "collect" ? "co-primary" : "co-secondary"} disabled={actions.busy} onClick={actions.onCollected}><Check aria-hidden="true" /> Mark Collected</button>
+      {stage === "cooking" && isPaymentLocked(order) && <button type="button" className="co-secondary is-danger" disabled={actions.busy} onClick={actions.onCannotMake}><CookingPot aria-hidden="true" /> Can't make this</button>}
       {actions.canMarkUncollected && <button type="button" className="co-secondary" disabled={actions.busy} onClick={actions.onUncollected}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
     </div>}
   </>;
+}
+
+/** Ends a paid order the canteen can't make. The dishes that ran out are taken off the menu, and an admin approves the refund. */
+export function CannotMakeDialog({ order, onClose, onConfirm }: { order: Order; onClose: () => void; onConfirm: (soldOut: string[]) => Promise<void> }) {
+  const title = useId();
+  const dishes = [...new Map(order.lines.filter((line) => line.id).map((line) => [line.id!, line.name])).entries()];
+  const [soldOut, setSoldOut] = useState<string[]>(() => dishes.length === 1 ? [dishes[0]![0]] : []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const sending = useRef(false);
+  useEffect(() => {
+    const esc = (event: KeyboardEvent) => { if (event.key === "Escape" && !sending.current) onClose(); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [onClose]);
+  async function confirm() {
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    setError("");
+    try { await onConfirm(soldOut); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Something went wrong. Please try again."); }
+    finally { sending.current = false; setBusy(false); }
+  }
+  return (
+    <div className="co-modal" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <section className="co-card co-staff-issued is-left" role="dialog" aria-modal="true" aria-labelledby={title}>
+        <header><h2 id={title}>Can't make this order?</h2><button type="button" className="co-round" aria-label="Close" disabled={busy} onClick={onClose}><X aria-hidden="true" /></button></header>
+        <p><b data-no-translate>{order.customer_name}</b> · <span data-no-translate>{order.order_number}</span> · <span data-no-translate>{rupees(order.total)}</span></p>
+        {dishes.length > 0 && <fieldset className="co-sold-out"><legend>Which dishes ran out?</legend>
+          {dishes.map(([id, name]) => <label key={id}><input type="checkbox" checked={soldOut.includes(id)} disabled={busy} onChange={(event) => setSoldOut((now) => event.target.checked ? [...now, id] : now.filter((other) => other !== id))} /><span data-no-translate>{name}</span></label>)}
+        </fieldset>}
+        <p>The whole order is cancelled and the customer is told. HUNGRY Z approves the refund. Ticked dishes are marked sold out until you turn them on again.</p>
+        {error && <p role="alert">{error}</p>}
+        <button type="button" className="co-primary" disabled={busy} onClick={() => void confirm()}>{busy ? "Please wait…" : "Cancel order and ask for refund"}</button>
+      </section>
+    </div>
+  );
 }

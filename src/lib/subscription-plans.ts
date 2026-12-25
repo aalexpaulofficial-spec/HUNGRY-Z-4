@@ -16,6 +16,8 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
   { id: "yearly", name: "Yearly", price: 1499, days: 0, months: 12, active: true },
 ];
 
+/** What the website promises. The database holds the real number (business_settings.free_orders). */
+export const FREE_ORDERS = 3;
 export const SUBSCRIPTION_NEEDED = "You need an active subscription to place an order.";
 export const isSubscriptionNeeded = (message: string | null | undefined) => message === SUBSCRIPTION_NEEDED;
 

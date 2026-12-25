@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Ban, Check, ChevronDown, Copy, History, KeyRound, Mail, Pencil, Power, Store, UserPlus, Users, X } from "lucide-react";
+import { Ban, Banknote, Check, ChevronDown, Copy, History, KeyRound, Mail, Pencil, Power, Store, UserPlus, Users, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { STAFF_ACTIONS, STAFF_STATUS_LABELS, counterKey, sameCounter, type StaffAccount, type StaffActivity, type StaffCollection, type StaffStatus } from "@/lib/canteen-staff";
 import { confirmInLanguage } from "@/lib/dashboard-language";
-import { createStaff, resetStaffCode, setStaffStatus, updateStaff } from "@/lib/staff.functions";
+import { createStaff, resetStaffCode, setStaffPayments, setStaffStatus, updateStaff } from "@/lib/staff.functions";
 import { orderTime } from "@/components/canteen/OrderBoard";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +45,7 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
   const update = useServerFn(updateStaff);
   const change = useServerFn(setStaffStatus);
   const reset = useServerFn(resetStaffCode);
+  const payments = useServerFn(setStaffPayments);
   const [staff, setStaff] = useState<StaffAccount[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -54,7 +55,7 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
   const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from("canteen_staff" as never).select("id,canteen_id,staff_code,full_name,email,counter,status,must_change_code,last_sign_in_at,created_at").eq("canteen_id", canteenId).order("created_at", { ascending: false });
+    const { data, error } = await supabase.from("canteen_staff" as never).select("id,canteen_id,staff_code,full_name,email,counter,status,must_change_code,last_sign_in_at,created_at,can_take_payments").eq("canteen_id", canteenId).order("created_at", { ascending: false });
     setFailed(!!error);
     if (!error) setStaff(data as unknown as StaffAccount[]);
   }, [canteenId]);
@@ -83,6 +84,13 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
     void run(member.id, async () => {
       await change({ data: { id: member.id, status } });
       return status === "active" ? `${member.full_name} can log in again.` : status === "inactive" ? `${member.full_name} was deactivated and logged out.` : `Access for ${member.full_name} was revoked.`;
+    });
+  }
+  function setPayments(member: StaffAccount, allowed: boolean) {
+    if (allowed && !confirmInLanguage(`Allow ${member.full_name} to confirm Pay at Counter payments? They then see unpaid orders of their counter and confirm that they took the money.`)) return;
+    void run(member.id, async () => {
+      await payments({ data: { id: member.id, allowed } });
+      return allowed ? `${member.full_name} can now confirm payments.` : `${member.full_name} can no longer confirm payments.`;
     });
   }
   function resetCode(member: StaffAccount) {
@@ -127,6 +135,7 @@ export function StaffPanel({ canteenId, counters, search }: { canteenId: string;
               <div className="is-wide"><dt>Email</dt><dd data-no-translate>{member.email.split("@")[0]}<wbr />@{member.email.split("@")[1]}</dd></div>
             </dl>
             {member.status === "active" && counters.length > 0 && !counters.some((name) => sameCounter(name, member.counter)) && <p className="co-staff-hint">No dish on your menu is served at this counter, so no orders arrive here.</p>}
+            {member.status !== "revoked" && <label className="co-staff-pay"><Banknote aria-hidden="true" /><span>Can confirm payments</span><input type="checkbox" role="switch" checked={!!member.can_take_payments} disabled={busy === member.id} onChange={(event) => setPayments(member, event.target.checked)} /></label>}
             {member.status !== "revoked" && <div className="co-staff-actions">
               <button type="button" className="co-outline" disabled={busy === member.id} onClick={() => { setNotice(null); setEditing(member); }}><Pencil aria-hidden="true" /> Edit</button>
               <button type="button" className="co-outline" disabled={busy === member.id} onClick={() => resetCode(member)}><KeyRound aria-hidden="true" /> Reset code</button>

@@ -72,10 +72,10 @@ export function SubscriptionsPanel({ version, onRefund }: { version: number; onR
       <div className="ad-list">
         <section className="ad-card">
           <header>
-            <div><h3>Subscription needed to order</h3><p>{!data.settings ? "This setting could not be loaded, so it cannot be changed right now." : on ? "On. Only customers with an active plan can place new orders, online or at the counter." : "Off. Everyone can order. Switch this on when you are ready to start selling plans."}</p></div>
+            <div><h3>Subscription needed to order</h3><p>{!data.settings ? "This setting could not be loaded, so it cannot be changed right now." : on ? "On. Each customer's first 3 orders are free. After that they need an active plan, online or at the counter." : "Off. Everyone can order. Switch this on when you are ready to start selling plans."}</p></div>
             <button type="button" role="switch" aria-checked={on} aria-label="Subscription needed to order" disabled={busy || !data.settings} className="ad-switch" onClick={() => setAsk({
               title: on ? "Let everyone order?" : "Require a subscription to order?",
-              text: on ? "Customers will be able to order without a plan. Plans already bought keep running and are not refunded." : "From now on, customers without an active plan cannot place new orders. Orders already placed are not affected.",
+              text: on ? "Customers will be able to order without a plan. Plans already bought keep running and are not refunded." : "From now on, customers without an active plan can place only their first 3 orders. Orders already placed are not affected.",
               confirm: on ? "Switch off" : "Switch on",
               run: async () => { await act(() => require({ data: { required: !on } }), on ? "Everyone can order now." : "A subscription is now needed to order."); },
             })}><i /></button>

@@ -31,7 +31,7 @@ beforeAll(async () => {
   await q(`INSERT INTO user_roles(user_id,role) VALUES ($1,'admin')`, [admin]);
   canteen = (await q(`INSERT INTO canteens (code,name,university_name,campus_location,contact_email,owner_user_id) VALUES ('ABC1234','Main','Uni','Block A','o@x.com',$1) RETURNING id`, [owner]))[0].id;
 }, 120_000);
-beforeEach(async () => { await db.exec(`RESET ROLE; DELETE FROM subscriptions; DELETE FROM notifications; DELETE FROM operating_expenses; DELETE FROM canteen_settlements; DELETE FROM payments; UPDATE business_settings SET subscription_required = true, gst_registered = false, gstin = '';`); });
+beforeEach(async () => { await db.exec(`RESET ROLE; DELETE FROM subscriptions; DELETE FROM notifications; DELETE FROM operating_expenses; DELETE FROM canteen_settlements; DELETE FROM payments; UPDATE business_settings SET free_orders = 0, subscription_required = true, gst_registered = false, gstin = '';`); });
 
 describe("the order rule", () => {
   it("starts switched off, so deploying cannot stop orders", () => {

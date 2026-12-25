@@ -42,10 +42,10 @@ beforeEach(async () => {
 });
 
 describe("a Pay at Counter order", () => {
-  it("waits for its payment: no countdown, no pickup code, 10 minutes to pay, stock reserved", async () => {
+  it("waits for its payment: no countdown, no pickup code, held for 30 minutes, stock reserved", async () => {
     const o = await read(await place());
     expect(o).toMatchObject({ status: "pending_payment", payment_status: "unpaid", pickup_code: "", preparing_started_at: null, paid_at: null, counter: "Counter 2", total: 100 });
-    expect(new Date(o.payment_due_at).getTime() - new Date(o.created_at).getTime()).toBe(600_000);
+    expect(new Date(o.payment_due_at).getTime() - new Date(o.created_at).getTime()).toBe(1_800_000);
     expect(await stock()).toBe(8);
     expect((await notices(customer)).map((n) => n.title)).toEqual(["Pay at the counter"]);
     expect((await notices(customer))[0].body).toContain("₹100");
@@ -72,7 +72,7 @@ describe("a Pay at Counter order", () => {
     expect(mine[1].body).toContain("7788");
     expect(await q(`SELECT 1 FROM admin_activity WHERE title='Counter payment confirmed'`)).toHaveLength(1);
   });
-  it("is cancelled after 10 minutes, returns stock and coupon, tells the customer once and records no money", async () => {
+  it("is cancelled when its time is over, returns stock and coupon, tells the customer once and records no money", async () => {
     const [c] = await q(`INSERT INTO coupons (code,description,discount_type,discount_value) VALUES ('TEN${seq}','Ten','flat',10) RETURNING id`);
     const id = await place({ coupon: c.id });
     expect((await q(`SELECT status FROM coupon_redemptions`))[0].status).toBe("reserved");
@@ -86,7 +86,7 @@ describe("a Pay at Counter order", () => {
     expect((await q(`SELECT status FROM coupon_redemptions`))[0].status).toBe("released");
     const last = (await notices(customer)).filter((n) => n.title === "Unpaid order cancelled");
     expect(last).toHaveLength(1);
-    expect(last[0].body).toContain("within 10 minutes");
+    expect(last[0].body).toContain("not paid at the counter in time");
     expect((await report()).food.counter).toBe(0);
   });
   it("never ends up both paid and cancelled, whichever comes first", async () => {
@@ -123,7 +123,7 @@ describe("a Pay at Counter order", () => {
     }
   });
   it("needs a subscription like an online order, when one is required", async () => {
-    await q(`UPDATE business_settings SET subscription_required = true`);
+    await q(`UPDATE business_settings SET subscription_required = true, free_orders = 0`);
     await expect(place()).rejects.toThrow(/subscription_required/);
     await expect(place({ method: "razorpay" })).rejects.toThrow(/subscription_required/);
     expect(await stock()).toBe(10);
@@ -141,6 +141,8 @@ describe("the four combinations", () => {
       expect(await read(id)).toMatchObject({ status: "placed", payment_status: "paid" });
       await q(`UPDATE orders SET preparing_started_at = now() - interval '16 minutes' WHERE id=$1`, [id]);
       await q(`SELECT hungry_mark_due_orders_ready()`);
+      expect((await read(id)).status).toBe("placed"); // the estimate alone never makes it ready
+      await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
       await q(`UPDATE orders SET ready_at = now() - interval '11 minutes' WHERE id=$1`, [id]);
       for (let i = 0; i < 2; i++) await q(`SELECT hungry_send_pickup_reminders()`);
       await q(`UPDATE orders SET status='collected' WHERE id=$1`, [id]);

@@ -33,19 +33,27 @@ export async function subscribedUntil(userId: string): Promise<string | null> {
   return data ?? null;
 }
 
+/** Orders this customer can still place without a plan. The database decides again for every order. */
+async function freeOrdersLeft(userId: string): Promise<number> {
+  const { data, error } = await db.rpc("hungry_free_orders_left", { p_user: userId });
+  if (error) console.error("[subscriptions] free orders:", error.message);
+  return error ? 0 : Number(data ?? 0);
+}
+
 /** Everything the customer's subscription page shows. */
 export async function readSubscription(userId: string) {
   const { data: open } = await db.from("subscriptions").select("*").eq("user_id", userId).eq("status", "created")
     .not("razorpay_order_id", "is", null).gt("created_at", new Date(Date.now() - 24 * 60 * 60_000).toISOString()).order("created_at", { ascending: false }).limit(3) as Result<Subscription[] | null>;
   // Finds a payment whose confirmation never reached us, for example when the phone closed the app.
   await Promise.all((open ?? []).map((s) => syncSubscription(s).catch((e) => console.error("[subscriptions] could not check", s.id, e instanceof Error ? e.message : e))));
-  const [{ required, plans }, until, history, seller] = await Promise.all([
+  const [{ required, plans }, until, freeLeft, history, seller] = await Promise.all([
     readPlans(),
     subscribedUntil(userId),
+    freeOrdersLeft(userId),
     db.from("subscriptions").select(COLUMNS).eq("user_id", userId).neq("status", "created").order("paid_at", { ascending: false }).limit(50) as PromiseLike<Result<SubscriptionRow[] | null>>,
     readSeller(),
   ]);
-  return { required, plans, until, history: history.data ?? [], seller };
+  return { required, plans, until, freeLeft, history: history.data ?? [], seller };
 }
 
 async function readSeller(): Promise<SubscriptionSeller> {

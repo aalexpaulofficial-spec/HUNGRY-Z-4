@@ -75,10 +75,10 @@ export function refundStage(r: { status: string; razorpay_refund_id?: string | n
 }
 
 /** What the customer reads under a refund's status. Owed: the payment came in after the order was cancelled. */
-export function refundMessage(status: string, owed = false, atCounter = false): string {
+export function refundMessage(status: string, owed: boolean | "canteen_cancelled" = false, atCounter = false): string {
   if (atCounter && status !== "requested" && status !== "rejected")
     return status === "processed" ? "The canteen has given your money back at the counter." : "Your refund is approved. Collect the money at the canteen counter. Show your Order ID.";
-  if (status === "requested") return owed ? "Your payment arrived after this order was cancelled. Our team will approve its refund. You don't need to do anything." : "We are reviewing your request. We'll tell you the decision here and by email.";
+  if (status === "requested") return owed === "canteen_cancelled" ? "Sorry, the canteen could not make this order. Our team will approve your refund. You don't need to do anything." : owed ? "Your payment arrived after this order was cancelled. Our team will approve its refund. You don't need to do anything." : "We are reviewing your request. We'll tell you the decision here and by email.";
   if (status === "approved") return "Your refund is approved. Our team is processing it through Razorpay.";
   if (status === "initiated" || status === "processing") return "Your refund is with Razorpay. We aim to complete it within 1–5 business days. Your bank and Razorpay can take longer.";
   if (status === "processed") return "Razorpay has confirmed your refund. Your bank may take a little longer to show it.";
@@ -107,9 +107,10 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
 
 /**
  * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
- * starts when an order is paid, and the database switches it to "ready" (time to collect) when the countdown ends.
- * The canteen only ever confirms a counter payment, marks an order collected, cancels one that is not paid yet, or
- * marks a ready order uncollected after closing time. The database does the last one by itself if the canteen forgets.
+ * starts when an order is paid and is only an estimate: the owner or staff tap Ready (its own function, not a transition
+ * here). If nobody does, the database reminds the owner and moves the order on 15 minutes after the estimate.
+ * The canteen marks an order collected, cancels one that is not paid yet, or marks a ready order uncollected after closing
+ * time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
  * Printing never changes status.
  */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
@@ -153,9 +154,9 @@ export function orderCountdownEnd(o: { status: string; preparing_started_at?: st
 export const COLLECT_SECONDS = 600;
 /** Seconds left to collect food that is ready, 0 when the customer is late, or null while it is not ready. */
 export function collectSecondsLeft(o: { status: string; ready_at?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null }, now = Date.now()): number | null {
-  const end = orderCountdownEnd(o);
-  if (o.status !== "ready" && !(["placed", "preparing"].includes(o.status) && end !== null && end <= now)) return null;
-  const ready = o.status === "ready" && o.ready_at ? Date.parse(o.ready_at) : end;
+  // Only the kitchen says that food is ready. An estimate that is over says nothing about the food.
+  if (o.status !== "ready") return null;
+  const ready = o.ready_at ? Date.parse(o.ready_at) : orderCountdownEnd(o);
   return ready === null || !Number.isFinite(ready) ? 0 : Math.min(COLLECT_SECONDS, Math.max(0, Math.ceil(COLLECT_SECONDS - (now - ready) / 1000)));
 }
 /** Minutes and seconds, as shown on every countdown. */
@@ -192,6 +193,7 @@ const SQL_ERRORS: Record<string, string> = {
   not_counter_order: "This order is paid online, not at the counter.",
   order_closed: "This order was already cancelled, so its payment can't be confirmed. Ask the customer to order again.",
   payment_needed: "Confirm the counter payment first.",
+  not_preparing: "This order was just updated. Refresh and try again.",
 };
 
 /** Turns a database rule violation ("HUNGRY:code") into a friendly message. */
@@ -201,14 +203,21 @@ export function friendlyOrderError(message: string | undefined | null): string |
 }
 
 /** Unpaid online orders are cancelled this long after they were placed. The database enforces the same limit. */
-export const ONLINE_PAYMENT_SECONDS = 60;
+export const ONLINE_PAYMENT_SECONDS = 300;
 export function paymentSecondsLeft(createdAt: string, now = Date.now()) {
   return Math.max(0, Math.ceil(ONLINE_PAYMENT_SECONDS - (now - new Date(createdAt).getTime()) / 1000));
 }
 
-/** A counter order is cancelled this long after it was placed unless the canteen confirms the payment. */
-export const COUNTER_PAYMENT_SECONDS = 600;
+/** A counter order is held this long, or until the canteen closes. The database sets the exact time in payment_due_at. */
+export const COUNTER_PAYMENT_SECONDS = 1800;
 export function counterSecondsLeft(o: { created_at: string; payment_due_at?: string | null }, now = Date.now()) {
   const due = o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
   return Math.max(0, Math.ceil((due - now) / 1000));
+}
+
+/** The 4 digits a customer shows to collect an order. */
+export function newPickupCode() {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return String(1000 + (a[0]! % 9000));
 }

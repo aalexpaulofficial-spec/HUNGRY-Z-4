@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronLeft, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { AuthFrame } from "@/components/foodexa/UserKit";
+import { SecondStep, secondStepNeeded } from "@/components/admin/SecondStep";
 
 const RESET_REDIRECT_URL = "https://hungryz.in/reset-password";
 const NO_ACCESS = "Your password is correct, but this account does not have the Admin role yet. Run the admin role SQL in Supabase, then log in again.";
@@ -14,7 +15,8 @@ function signInMessage(error: { code?: string | undefined; status?: number | und
 }
 
 /** Signs in with Supabase Authentication; only accounts holding the database admin role get through. */
-export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promise<void>; initialError?: string }) {
+export function AdminLogin({ onDone, initialError = "", codeNeeded = false }: { onDone: () => Promise<void>; initialError?: string; /** Already signed in with the password, but not yet with the app's code. */ codeNeeded?: boolean }) {
+  const [step, setStep] = useState<"code" | "setup" | null>(codeNeeded ? "code" : null);
   const [mode, setMode] = useState<"login" | "reset">("login");
   const [err, setErr] = useState(initialError);
   const [rejected, setRejected] = useState(false);
@@ -44,12 +46,16 @@ export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promis
         setRejected(true);
         throw new Error(signInMessage(error));
       }
+      // With an authenticator app, the database answers "not an admin" until its code is given too.
+      const next = await secondStepNeeded();
+      if (next === "code") return setStep("code");
       const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", { _user_id: data.user.id, _role: "admin" });
       if (roleError || !isAdmin) {
         // Don't leave a non-admin signed in from the admin page.
         await supabase.auth.signOut({ scope: "local" });
         throw new Error(roleError ? "Could not verify your Admin role in Supabase. Please try again." : NO_ACCESS);
       }
+      if (next === "setup") return setStep("setup");
       await onDone();
     } catch (cause) {
       setErr(cause instanceof Error ? cause.message : "Sign-in is unavailable right now. Please try again.");
@@ -60,6 +66,7 @@ export function AdminLogin({ onDone, initialError = "" }: { onDone: () => Promis
 
   const switchTo = (next: "login" | "reset") => { setMode(next); setErr(""); setRejected(false); setSent(false); };
   const login = mode === "login";
+  if (step) return <SecondStep key={step} step={step} onDone={onDone} onCancel={() => { setStep(null); setErr(""); void supabase.auth.signOut({ scope: "local" }); }} />;
   return (
     <AuthFrame
       headline={["Admin", "Access"]}
