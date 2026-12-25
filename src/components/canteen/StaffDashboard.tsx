@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { Banknote, BellRing, CalendarDays, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, ScanLine, Search, ShoppingBag, Store, UtensilsCrossed, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { NotificationBell } from "@/components/foodexa/NotificationBell";
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { StaffCodeForm } from "@/components/canteen/StaffAuth";
@@ -216,6 +217,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         <span className="co-staff-brand"><img src="/HUNGRY%20Z%20CANTEEN%20DAHSBOARD%20LOGO.png" alt="" /><span><strong>HUNGRY Z</strong><small>Staff Dashboard</small></span></span>
         <div className="co-header-actions">
           <LanguageMenu language={language} onChange={onLanguageChange} />
+          <div className="co-bell"><NotificationBell userId={staff.userId} language={language} /></div>
           <ThemeToggle scope="canteen" className="co-round" />
           <div className="co-profile" ref={menuRef}>
             <button type="button" className="co-profile-button" aria-label="Staff account" aria-haspopup="true" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}><span className="co-avatar is-live" aria-hidden="true">{(staff.name[0] ?? "S").toUpperCase()}</span><span className="co-profile-name"><strong data-no-translate>{staff.name}</strong><small>Canteen staff</small></span></button>

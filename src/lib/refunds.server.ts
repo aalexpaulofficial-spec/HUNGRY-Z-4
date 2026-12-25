@@ -35,6 +35,8 @@ const ERRORS: Record<string, string> = {
   refund_locked: "This refund has already been decided.",
   not_preparing: "This order was just updated. Refresh and try again.",
   payment_needed: "This order is not paid, so you can simply cancel it.",
+  food_is_ready: "Good news: your food is ready. Please collect it at the counter.",
+  not_late_yet: "Your food still has a few minutes. You can choose when the time is over.",
 };
 const code = (message: string) => /HUNGRY:([a-z_]+)/.exec(message)?.[1] ?? "";
 const fail = (error: { message: string }, otherwise: string) => {
@@ -119,6 +121,22 @@ export async function cannotMakeOrder(orderId: string, ownerId: string, soldOut:
   await tell(refund, "refund_requested");
   const { reference } = await describe(refund).catch(() => ({ reference: refund.id }));
   await raiseAlert({ key: `refund-owed:${refund.id}`, category: "refunds", title: "A payment is waiting for your refund approval", detail: `${reference}, ₹${refund.amount}. ${refund.reason}. Approve it in Admin > Refunds.` });
+}
+
+/** The food is late and the customer cancels. The database ends the order and opens the usual refund request together, or does neither. */
+export async function cancelLateOrder(orderId: string, userId: string) {
+  const { data: id, error } = await db.rpc("hungry_cancel_late_order", { p_order: orderId, p_user: userId });
+  if (error) throw fail(error, "Could not cancel this order. Please try again.");
+  const refund = await read(id as string);
+  if (!refund) return;
+  await tell(refund, "refund_requested");
+  await emailAdminAbout("refund", refund.id);
+}
+
+export async function keepWaiting(orderId: string, userId: string) {
+  const { data, error } = await db.rpc("hungry_keep_waiting", { p_order: orderId, p_user: userId });
+  if (error) throw fail(error, "Could not save your choice. Please try again.");
+  return data as string;
 }
 
 /** A customer's own request from the app. Our records supply the payment and amount; nothing from the browser is trusted. */

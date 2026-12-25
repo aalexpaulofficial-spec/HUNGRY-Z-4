@@ -31,7 +31,7 @@ import { StaffDashboard } from "@/components/canteen/StaffDashboard";
 import { StaffPanel, UnstaffedCounters } from "@/components/canteen/StaffPanel";
 import { staffCodeProblem, type StaffAccess } from "@/lib/canteen-staff";
 
-const staff: StaffAccess = { status: "ok", staffId: "s1", staffCode: "KP4RW7T", name: "Ravi", counter: "Counter 1", canteenId: "c1", canteenName: "South Canteen", universityName: "Uni", takesPayments: false };
+const staff: StaffAccess = { status: "ok", staffId: "s1", userId: "u1", staffCode: "KP4RW7T", name: "Ravi", counter: "Counter 1", canteenId: "c1", canteenName: "South Canteen", universityName: "Uni", takesPayments: false };
 const order = { id: "11111111-1111-4111-8111-111111111111", order_number: "HG-AB5", customer_name: "Asha", lines: [{ name: "Dosa", qty: 2, price: 60 }], total: 120, counter: "Counter 1", status: "ready", created_at: new Date().toISOString(), order_type: "dine_in", payment_method: "razorpay", payment_status: "paid", preparing_started_at: null, prep_minutes: 10, prep_delay_minutes: null, bill_print_confirmed_at: null, completion_workflow: null, food_received_confirmed_at: null };
 const access = vi.fn();
 const board = (more: Partial<StaffAccess> = {}) => render(<StaffDashboard staff={{ ...staff, ...more }} language="en" onLanguageChange={() => {}} onSignOut={() => {}} onAccessChange={access} />);

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fullDatabase } from "./full-database";
 
+const latest = () => readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0059_late_food_choice.sql"), "utf8");
 let db: PGlite, customer = "", owner = "", stranger = "", admin = "", canteen = "", dosa = "", tea = "", seq = 0;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const q = async (sql: string, args: unknown[] = []) => (await db.query<any>(sql, args)).rows;
@@ -115,28 +116,80 @@ describe("Ready", () => {
     expect((await notes(customer)).filter((n) => n.title === "Time to collect your order")).toHaveLength(2);
     expect(await fails(`SELECT hungry_mark_order_ready($1,$2)`, [await place("counter"), owner])).toContain("not_preparing");
   });
-  it("is not claimed when the time is over: the owner is reminded twice, and only 5 minutes later it moves on", async () => {
-    const id = await paidOrder();
-    const started = (minutes: number) => q(`UPDATE orders SET preparing_started_at = now() - make_interval(mins => $2) WHERE id=$1`, [id, minutes]);
-    await started(12);
-    for (let i = 0; i < 2; i++) expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(0);
-    expect((await read(id)).status).not.toBe("ready");
-    expect((await q(`SELECT title FROM notifications WHERE recipient_user_id=$1 AND title='Is this order ready?'`, [owner])).length).toBeLessThanOrEqual(2);
-    // More time counts from now, also when the estimate is already over.
-    expect(Number((await q(`SELECT hungry_delay_order($1,$2,5) AS n`, [id, owner]))[0].n)).toBeGreaterThanOrEqual(7);
-    await started(60);
-    expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(1);
-    expect(await read(id)).toMatchObject({ status: "ready", ready_by: null });
-    expect((await notes(customer)).at(-1)).toMatchObject({ title: "Your order should be ready", body: expect.stringContaining("If your food is not there, ask for a refund") });
-    expect(await q(`SELECT id FROM admin_activity WHERE dedupe_key=$1`, ["ready-not-tapped:" + id])).toHaveLength(1);
+  it("is never claimed by the clock: the owner and the counter's staff are reminded, and the customer is told", async () => {
+    const w = await worker(), other = await worker("Counter 2"), id = await paidOrder();
+    await late(id, 1);
+    for (let i = 0; i < 2; i++) await due();
+    expect(await titles(owner, "Is this order ready?")).toBe(1);
+    expect(await titles(w.user, "Is this order ready?")).toBe(1);
+    expect(await titles(other.user, "Is this order ready?")).toBe(0);
+    expect(await titles(customer, "Your food is taking a little longer")).toBe(1);
+    await late(id, 5); await due();
+    expect([await titles(owner, "A customer is waiting"), await titles(w.user, "A customer is waiting")]).toEqual([1, 1]);
+    await late(id, 600); await due();
+    expect(await read(id)).toMatchObject({ status: "placed", ready_by: null, payment_status: "paid" });
   });
-  it("reminds the owner again after 2 minutes, and waits the full 5", async () => {
-    const id = await paidOrder(), titles = async () => (await notes(owner)).map((n) => n.title).filter((t) => t !== "New order" && t !== "New Pay at Counter order");
-    const late = (seconds: number) => q(`UPDATE orders SET preparing_started_at = now() - make_interval(mins => greatest(1, prep_minutes), secs => $2) WHERE id=$1`, [id, seconds]);
-    await late(130); await q(`SELECT hungry_mark_due_orders_ready()`); await q(`SELECT hungry_mark_due_orders_ready()`);
-    expect((await titles()).filter((t) => t === "A customer is waiting")).toHaveLength(1);
-    await late(290); expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(0);
-    await late(301); expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(1);
+});
+
+const late = (id: string, minutes: number) => q(`UPDATE orders SET preparing_started_at = now() - make_interval(mins => greatest(1, prep_minutes) + prep_delay_minutes + $2, secs => 5) WHERE id=$1`, [id, minutes]);
+const due = async () => (await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n;
+const titles = async (who: string, title: string) => (await notes(who)).filter((n) => n.title === title).length;
+const wait = `SELECT hungry_keep_waiting($1,$2) AS until`, cancel = `SELECT hungry_cancel_late_order($1,$2) AS refund`;
+
+describe("late food: the customer chooses", () => {
+  it("is offered only 10 minutes after the food time, and only to the customer", async () => {
+    const id = await paidOrder();
+    await late(id, 9);
+    expect(await due()).toBe(0);
+    for (const sql of [wait, cancel]) expect(await fails(sql, [id, customer])).toContain("not_late_yet");
+    await late(id, 10);
+    expect([await due(), await due()]).toEqual([1, 0]);
+    expect((await notes(customer)).at(-1)).toMatchObject({ title: "Sorry, your food is late", body: expect.stringContaining("continue waiting, or cancel it") });
+    expect(await q(`SELECT id FROM admin_activity WHERE dedupe_key=$1`, ["order-late:" + id])).toHaveLength(1);
+    for (const sql of [wait, cancel]) expect(await fails(sql, [id, stranger])).toContain("order_not_found");
+    expect((await read(id)).status).toBe("placed");
+  });
+  it("Continue Waiting gives 10 more minutes, reminds the canteen once, and keeps the right to cancel", async () => {
+    const id = await paidOrder();
+    await late(id, 11);
+    const first = (await q(wait, [id, customer]))[0].until;
+    expect((await q(wait, [id, customer]))[0].until).toEqual(first);
+    expect(new Date(first).getTime() - Date.now()).toBeGreaterThan(9 * 60_000);
+    expect(await titles(owner, "The customer is still waiting")).toBe(1);
+    // The canteen adds time: the customer may still cancel.
+    await q(`SELECT hungry_delay_order($1,$2,15)`, [id, owner]);
+    await q(cancel, [id, customer]);
+    expect((await read(id)).status).toBe("cancelled");
+  });
+  for (const method of ["razorpay", "counter"]) it(`Cancel ends a paid ${method} order together with a normal refund request for the full amount`, async () => {
+    const w = await worker(), id = await paidOrder(method);
+    await late(id, 12);
+    await q(cancel, [id, customer]);
+    expect(await read(id)).toMatchObject({ status: "cancelled", cancel_reason: "canteen_late", payment_status: "paid" });
+    const [r, ...more] = await q(`SELECT * FROM refunds WHERE order_id=$1`, [id]);
+    expect(more).toHaveLength(0);
+    expect(r).toMatchObject({ status: "requested", source: "request", requested_by: "customer", from_app: true, amount: (await read(id)).total });
+    expect([await titles(owner, "Order cancelled by the customer"), await titles(w.user, "Order cancelled by the customer")]).toEqual([1, 1]);
+    // Closed for everyone.
+    expect(await fails(cancel, [id, customer])).toContain("not_preparing");
+    expect(await fails(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner])).toContain("not_preparing");
+    expect(await fails(`SELECT hungry_staff_hand_over($1,$2,$3,'4185')`, [w.user, w.session, id])).toContain("order_closed");
+    // An admin decides, as with every request.
+    await q(`UPDATE refunds SET status='rejected', admin_note='Collected', decided_by=$2 WHERE id=$1`, [r.id, admin]);
+  });
+  it("uses the refund the customer already asked for", async () => {
+    const id = await paidOrder();
+    const first = (await q(`SELECT hungry_open_refund($1,NULL,'request','Too slow') AS id`, [id]))[0].id;
+    await late(id, 12);
+    expect((await q(cancel, [id, customer]))[0].refund).toBe(first);
+    expect(await q(`SELECT id FROM refunds WHERE order_id=$1`, [id])).toHaveLength(1);
+  });
+  it("is over the moment someone taps Ready, and other paid orders stay locked", async () => {
+    const id = await paidOrder(), other = await paidOrder();
+    await late(id, 12);
+    await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
+    for (const sql of [wait, cancel]) expect(await fails(sql, [id, customer])).toContain("food_is_ready");
+    expect(await fails(`UPDATE orders SET status='cancelled', cancel_reason='canteen_late' WHERE id=$1`, [other])).toContain("paid_order_locked");
   });
 });
 
@@ -151,6 +204,7 @@ describe("time to collect", () => {
       for (let i = 0; i < 2; i++) await db.exec(sql);
       expect(await current()).toBe(wanted);
     }
+    for (let i = 0; i < 2; i++) await db.exec(latest());
   });
   const close = async () => (await q(`SELECT hungry_close_late_orders() AS n`))[0].n;
   const remind = async () => (await q(`SELECT hungry_send_pickup_reminders() AS n`))[0].n;
@@ -172,19 +226,13 @@ describe("time to collect", () => {
     expect(await fails(`SELECT hungry_staff_hand_over($1,$2,$3,'4185')`, [w.user, w.session, id])).toContain("order_closed");
     expect(await fails(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner])).toContain("not_preparing");
   });
-  it("never closes a collected order, or one the canteen forgot to mark Ready", async () => {
+  it("never closes a collected order, or one that nobody marked Ready", async () => {
     const taken = await paidOrder(), forgotten = await paidOrder();
     await q(`SELECT hungry_mark_order_ready($1,$2)`, [taken, owner]);
     await left(taken, -1); await q(`UPDATE orders SET status='collected' WHERE id=$1`, [taken]);
-    await q(`UPDATE orders SET preparing_started_at = now() - interval '60 minutes' WHERE id=$1`, [forgotten]);
-    await q(`SELECT hungry_mark_due_orders_ready()`);
-    await q(`UPDATE orders SET ready_at = now() - interval '40 minutes' WHERE id=$1`, [forgotten]);
+    await late(forgotten, 60); await due();
     expect(await close()).toBe(0);
-    expect(await read(forgotten)).toMatchObject({ status: "ready", collect_by: null });
-    // The food was never made: the owner can still say so, and the refund is asked for.
-    await q(`SELECT hungry_cannot_make_order($1,$2,$3)`, [forgotten, owner, [dosa]]);
-    expect(await read(forgotten)).toMatchObject({ status: "cancelled", cancel_reason: "sold_out" });
-    expect(await q(`SELECT id FROM refunds WHERE order_id=$1`, [forgotten])).toHaveLength(1);
+    expect(await read(forgotten)).toMatchObject({ status: "placed", collect_by: null });
   });
   it("does not let the owner cancel food that was marked Ready", async () => {
     const id = await paidOrder();
@@ -271,6 +319,7 @@ describe("two-step admin login", () => {
 
 it("can be run again", async () => {
   await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0057_simpler_ordering.sql"), "utf8"));
+  await db.exec(latest());
   const [, ...rows] = [null, ...(await q(`SELECT prosrc FROM pg_proc WHERE proname='hz_notify_order_change'`))];
   expect(rows[0].prosrc.match(/We hold it until/g)).toHaveLength(1);
 });

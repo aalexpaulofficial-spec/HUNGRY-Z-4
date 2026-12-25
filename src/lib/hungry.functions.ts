@@ -2063,7 +2063,7 @@ export const getOwnOrderDetails = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: order } = await db
       .from("orders")
-      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes")
+      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes,ready_at,collect_by,late_since,wait_until")
       .eq("id", data.orderId)
       .eq("user_id", context.userId)
       .maybeSingle();
@@ -2157,6 +2157,17 @@ export const cancelPendingOrder = createServerFn({ method: "POST" })
     const { sendOrderStatusUpdate } = await import("@/lib/orders.server");
     const notifications = await sendOrderStatusUpdate(o.id, "cancelled");
     return { ok: true, notificationsSent: notifications.sent };
+  });
+
+/** Late food: the customer waits 10 more minutes, or cancels the paid order and asks for a full refund. The database checks that it is late. */
+export const chooseForLateOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), choice: z.enum(["wait", "cancel"]) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { cancelLateOrder, keepWaiting } = await import("@/lib/refunds.server");
+    if (data.choice === "wait") return { waitUntil: await keepWaiting(data.orderId, context.userId) };
+    await cancelLateOrder(data.orderId, context.userId);
+    return { waitUntil: null };
   });
 
 /* ---------------- Canteen owners ---------------- */
@@ -2271,8 +2282,8 @@ export const ownerDelayOrder = createServerFn({ method: "POST" })
   });
 
 /**
- * Does at once what the database job does every minute: reminds the owner of orders whose estimate is over, moves on the
- * ones nobody marked for 5 minutes more, and cancels counter orders that were not paid in time. Safe to call
+ * Does at once what the database job does every minute: reminds the canteen of orders whose estimate is over, gives
+ * the customer the choice to wait or cancel 10 minutes later, and cancels counter orders that were not paid in time. Safe to call
  * repeatedly from any signed-in user: it only touches orders whose time is really up.
  */
 export const syncDueOrders = createServerFn({ method: "POST" })

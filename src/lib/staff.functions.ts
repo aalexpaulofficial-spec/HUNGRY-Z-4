@@ -187,7 +187,7 @@ export const getStaffAccess = createServerFn({ method: "POST" })
     const { data: canteen, error: canteenError } = await db.from("canteens").select("name,university_name").eq("id", String(staff["canteen_id"])).maybeSingle();
     if (canteenError || !canteen) throw new Error("Could not check your staff access. Please try again.");
     return {
-      status: staff["must_change_code"] ? "change_code" : "ok", staffId: String(staff["id"]), staffCode: String(staff["staff_code"]), name: String(staff["full_name"]),
+      status: staff["must_change_code"] ? "change_code" : "ok", staffId: String(staff["id"]), userId: context.userId, staffCode: String(staff["staff_code"]), name: String(staff["full_name"]),
       counter: String(staff["counter"]), canteenId: String(staff["canteen_id"]), canteenName: canteen.name, universityName: canteen.university_name, takesPayments: staff["can_take_payments"] === true,
     };
   });

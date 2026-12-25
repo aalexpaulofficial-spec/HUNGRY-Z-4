@@ -108,7 +108,8 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
 /**
  * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
  * starts when an order is paid and is only an estimate: the owner or staff tap Ready (its own function, not a transition
- * here). If nobody does, the database reminds the owner and moves the order on 5 minutes after the estimate.
+ * here). If nobody does, the canteen is reminded and the order stays open: 10 minutes after the estimate the customer
+ * chooses to wait or to cancel and ask for a refund (lateFood).
  * The canteen marks an order collected, cancels one that is not paid yet, or marks a ready order uncollected after closing
  * time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
  * Printing never changes status.
@@ -161,6 +162,24 @@ export function collectSecondsLeft(o: { status: string; ready_at?: string | null
   if (o.status !== "ready") return null;
   const ready = o.ready_at ? Date.parse(o.ready_at) : orderCountdownEnd(o);
   return ready === null || !Number.isFinite(ready) ? 0 : Math.min(COLLECT_SECONDS, Math.max(0, Math.ceil(COLLECT_SECONDS - (now - ready) / 1000)));
+}
+/** Extra time after the estimate. When it is over too, the customer chooses to wait or to cancel. */
+export const LATE_SECONDS = 600;
+/**
+ * Paid food that nobody marked Ready, or null while nothing is late. "extra": the extra minutes are running. "choose": they are
+ * over. "waiting": the customer chose to wait longer. "more-time": the canteen added minutes after that. The customer may
+ * cancel in all of them except "extra". The database decides again (hz_late_order).
+ */
+export function lateFood(o: { status: string; payment_status?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null; late_since?: string | null; wait_until?: string | null }, now = Date.now()): { phase: "extra" | "choose" | "waiting" | "more-time"; left: number } | null {
+  if ((o.status !== "placed" && o.status !== "preparing") || o.payment_status !== "paid") return null;
+  const end = orderCountdownEnd(o);
+  if (end === null) return null;
+  const seconds = (until: number) => Math.max(0, Math.ceil((until - now) / 1000));
+  if (now < end) return o.late_since ? { phase: "more-time", left: seconds(end) } : null;
+  const wait = o.wait_until ? Date.parse(o.wait_until) : NaN;
+  if (wait > now) return { phase: "waiting", left: Math.min(LATE_SECONDS, seconds(wait)) };
+  const left = seconds(end + LATE_SECONDS * 1000);
+  return o.late_since || !left ? { phase: "choose", left: 0 } : { phase: "extra", left };
 }
 /** Minutes and seconds, as shown on every countdown. */
 export const clockText = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;

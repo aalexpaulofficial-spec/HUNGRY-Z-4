@@ -673,6 +673,10 @@ export type Database = {
           payment_due_at: string | null
           payment_confirmed_by: string | null
           cancel_reason: string | null
+          collect_by: string | null
+          late_since: string | null
+          ready_at: string | null
+          wait_until: string | null
           canteen_id: string
           completion_workflow: string | null
           food_received_confirmed_at: string | null
@@ -712,6 +716,10 @@ export type Database = {
           payment_due_at?: string | null
           payment_confirmed_by?: string | null
           cancel_reason?: string | null
+          collect_by?: string | null
+          late_since?: string | null
+          ready_at?: string | null
+          wait_until?: string | null
           canteen_id: string
           completion_workflow?: string | null
           food_received_confirmed_at?: string | null
@@ -751,6 +759,10 @@ export type Database = {
           payment_due_at?: string | null
           payment_confirmed_by?: string | null
           cancel_reason?: string | null
+          collect_by?: string | null
+          late_since?: string | null
+          ready_at?: string | null
+          wait_until?: string | null
           canteen_id?: string
           completion_workflow?: string | null
           food_received_confirmed_at?: string | null
