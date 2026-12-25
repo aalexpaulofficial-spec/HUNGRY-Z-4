@@ -1,11 +1,11 @@
 import type { ComponentProps } from "react";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
 
-const h = vi.hoisted(() => ({ sync: vi.fn(async (..._: unknown[]) => ({ ok: true })), refund: vi.fn(async (..._: unknown[]) => ({ ok: true })) }));
+const h = vi.hoisted(() => ({ check: vi.fn(async (..._: unknown[]): Promise<unknown> => null), sync: vi.fn(async (..._: unknown[]) => ({ ok: true })), refund: vi.fn(async (..._: unknown[]) => ({ ok: true })) }));
 vi.mock("@tanstack/react-start", async (original) => ({ ...(await original<object>()), useServerFn: (fn: unknown) => fn }));
-vi.mock("@/lib/hungry.functions", async (original) => ({ ...(await original<object>()), syncDueOrders: h.sync, requestRefund: h.refund }));
+vi.mock("@/lib/hungry.functions", async (original) => ({ ...(await original<object>()), syncDueOrders: h.sync, requestRefund: h.refund, checkOrderPayment: h.check }));
 import { OrderDetail } from "@/routes/_authenticated/app";
 
 type Props = ComponentProps<typeof OrderDetail>;
@@ -16,6 +16,31 @@ const show = (extra: object, refund: Props["refund"] = null) => render(<OrderDet
 
 beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
+
+describe("Pay at Counter timer", () => {
+  const unpaid = (secondsLeft: number) => ({ status: "pending_payment", payment_method: "counter", payment_status: "unpaid", preparing_started_at: null, payment_due_at: new Date(Date.now() + secondsLeft * 1000).toISOString() });
+  afterEach(() => { vi.useRealTimers(); });
+  it("counts down live, also when the server does not answer", () => {
+    vi.useFakeTimers();
+    show(unpaid(600));
+    expect(screen.getByText("Time left to pay")).toBeInTheDocument();
+    expect(screen.getByRole("timer")).toHaveTextContent("10:00");
+    act(() => { vi.advanceTimersByTime(65_000); });
+    expect(screen.getByRole("timer")).toHaveTextContent("08:55");
+  });
+  it("stops at zero and says that the time is over", () => {
+    vi.useFakeTimers();
+    show(unpaid(2));
+    act(() => { vi.advanceTimersByTime(5_000); });
+    expect(screen.getByText("Time is over")).toBeInTheDocument();
+    expect(screen.getByRole("timer")).toHaveTextContent("00:00");
+  });
+  it("uses the time the server gives when the phone's clock is wrong", async () => {
+    h.check.mockResolvedValue({ state: "unpaid", secondsLeft: 300 });
+    show(unpaid(900));
+    await vi.waitFor(() => expect(screen.getByRole("timer").textContent).toMatch(/^0(5:00|4:5\d)$/));
+  });
+});
 
 describe("late food on the customer's order", () => {
   it("counts the 10 extra minutes down and offers no Continue Waiting", () => {

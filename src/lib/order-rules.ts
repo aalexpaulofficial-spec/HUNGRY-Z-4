@@ -253,9 +253,12 @@ export function paymentSecondsLeft(createdAt: string, now = Date.now()) {
 
 /** A counter order is held this long. The database sets the exact time in payment_due_at. */
 export const COUNTER_PAYMENT_SECONDS = 600;
+/** The exact moment an unpaid counter order stops being held. */
+export function counterPaymentDue(o: { created_at: string; payment_due_at?: string | null }) {
+  return o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
+}
 export function counterSecondsLeft(o: { created_at: string; payment_due_at?: string | null }, now = Date.now()) {
-  const due = o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
-  return Math.max(0, Math.ceil((due - now) / 1000));
+  return Math.max(0, Math.ceil((counterPaymentDue(o) - now) / 1000));
 }
 
 /** A counter order that was cancelled because its payment was not confirmed can still be saved this long after its deadline (0064). */

@@ -49,6 +49,7 @@ import {
   ORDER_TYPE_LABELS,
   PAYMENT_METHOD_HINTS,
   PAYMENT_METHOD_LABELS,
+  counterPaymentDue,
   counterSecondsLeft,
   needsCounterPayment,
   allowedPaymentMethods,
@@ -1679,14 +1680,19 @@ function customerCountdownEnd(order: Order) {
 
 /** The time an unpaid counter order is kept until, as the server set it. */
 function heldUntil(order: Order) {
-  return new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(Date.now() + counterSecondsLeft(order) * 1000));
+  return new Intl.DateTimeFormat("en-IN", { timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(counterPaymentDue(order)));
 }
 
 function OrderTimePill({ order }: { order: Order }) {
   const counting = (order.status === "placed" || order.status === "preparing") && displayedCustomerOrderStatus(order) !== "collected";
-  const toPay = needsCounterPayment(order);
-  const now = useNowTicker(counting);
-  if (toPay) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" /><span>Held until</span> <span data-no-translate>{heldUntil(order)}</span></span>;
+  const toPay = order.status === "pending_payment" && needsCounterPayment(order);
+  const now = useNowTicker(counting || toPay);
+  if (toPay) {
+    const left = counterSecondsLeft(order, now);
+    return left > 0
+      ? <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" /><span>Pay in</span> <span data-no-translate>{clockText(left)}</span></span>
+      : <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Time is over</span>;
+  }
   // Ready stops every countdown.
   if (order.status === "ready") return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Collect now</span>;
   if (!counting) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{order.prep_minutes} min</span>;
@@ -2102,11 +2108,13 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
   const [payBy, setPayBy] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const secondsToPay = payBy === null ? null : Math.max(0, Math.ceil((payBy - now) / 1000));
+  // A counter order shows its timer at once, before the server has answered.
+  const counterLeft = secondsToPay ?? counterSecondsLeft(order, now);
   useEffect(() => {
-    if (!awaiting || payBy === null) return;
+    if (!awaiting) return;
     const tick = window.setInterval(() => setNow(Date.now()), 500);
     // Cancelled on the server at the limit: show it straight away.
-    const end = window.setTimeout(() => void recheck.current(), Math.max(0, payBy - Date.now()) + 300);
+    const end = payBy === null ? undefined : window.setTimeout(() => void recheck.current(), Math.max(0, payBy - Date.now()) + 300);
     return () => { window.clearInterval(tick); window.clearTimeout(end); };
   }, [awaiting, payBy]);
   // A cancelled order can still be paid a moment later in the UPI app.
@@ -2237,13 +2245,13 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
       {awaiting && atCounter ? (
         <>
           <div className="rd-pickup-card">
-            <div><p className="rd-pickup-label">Held until</p><p className="rd-pickup-note"><span>Pay at</span> <b data-no-translate>{order.counter || canteenName}</b></p></div>
-            <p className="rd-pickup-code is-time" data-no-translate>{heldUntil(order)}</p>
+            <div><p className="rd-pickup-label">{counterLeft > 0 ? "Time left to pay" : "Time is over"}</p><p className="rd-pickup-note"><span>Pay at</span> <b data-no-translate>{order.counter || canteenName}</b> <span>before</span> <b data-no-translate>{heldUntil(order)}</b></p></div>
+            <p className="rd-pickup-code is-time tabular-nums" role="timer" aria-live="off" data-no-translate>{clockText(counterLeft)}</p>
           </div>
           <div className="oz-bill">
             <h3>{`Pay ₹${order.total} at the counter`}</h3>
             <p className="text-sm text-muted-foreground">Go to the counter, show your Order ID and pay the canteen directly. Your food is prepared after the canteen confirms your payment. Your pickup code appears here then.</p>
-            <p className="mt-2 text-sm text-muted-foreground">Please pay before this time. If you don’t, the order is cancelled and nothing is charged.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Please pay before the timer ends. If you don’t, the order is cancelled and nothing is charged.</p>
             <button type="button" disabled={busy} onClick={() => run(async () => { await cancel({ data: { orderId: order.id } }); await reload(); return "Order cancelled. Nothing was charged."; })} className="rd-btn-outline mt-4 w-full disabled:opacity-50">Cancel order</button>
           </div>
           {summary}
