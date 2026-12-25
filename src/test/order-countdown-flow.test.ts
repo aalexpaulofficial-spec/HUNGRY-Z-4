@@ -35,7 +35,7 @@ describe("automatic countdown → ready → complete flow", () => {
   it("counts the holding time from the server's deadline, so a refresh never restarts it", () => {
     const created_at = "2026-12-23T10:00:00.000Z", now = Date.parse(created_at) + 4 * 60_000;
     expect(counterSecondsLeft({ created_at, payment_due_at: "2026-12-23T10:10:00.000Z" }, now)).toBe(360);
-    expect(counterSecondsLeft({ created_at }, now)).toBe(1560);
+    expect(counterSecondsLeft({ created_at }, now)).toBe(360);
     expect(counterSecondsLeft({ created_at }, now + 60 * 60_000)).toBe(0);
   });
 

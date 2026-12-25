@@ -73,18 +73,21 @@ describe("time to pay", () => {
     expect((await q(`SELECT hungry_cancel_unpaid_order($1,true) AS done`, [id]))[0].done).toBe(true);
     expect((await notes(customer)).at(-1).body).toContain("within 5 minutes");
   });
-  it("holds a counter order for 30 minutes, or until closing when that is sooner", async () => {
-    const id = await place("counter");
-    expect(await minutesLeft(id)).toBeCloseTo(30, 0);
+  it("holds a counter order for 10 minutes, then cancels it without a charge", async () => {
+    const file = readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0063_counter_payment_10_minutes.sql"), "utf8");
+    const waiting = await place("counter"), before = (await read(waiting)).payment_due_at;
+    for (let i = 0; i < 2; i++) expect((await db.exec(file)).at(-1)!.rows).toEqual([expect.objectContaining({ result: "READY" })]);
+    expect((await read(waiting)).payment_due_at).toEqual(before);
+    const id = await place("counter"), paid = await paidOrder();
+    expect(await minutesLeft(id)).toBeCloseTo(10, 0);
     expect((await notes(customer))[0].body).toMatch(/when you arrive\. We hold it until \d{1,2}:\d\d (AM|PM)/);
-    const closeIn = async (minutes: number) => {
-      const close = (await q(`SELECT to_char((now() AT TIME ZONE timezone) + make_interval(mins => $2), 'HH24:MI') AS t, (now() AT TIME ZONE timezone)::date = ((now() AT TIME ZONE timezone) + make_interval(mins => $2))::date AS today FROM canteens WHERE id=$1`, [canteen, minutes]))[0];
-      const day = { open: "00:00", close: close.t };
-      await q(`UPDATE canteens SET availability_mode='schedule', operating_hours=$2 WHERE id=$1`, [canteen, JSON.stringify(Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((d) => [d, day])))]);
-      return close.today as boolean;
-    };
-    if (await closeIn(20)) { const left = await minutesLeft(await place("counter")); expect(left).toBeGreaterThan(18); expect(left).toBeLessThanOrEqual(20); }
-    if (await closeIn(4)) expect(await minutesLeft(await place("counter"))).toBeCloseTo(10, 0);
+    const end = async () => (await q(`SELECT hungry_cancel_overdue_counter_orders() AS n`))[0].n;
+    await q(`UPDATE orders SET payment_due_at = now() + interval '5 seconds' WHERE id=$1`, [id]);
+    expect(await end()).toBe(0);
+    await q(`UPDATE orders SET payment_due_at = now() - interval '1 second' WHERE id = ANY($1)`, [[id, paid]]);
+    expect(await end()).toBe(1);
+    expect(await read(id)).toMatchObject({ status: "cancelled", cancel_reason: "payment_timeout", payment_status: "unpaid" });
+    expect(await read(paid)).toMatchObject({ status: "placed", payment_status: "paid" });
   });
 });
 

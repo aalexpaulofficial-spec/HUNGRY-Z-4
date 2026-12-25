@@ -42,10 +42,10 @@ beforeEach(async () => {
 });
 
 describe("a Pay at Counter order", () => {
-  it("waits for its payment: no countdown, no pickup code, held for 30 minutes, stock reserved", async () => {
+  it("waits for its payment: no countdown, no pickup code, held for 10 minutes, stock reserved", async () => {
     const o = await read(await place());
     expect(o).toMatchObject({ status: "pending_payment", payment_status: "unpaid", pickup_code: "", preparing_started_at: null, paid_at: null, counter: "Counter 2", total: 100 });
-    expect(new Date(o.payment_due_at).getTime() - new Date(o.created_at).getTime()).toBe(1_800_000);
+    expect(new Date(o.payment_due_at).getTime() - new Date(o.created_at).getTime()).toBe(600_000);
     expect(await stock()).toBe(8);
     expect((await notices(customer)).map((n) => n.title)).toEqual(["Pay at the counter"]);
     expect((await notices(customer))[0].body).toContain("₹100");

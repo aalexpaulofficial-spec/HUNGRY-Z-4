@@ -38,7 +38,7 @@ const collect = (w: Worker, id: string, pickup = "4185", paid = false) => fails(
 const latestRules = async () => {
   // 0058 looks for its own sentence, which 0060 and 0061 replaced.
   await db.exec(`DO $x$ BEGIN EXECUTE replace(pg_get_functiondef('hz_notify_order_change()'::regprocedure), 'It waits for you until the canteen closes.', 'After that the order closes, without an automatic refund.'); END $x$`);
-  for (const file of ["0057_simpler_ordering", "0058_ready_and_collect_times", "0059_late_food_choice", "0060_ten_out_of_ten", "0061_busy_hours", "0062_automatic_cancellation"]) await db.exec(readFileSync(path.resolve(__dirname, `../../drizzle/migrations/${file}.sql`), "utf8"));
+  for (const file of ["0057_simpler_ordering", "0058_ready_and_collect_times", "0059_late_food_choice", "0060_ten_out_of_ten", "0061_busy_hours", "0062_automatic_cancellation", "0063_counter_payment_10_minutes"]) await db.exec(readFileSync(path.resolve(__dirname, `../../drizzle/migrations/${file}.sql`), "utf8"));
 };
 /** Runs a query exactly as that signed-in browser would. */
 async function as(who: string, session: string, sql: string, args: unknown[] = []) {

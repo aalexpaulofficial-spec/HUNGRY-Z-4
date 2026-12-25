@@ -240,8 +240,8 @@ export function paymentSecondsLeft(createdAt: string, now = Date.now()) {
   return Math.max(0, Math.ceil(ONLINE_PAYMENT_SECONDS - (now - new Date(createdAt).getTime()) / 1000));
 }
 
-/** A counter order is held this long, or until the canteen closes. The database sets the exact time in payment_due_at. */
-export const COUNTER_PAYMENT_SECONDS = 1800;
+/** A counter order is held this long. The database sets the exact time in payment_due_at. */
+export const COUNTER_PAYMENT_SECONDS = 600;
 export function counterSecondsLeft(o: { created_at: string; payment_due_at?: string | null }, now = Date.now()) {
   const due = o.payment_due_at ? Date.parse(o.payment_due_at) : Date.parse(o.created_at) + COUNTER_PAYMENT_SECONDS * 1000;
   return Math.max(0, Math.ceil((due - now) / 1000));

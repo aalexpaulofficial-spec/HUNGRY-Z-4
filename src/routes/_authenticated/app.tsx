@@ -1586,7 +1586,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
             ))}
             {method === "razorpay"
               ? <p className="fx-note">You enter your UPI or card details in Razorpay's secure window after you tap Place Order. HUNGRY Z never sees them.</p>
-              : <p className="fx-note">Your order is held for 30 minutes, or until the canteen closes. Pay at the counter in that time. Your food is prepared after the canteen confirms your payment.</p>}
+              : <p className="fx-note">Your order is held for 10 minutes. Pay at the counter in that time. Your food is prepared after the canteen confirms your payment.</p>}
             {cfg && !cfg.onlineEnabled && <p className="fx-note">Online payment isn't available at the moment.</p>}
           </div>
         </div>
@@ -2226,7 +2226,7 @@ export function OrderDetail({ order, canteenName, menu = [], refund, refundStatu
           <div className="oz-bill">
             <h3>{`Pay ₹${order.total} at the counter`}</h3>
             <p className="text-sm text-muted-foreground">Go to the counter, show your Order ID and pay the canteen directly. Your food is prepared after the canteen confirms your payment. Your pickup code appears here then.</p>
-            <p className="mt-2 text-sm text-muted-foreground">There is no hurry. If you don’t pay by then, the order is cancelled and nothing is charged.</p>
+            <p className="mt-2 text-sm text-muted-foreground">Please pay before this time. If you don’t, the order is cancelled and nothing is charged.</p>
             <button type="button" disabled={busy} onClick={() => run(async () => { await cancel({ data: { orderId: order.id } }); await reload(); return "Order cancelled. Nothing was charged."; })} className="rd-btn-outline mt-4 w-full disabled:opacity-50">Cancel order</button>
           </div>
           {summary}
