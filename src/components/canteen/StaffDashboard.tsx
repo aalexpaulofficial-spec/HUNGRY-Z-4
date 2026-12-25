@@ -172,6 +172,14 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const lanes = LANES.filter((item) => item.id !== "payment" || staff.takesPayments);
   const current = lanes.find((item) => item.id === lane) ?? LANES[1]!;
   const target = orders?.find((order) => order.id === collecting) ?? null;
+  /** Paid food whose time is over and that nobody marked Ready. The customer is waiting. */
+  const late = all.filter((item) => item.lane === "live" && !clockOf(item.order, now)).length;
+  const hadLate = useRef(0);
+  useEffect(() => {
+    // Phones that allow it also shake, once for every new late order.
+    if (late > hadLate.current) try { navigator.vibrate?.([200, 100, 200]); } catch { /* not allowed here */ }
+    hadLate.current = late;
+  }, [late]);
   const openCollect = useCallback((id: string) => { setNotice(""); setScanned(""); setCollecting(id); }, []);
   const closeScan = useCallback(() => setScanning(false), []);
   /** Changes one order on this screen at once, and then asks the server. */
@@ -234,6 +242,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         {canScan && lane !== "events" && <button type="button" className="co-primary co-scan-open" onClick={() => { setNotice(""); setScanning(true); }}><ScanLine aria-hidden="true" /> Scan pickup QR</button>}
         {notice && <p className="co-notice" role="status">{notice}</p>}
         {failed && <p className="co-notice" role="alert">Orders could not be loaded. <button type="button" className="co-link" onClick={() => void load()}>Try again</button></p>}
+        {late > 0 && <p className="co-notice" role="alert"><b>A customer is waiting</b>{" "}<span>The food time is over. Tap Ready when the food is ready.</span>{lane !== "live" && <>{" "}<button type="button" className="co-link" onClick={() => { setLane("live"); setQuery(""); }}>Show orders</button></>}</p>}
         {elsewhere.length > 0 && <p className="co-notice" role="status"><b data-no-translate>{elsewhere.map((row) => `${row.counter} (${row.count})`).join(", ")}</b>{": "}<span>Paid orders are waiting at another counter. To hand them over, ask your canteen owner to change your assigned counter.</span></p>}
         <h2 className="co-staff-heading">{lane === "events" ? "Events" : q ? "Search results" : current.label}</h2>
         {lane === "events" ? <StaffEvents {...eventDesk} /> : !orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>

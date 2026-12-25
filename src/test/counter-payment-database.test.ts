@@ -143,11 +143,11 @@ describe("the four combinations", () => {
       await q(`SELECT hungry_mark_due_orders_ready()`);
       expect((await read(id)).status).toBe("placed"); // the estimate alone never makes it ready
       await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
-      await q(`UPDATE orders SET ready_at = now() - interval '11 minutes' WHERE id=$1`, [id]);
+      await q(`UPDATE orders SET collect_by = now() + interval '4 minutes' WHERE id=$1`, [id]);
       for (let i = 0; i < 2; i++) await q(`SELECT hungry_send_pickup_reminders()`);
       await q(`UPDATE orders SET status='collected' WHERE id=$1`, [id]);
       const titles = (await notices(customer)).map((n) => n.title);
-      for (const title of ["Time to collect your order", "Your order is still waiting", "Order completed!"]) expect(titles.filter((t) => t === title), title).toHaveLength(1);
+      for (const title of ["Time to collect your order", "Collect your order now", "Order completed!"]) expect(titles.filter((t) => t === title), title).toHaveLength(1);
     });
   }
   it("a parcel charge the customer has not seen is refused", async () => {

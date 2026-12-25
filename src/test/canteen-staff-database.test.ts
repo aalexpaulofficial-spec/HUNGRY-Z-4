@@ -35,7 +35,7 @@ async function order({ counter = "Counter 1", at = canteen, status = "placed", p
 }
 const collect = (w: Worker, id: string, pickup = "4185", paid = false) => fails(`SELECT hungry_staff_collect_order($1,$2,$3,$4,$5)`, [w.user, w.session, id, pickup, paid]);
 /** An older file that runs again brings back its older rules, so the newest one has to follow it. */
-const latestRules = () => db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0057_simpler_ordering.sql"), "utf8"));
+const latestRules = async () => { for (const file of ["0057_simpler_ordering", "0058_ready_and_collect_times"]) await db.exec(readFileSync(path.resolve(__dirname, `../../drizzle/migrations/${file}.sql`), "utf8")); };
 /** Runs a query exactly as that signed-in browser would. */
 async function as(who: string, session: string, sql: string, args: unknown[] = []) {
   await db.exec(`SET ROLE authenticated; SET request.jwt.claim.sub = '${who}'; SET request.jwt.claims = '${JSON.stringify({ sub: who, session_id: session })}';`);

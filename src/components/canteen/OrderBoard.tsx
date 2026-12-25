@@ -9,7 +9,7 @@ import type { StaffCollection } from "@/lib/canteen-staff";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 
-export type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { id?: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null; parcel_charge?: number | null; payment_due_at?: string | null; ready_at?: string | null; cancel_reason?: string | null };
+export type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { id?: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null; parcel_charge?: number | null; payment_due_at?: string | null; ready_at?: string | null; ready_by?: string | null; cancel_reason?: string | null };
 
 export type OrderActions = {
   busy: boolean; printing: boolean;
@@ -55,6 +55,8 @@ function useOrderStage(order: Order) {
     collectClock: stage === "collect" ? clockText(collectSecondsLeft(order, now) ?? 0).replace("00:00", "") : "",
     active: lane === "payment" || lane === "new" || lane === "awaiting",
     delayed: Number(order.prep_delay_minutes) || 0,
+    /** Paid food that is not made yet, or that nobody marked Ready: the canteen can still say that it can't make it. */
+    canStop: isPaymentLocked(order) && (stage === "cooking" || (stage === "collect" && !order.ready_by)),
     /** The customer still has to pay at the counter. */
     due: needsCounterPayment(order),
     /** An admin approved a refund of money that was paid at the counter. */
@@ -82,7 +84,7 @@ export function useDishPhotos(menu: MenuItem[]) {
 
 /** Less frequent actions: running late, reprint and cancel. */
 function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) {
-  const { active, counting, delayed, stage } = useOrderStage(order);
+  const { active, counting, delayed, stage, canStop } = useOrderStage(order);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -102,8 +104,8 @@ function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) 
         {counting && stage === "cooking" && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
         {actions.canMarkUncollected && <button type="button" role="menuitem" disabled={actions.busy} onClick={run(actions.onUncollected)}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
         {active && !isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> Cancel order</button>}
-        {stage === "cooking" && isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCannotMake)}><CookingPot aria-hidden="true" /> Can't make this</button>}
-        {stage === "collect" && !order.bill_print_confirmed_at && !actions.canMarkUncollected && <p>No more actions for this order.</p>}
+        {canStop && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCannotMake)}><CookingPot aria-hidden="true" /> Can't make this</button>}
+        {stage === "collect" && !canStop && !order.bill_print_confirmed_at && !actions.canMarkUncollected && <p>No more actions for this order.</p>}
         {!order.bill_print_confirmed_at && !active && order.status !== "cancelled" && <p>No more actions for this order.</p>}
         {order.status === "cancelled" && <p>This order was cancelled.</p>}
       </div>}
@@ -201,7 +203,7 @@ function CollectedBy({ orderId }: { orderId: string }) {
 }
 
 function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; actions: OrderActions }) {
-  const { stage, clock, collectClock, active, due, delayed, refundDue, overdue, heldUntil } = useOrderStage(order);
+  const { stage, clock, collectClock, active, due, delayed, refundDue, overdue, heldUntil, canStop } = useOrderStage(order);
   const printed = !!order.bill_print_confirmed_at;
   return <>
     <p className="co-track-headline">{stage === "cooking" && overdue ? "The time is up. Is it ready?" : stage === "collect" && !collectClock ? "The customer is late to collect" : HEADLINE[stage]}</p>
@@ -232,7 +234,7 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
       {stage === "cooking" && <button type="button" className="co-primary" disabled={actions.busy} onClick={actions.onReady}><BellRing aria-hidden="true" /> Ready</button>}
       {!printed && <button type="button" className="co-secondary" disabled={actions.printing || actions.busy} onClick={actions.onPrint}><Printer aria-hidden="true" /> Print Bill</button>}
       <button type="button" className={stage === "collect" ? "co-primary" : "co-secondary"} disabled={actions.busy} onClick={actions.onCollected}><Check aria-hidden="true" /> Mark Collected</button>
-      {stage === "cooking" && isPaymentLocked(order) && <button type="button" className="co-secondary is-danger" disabled={actions.busy} onClick={actions.onCannotMake}><CookingPot aria-hidden="true" /> Can't make this</button>}
+      {canStop && <button type="button" className="co-secondary is-danger" disabled={actions.busy} onClick={actions.onCannotMake}><CookingPot aria-hidden="true" /> Can't make this</button>}
       {actions.canMarkUncollected && <button type="button" className="co-secondary" disabled={actions.busy} onClick={actions.onUncollected}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
     </div>}
   </>;

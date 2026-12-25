@@ -152,9 +152,9 @@ describe("uncollected by itself after closing time", () => {
     await q(`UPDATE orders SET created_at = now() - interval '1 day' WHERE id=$1`, [id]);
     expect(await end()).toBe(1);
   });
-  it("tells the customer to collect within 10 minutes, and runs every minute", async () => {
+  it("tells the customer where to go, and runs every minute", async () => {
     await order("ready");
-    expect((await notices("order_ready"))[0].body).toContain("within 10 minutes from Counter 1 at Main and show your pickup code");
+    expect((await notices("order_ready"))[0].body).toContain("Please go to Counter 1 at Main for order");
     expect((await q(`SELECT schedule FROM cron.job WHERE jobname='hungry-uncollected-orders'`))[0].schedule).toBe("* * * * *");
   });
 });

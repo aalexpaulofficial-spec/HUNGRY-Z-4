@@ -115,7 +115,7 @@ describe("Ready", () => {
     expect((await notes(customer)).filter((n) => n.title === "Time to collect your order")).toHaveLength(2);
     expect(await fails(`SELECT hungry_mark_order_ready($1,$2)`, [await place("counter"), owner])).toContain("not_preparing");
   });
-  it("is not claimed when the time is over: the owner is reminded first, and only 15 minutes later it moves on", async () => {
+  it("is not claimed when the time is over: the owner is reminded twice, and only 5 minutes later it moves on", async () => {
     const id = await paidOrder();
     const started = (minutes: number) => q(`UPDATE orders SET preparing_started_at = now() - make_interval(mins => $2) WHERE id=$1`, [id, minutes]);
     await started(12);
@@ -127,7 +127,69 @@ describe("Ready", () => {
     await started(60);
     expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(1);
     expect(await read(id)).toMatchObject({ status: "ready", ready_by: null });
-    expect((await notes(customer)).at(-1).title).toBe("Your order should be ready");
+    expect((await notes(customer)).at(-1)).toMatchObject({ title: "Your order should be ready", body: expect.stringContaining("If your food is not there, ask for a refund") });
+    expect(await q(`SELECT id FROM admin_activity WHERE dedupe_key=$1`, ["ready-not-tapped:" + id])).toHaveLength(1);
+  });
+  it("reminds the owner again after 2 minutes, and waits the full 5", async () => {
+    const id = await paidOrder(), titles = async () => (await notes(owner)).map((n) => n.title).filter((t) => t !== "New order" && t !== "New Pay at Counter order");
+    const late = (seconds: number) => q(`UPDATE orders SET preparing_started_at = now() - make_interval(mins => greatest(1, prep_minutes), secs => $2) WHERE id=$1`, [id, seconds]);
+    await late(130); await q(`SELECT hungry_mark_due_orders_ready()`); await q(`SELECT hungry_mark_due_orders_ready()`);
+    expect((await titles()).filter((t) => t === "A customer is waiting")).toHaveLength(1);
+    await late(290); expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(0);
+    await late(301); expect((await q(`SELECT hungry_mark_due_orders_ready() AS n`))[0].n).toBe(1);
+  });
+});
+
+describe("time to collect", () => {
+  it("installs whether or not the live message already says 10 minutes, and can run twice", async () => {
+    const sql = readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0058_ready_and_collect_times.sql"), "utf8");
+    const current = async () => (await q(`SELECT pg_get_functiondef('hz_notify_order_change()'::regprocedure) AS f`))[0].f as string;
+    const wanted = await current(), start = wanted.indexOf("CASE WHEN NEW.collect_by IS NULL"), end = wanted.indexOf("NEW.pickup_code) END", start) + "NEW.pickup_code) END".length;
+    for (const words of ["", "within 10 minutes "]) {
+      await db.exec(`${wanted.slice(0, start)}format('Please collect order %s ${words}from %s at %s and show your pickup code %s.', NEW.order_number, coalesce(nullif(NEW.counter, ''), 'the counter'),\r\n   coalesce(v_canteen, 'your canteen'), NEW.pickup_code)${wanted.slice(end)}`);
+      expect(await current()).not.toBe(wanted);
+      for (let i = 0; i < 2; i++) await db.exec(sql);
+      expect(await current()).toBe(wanted);
+    }
+  });
+  const close = async () => (await q(`SELECT hungry_close_late_orders() AS n`))[0].n;
+  const remind = async () => (await q(`SELECT hungry_send_pickup_reminders() AS n`))[0].n;
+  const left = (id: string, seconds: number) => q(`UPDATE orders SET collect_by = now() + make_interval(secs => $2) WHERE id=$1`, [id, seconds]);
+  it("is 10 minutes after Ready, with one reminder, and then the order closes for everyone without a refund", async () => {
+    const w = await worker(), id = await paidOrder();
+    await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
+    expect((await notes(customer)).at(-1)).toMatchObject({ title: "Time to collect your order", body: expect.stringContaining("within 10 minutes from") });
+    expect(Number((await q(`SELECT extract(epoch FROM collect_by - now()) AS s FROM orders WHERE id=$1`, [id]))[0].s)).toBeGreaterThan(590);
+    expect([await remind(), await close()]).toEqual([0, 0]);
+    await left(id, 299);
+    expect([await remind(), await remind(), await close()]).toEqual([1, 0, 0]);
+    expect((await notes(customer)).at(-1).body).toContain("closes in 5 minutes");
+    await left(id, -1);
+    expect([await close(), await close()]).toEqual([1, 0]);
+    expect(await read(id)).toMatchObject({ status: "uncollected", payment_status: "paid" });
+    expect((await notes(customer)).at(-1).body).toMatch(/not collected within 10 minutes\. It is not refunded automatically/);
+    expect(await q(`SELECT id FROM refunds`)).toHaveLength(0);
+    expect(await fails(`SELECT hungry_staff_hand_over($1,$2,$3,'4185')`, [w.user, w.session, id])).toContain("order_closed");
+    expect(await fails(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner])).toContain("not_preparing");
+  });
+  it("never closes a collected order, or one the canteen forgot to mark Ready", async () => {
+    const taken = await paidOrder(), forgotten = await paidOrder();
+    await q(`SELECT hungry_mark_order_ready($1,$2)`, [taken, owner]);
+    await left(taken, -1); await q(`UPDATE orders SET status='collected' WHERE id=$1`, [taken]);
+    await q(`UPDATE orders SET preparing_started_at = now() - interval '60 minutes' WHERE id=$1`, [forgotten]);
+    await q(`SELECT hungry_mark_due_orders_ready()`);
+    await q(`UPDATE orders SET ready_at = now() - interval '40 minutes' WHERE id=$1`, [forgotten]);
+    expect(await close()).toBe(0);
+    expect(await read(forgotten)).toMatchObject({ status: "ready", collect_by: null });
+    // The food was never made: the owner can still say so, and the refund is asked for.
+    await q(`SELECT hungry_cannot_make_order($1,$2,$3)`, [forgotten, owner, [dosa]]);
+    expect(await read(forgotten)).toMatchObject({ status: "cancelled", cancel_reason: "sold_out" });
+    expect(await q(`SELECT id FROM refunds WHERE order_id=$1`, [forgotten])).toHaveLength(1);
+  });
+  it("does not let the owner cancel food that was marked Ready", async () => {
+    const id = await paidOrder();
+    await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
+    expect(await fails(`SELECT hungry_cannot_make_order($1,$2,'{}')`, [id, owner])).toContain("not_preparing");
   });
 });
 

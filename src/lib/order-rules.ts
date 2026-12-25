@@ -108,7 +108,7 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
 /**
  * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
  * starts when an order is paid and is only an estimate: the owner or staff tap Ready (its own function, not a transition
- * here). If nobody does, the database reminds the owner and moves the order on 15 minutes after the estimate.
+ * here). If nobody does, the database reminds the owner and moves the order on 5 minutes after the estimate.
  * The canteen marks an order collected, cancels one that is not paid yet, or marks a ready order uncollected after closing
  * time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
  * Printing never changes status.
@@ -150,7 +150,10 @@ export function orderCountdownEnd(o: { status: string; preparing_started_at?: st
   return start + (Math.max(1, Number(o.prep_minutes) || 0) + Math.max(0, Number(o.prep_delay_minutes) || 0)) * 60_000;
 }
 
-/** The customer is asked to collect within this time. Later the order still waits, marked late, until the canteen closes. */
+/**
+ * The customer must collect within this time after the canteen tapped Ready. Then the database closes the order (collect_by).
+ * If nobody tapped Ready, collect_by is empty and the order waits, marked late, until the canteen closes.
+ */
 export const COLLECT_SECONDS = 600;
 /** Seconds left to collect food that is ready, 0 when the customer is late, or null while it is not ready. */
 export function collectSecondsLeft(o: { status: string; ready_at?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null }, now = Date.now()): number | null {

@@ -2272,7 +2272,7 @@ export const ownerDelayOrder = createServerFn({ method: "POST" })
 
 /**
  * Does at once what the database job does every minute: reminds the owner of orders whose estimate is over, moves on the
- * ones nobody marked for 15 minutes more, and cancels counter orders that were not paid in time. Safe to call
+ * ones nobody marked for 5 minutes more, and cancels counter orders that were not paid in time. Safe to call
  * repeatedly from any signed-in user: it only touches orders whose time is really up.
  */
 export const syncDueOrders = createServerFn({ method: "POST" })

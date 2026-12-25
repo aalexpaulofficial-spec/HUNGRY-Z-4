@@ -126,7 +126,7 @@ type Order = {
   order_type: string; created_at: string; prep_minutes: number; counter: string; status: string; canteen_id: string;
   bill_print_confirmed_at: string | null; bill_print_thank_you_seen_at: string | null; completion_workflow: string | null;
   food_received_confirmed_at: string | null; collection_thank_you_seen_at: string | null;
-  paid_at?: string | null; payment_due_at?: string | null; cancel_reason?: string | null; ready_at?: string | null;
+  paid_at?: string | null; payment_due_at?: string | null; cancel_reason?: string | null; ready_at?: string | null; collect_by?: string | null;
   preparing_started_at?: string | null; prep_delay_minutes?: number | null;
 };
 type Tab = "home" | "menu" | "saved" | "events" | "orders" | "you" | "scan";
@@ -1824,9 +1824,10 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
       </div>
       <p className="oz-track-note" role={timeUp ? "status" : undefined}>
         {late
-          ? <><b>Your order is still waiting</b> <span>Please collect it now, before the canteen closes. Show your pickup code at</span> <strong data-no-translate>{counter}</strong>.</>
+          ? order.collect_by ? <><b>Your order is closing now</b> <span>The 10 minutes to collect it are over.</span></>
+            : <><b>Your order is still waiting</b> <span>Please collect it now, before the canteen closes. Show your pickup code at</span> <strong data-no-translate>{counter}</strong>.</>
           : timeUp
-          ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.</>
+          ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.{order.collect_by && <> <span>After this time the order closes, without an automatic refund.</span></>}</>
           : almost ? <><b>Your food is almost ready</b> <span>The canteen will tell you the moment you can collect it.</span></>
           : <><b>Preparing your food</b> Ready by about <strong>{readyTime}</strong> IST. We’ll notify you when it’s time to collect.</>}
         {!timeUp && !almost && delayed > 0 && <em role="status">The canteen added {delayed} min — your food needs a little more time.</em>}
@@ -2153,7 +2154,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           {uncollected && (
             <div className="rd-warn text-sm">
               <p className="font-semibold">Order Not Collected</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">This order was not collected before the canteen closed.</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{order.collect_by ? "This order was closed because it was not collected within 10 minutes." : "This order was not collected before the canteen closed."}</p>
             </div>
           )}
           {noticeBox}
