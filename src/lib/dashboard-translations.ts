@@ -950,6 +950,7 @@ export const DASHBOARD_TRANSLATIONS: readonly TranslationRow[] = [
   ["{} was cancelled. The customer has been told and the refund is waiting for approval.", "{} रद्द हो गया। ग्राहक को बता दिया गया है और रिफंड मंज़ूरी का इंतज़ार कर रहा है।", "{} ರದ್ದಾಗಿದೆ. ಗ್ರಾಹಕರಿಗೆ ತಿಳಿಸಲಾಗಿದೆ ಮತ್ತು ಮರುಪಾವತಿ ಅನುಮೋದನೆಗೆ ಕಾಯುತ್ತಿದೆ."],
   ["Ready", "तैयार", "ಸಿದ್ಧ"],
   ["Can't make this", "यह नहीं बना सकते", "ಇದನ್ನು ತಯಾರಿಸಲಾಗದು"],
+  ["Time left to pay", "भुगतान के लिए बचा समय", "ಪಾವತಿಸಲು ಉಳಿದ ಸಮಯ"],
   ["Held until", "इस समय तक रखा है", "ಈ ಸಮಯದವರೆಗೆ ಇಡಲಾಗಿದೆ"],
   ["Time is up", "समय पूरा हुआ", "ಸಮಯ ಮುಗಿದಿದೆ"],
   ["Is it ready?", "क्या यह तैयार है?", "ಇದು ಸಿದ್ಧವಾಗಿದೆಯೇ?"],

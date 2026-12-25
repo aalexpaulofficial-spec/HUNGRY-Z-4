@@ -228,7 +228,8 @@ describe("staff dashboard", () => {
     cleanup();
     board({ takesPayments: true });
     fireEvent.click(await screen.findByRole("button", { name: /Waiting for Payment/ }));
-    expect(await screen.findByText("Held until")).toBeInTheDocument();
+    expect(await screen.findByText("Time left to pay")).toBeInTheDocument();
+    expect(screen.getByRole("timer").textContent).toMatch(/^(30:00|29:5\d)$/);
     const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
     fireEvent.click(screen.getByRole("button", { name: "Confirm Payment" }));
     expect(m.pay).not.toHaveBeenCalled();

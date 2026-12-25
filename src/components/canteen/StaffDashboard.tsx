@@ -278,7 +278,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         <h2 className="co-staff-heading">{lane === "events" ? "Events" : q ? "Search results" : current.label}</h2>
         {lane === "events" ? <StaffEvents {...eventDesk} /> : !orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>
-          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} counter={staff.counter} recoverable={staff.takesPayments && canRecoverPayment(order, now)} onRecover={save} lane={place} label={place === "live" ? liveClock(order, now).label : ""} left={place === "live" ? liveClock(order, now).left : undefined} clock={place === "live" ? liveClock(order, now).clock : place === "payment" ? orderTime(new Date(now + counterSecondsLeft(order, now) * 1000).toISOString()) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onPay={pay} />)}</div>}
+          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} counter={staff.counter} recoverable={staff.takesPayments && canRecoverPayment(order, now)} onRecover={save} lane={place} label={place === "live" ? liveClock(order, now).label : place === "payment" ? (counterSecondsLeft(order, now) ? "Time left to pay" : "Time is up") : ""} left={place === "live" ? liveClock(order, now).left : undefined} clock={place === "live" ? liveClock(order, now).clock : place === "payment" ? clockText(counterSecondsLeft(order, now)) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onPay={pay} />)}</div>}
         <p className="co-staff-foot"><FlamesoneLine /></p>
       </main>
 
@@ -325,7 +325,7 @@ const StaffOrderCard = memo(function StaffOrderCard({ order, counter, recoverabl
       <dl>
         <div><dt>Payment</dt><dd className={cn(order.payment_status === "paid" ? "is-ok" : "is-due")}>{paymentText(order)}</dd></div>
         <div><dt>Counter</dt><dd data-no-translate>{partAt(order, counter)?.counter ?? order.counter}</dd></div>
-        {lane === "payment" ? <div className="is-clock"><dt>Held until</dt><dd><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
+        {lane === "payment" ? <div className="is-clock"><dt>{label}</dt><dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
           : lane === "live" ? <div className="is-clock"><dt>{label}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Time is up</dd>}</div>
           : lane === "awaiting" ? <div><dt>Status</dt><dd className={order.status === "ready" ? "is-ok" : "is-due"}>{order.status === "ready" ? "Ready" : "Waiting for other counters"}</dd></div>
           : lane === "cancelled" ? <div><dt>Status</dt><dd className="is-due">Cancelled</dd></div>
