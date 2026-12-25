@@ -33,7 +33,8 @@ The first official, stable release. Full summary: [release notes](docs/RELEASE-N
 
 ### Platform
 - In-app and push notifications, transactional email, and installable customer, owner and staff apps.
-- FLAMESONE shown first on the landing page, linked to flamesone.com.
+- "A product of FLAMESONE" shown first on the landing page, linked to flamesone.com.
+- New icons and names for the three installed apps: HUNGRY Z, HUNGRY Z Canteen and HUNGRY Z Staff.
 - Smaller downloads and faster loading.
 
 ### Repository

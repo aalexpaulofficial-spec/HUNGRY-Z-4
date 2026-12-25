@@ -20,12 +20,29 @@ HUNGRY Z connects students, faculty and guests with their campus canteen. Custom
 - **Subscriptions** with invoices for customers; free for canteens.
 - **Security:** Row Level Security, server-checked payments and two-step administrator login.
 - **FLAMESONE** leads the landing page and links to flamesone.com.
+- **New app icons:** the red H logo with ORDER, CANTEEN or STAFF for the three installed apps.
 
 ## Good to know
 
 - HUNGRY AI Scan is in the code but not switched on for customers.
 - Events have no online payment in HUNGRY Z.
 - The customer app is in English.
+
+## Installed app icons and names
+
+| App | Icon | Name | Opens |
+| --- | --- | --- | --- |
+| Student, faculty, guest | H logo + ORDER | HUNGRY Z | Customer app |
+| Canteen owner | H logo + CANTEEN | HUNGRY Z Canteen | Canteen owner login |
+| Canteen staff | H logo + STAFF | HUNGRY Z Staff | Staff login |
+
+New installations show the new icon at once. Apps that are already installed:
+
+- **iPhone and iPad:** the icon never changes by itself. Delete the app from the home screen, open the site in Safari, then Share → Add to Home Screen.
+- **Android:** Chrome updates it by itself after the app has been opened, usually within a few days, and may ask first. To get it now, uninstall the app and install it again.
+- **Computer:** Chrome and Edge update it after the app has been opened, and may ask first. Or uninstall and install again.
+
+Before a canteen reinstalls its app, all Offline POS bills must be synced. Bills that are not synced exist only on that device.
 
 ## Upgrading
 

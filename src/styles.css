@@ -1067,42 +1067,29 @@ html[data-app-launch="done"] .hz-app-splash { opacity: 0; pointer-events: none; 
 .hz-app-splash b { color: #55555b; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { html[data-app-launch="done"] .hz-app-splash { transition: none; } }
 
-/* Landing hero: the parent company comes first, before the HUNGRY Z introduction. */
-.lp-brand { margin-bottom: 1.6rem; }
+/* Landing hero: "A product of FLAMESONE", then the product name and its tagline. */
+.lp-brand { margin-bottom: 1.35rem; }
+.lp-brand span { display: block; margin-bottom: 0.7rem; font-size: clamp(0.6875rem, 1.2vw, 0.8125rem); font-weight: 500; line-height: 1.2; letter-spacing: 0.34em; color: color-mix(in oklab, var(--foreground) 72%, transparent); }
 .lp-brand a {
   display: inline-block;
-  padding-bottom: 0.32em;
+  padding-bottom: 0.3em;
   border-bottom: 1px solid transparent;
   border-image: linear-gradient(90deg, var(--primary-bright), color-mix(in oklab, var(--primary) 35%, transparent) 60%, transparent) 1;
-  font-size: clamp(1.9rem, 5.2vw, 3.1rem);
+  font-size: clamp(2rem, 5.4vw, 3.4rem);
   line-height: 1.05;
-  letter-spacing: 0.16em;
-  color: var(--foreground);
-  background: linear-gradient(100deg, var(--foreground) 30%, var(--primary-bright) 115%);
+  letter-spacing: 0.14em;
+  background: linear-gradient(100deg, #ff7a68 0%, #ff2a24 45%, #d8000f 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 0 18px color-mix(in oklab, var(--primary) 45%, transparent));
+  filter: drop-shadow(0 0 16px color-mix(in oklab, var(--primary) 50%, transparent));
   transition: filter 0.3s ease;
 }
-.lp-brand a:hover { filter: drop-shadow(0 0 26px var(--primary-bright)); }
+.lp-brand a:hover { filter: drop-shadow(0 0 24px var(--primary-bright)); }
 .lp-brand a:focus-visible { outline: 2px solid var(--primary-bright); outline-offset: 6px; }
-
-/* Landing hero: the parent company's name stands out in the brand red. The rest of the line is unchanged. */
-.lp-flamesone { white-space: nowrap; }
-.lp-flamesone a {
-  display: inline-block;
-  margin: 0 0.3em 0 0.15em;
-  padding-block: 0.35em;
-  font-size: 1.4em;
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: 0.2em;
-  color: var(--primary-bright);
-  text-shadow: 0 0 16px color-mix(in oklab, var(--primary) 60%, transparent);
-  transition: text-shadow 0.25s ease;
-}
-.lp-flamesone a:hover, .lp-flamesone a:focus-visible { text-shadow: 0 0 24px var(--primary); }
+.lp-product { display: grid; gap: 0.55rem; margin-bottom: 1.9rem; }
+.lp-product .display { font-size: clamp(1.15rem, 2.4vw, 1.5rem); line-height: 1.1; letter-spacing: 0.26em; color: var(--foreground); }
+.lp-product p:last-child { font-size: clamp(0.625rem, 1.1vw, 0.75rem); letter-spacing: 0.3em; color: var(--muted-foreground); }
 
 /* Links to the other policies inside a policy pop-up. */
 .hz-more-policies { display: flex; flex-wrap: wrap; gap: 0.5rem 1.1rem; margin-top: 1.25rem; }

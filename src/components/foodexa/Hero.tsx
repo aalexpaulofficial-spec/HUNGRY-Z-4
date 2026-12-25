@@ -1,4 +1,3 @@
-import { FlamesoneLine } from "@/components/foodexa/FlamesoneLine";
 import { FLAMESONE_URL } from "@/lib/seo";
 import { Phone } from "./Phone";
 import { useGsap } from "./use-gsap";
@@ -95,17 +94,12 @@ export function Hero() {
       <div className="mx-auto grid w-full max-w-7xl items-center gap-14 px-5 lg:grid-cols-[1.15fr_0.85fr] lg:gap-8">
         <div>
           <p data-eyebrow className="lp-brand" data-no-translate>
+            <span>A PRODUCT OF</span>{" "}
             <a href={FLAMESONE_URL} target="_blank" rel="noopener" className="display">FLAMESONE</a>
           </p>
-          <div
-            data-eyebrow
-            className="mb-7 flex flex-wrap items-center gap-3 text-[10px] tracking-[0.34em] text-muted-foreground"
-          >
-            <span className="rounded-full border border-primary/40 px-3 py-1 text-primary-bright">
-              HUNGRY Z
-            </span>
-            <span>SMART CAMPUS FOOD ORDERING</span>
-            <FlamesoneLine product={false} className="lp-flamesone uppercase" />
+          <div data-eyebrow className="lp-product">
+            <p data-no-translate className="display">HUNGRY Z</p>
+            <p>SMART CAMPUS FOOD ORDERING</p>
           </div>
 
           <h1 data-headline className="display text-[clamp(2.7rem,8.4vw,7.4rem)]">

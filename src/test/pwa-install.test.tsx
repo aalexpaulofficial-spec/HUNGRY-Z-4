@@ -69,7 +69,7 @@ describe("independent HUNGRY Z PWA install flows", () => {
     expect(studentManifest.id).not.toBe(canteenManifest.id);
     expect(studentManifest.name).toBe("HUNGRY Z");
     expect(studentManifest.start_url).toBe("/auth?hungry_app=student");
-    expect(canteenManifest.name).toBe("HUNGRY Z Canteen Dashboard");
+    expect(canteenManifest.name).toBe("HUNGRY Z Canteen");
     expect(canteenManifest.start_url).toBe("/canteen?hungry_app=canteen");
     expect(studentManifest.scope).toBe("/");
     expect(canteenManifest.scope).toBe("/");

@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "hungry-public-";
-const CACHE_NAME = `${CACHE_PREFIX}v33`;
+const CACHE_NAME = `${CACHE_PREFIX}v34`;
 const SPLASH_LOGO = "/hungryz-splash-logo.webp";
 const PRECACHE_URLS = [
   "/offline.html",

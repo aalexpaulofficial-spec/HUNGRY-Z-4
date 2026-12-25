@@ -83,9 +83,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
 const homeScreenApp = (matches: readonly { pathname: string; search: unknown }[]) => {
   const page = matches[matches.length - 1];
   const path = page?.pathname.replace(/\/$/, "") ?? "";
-  if (path === "/install/staff" || (path === "/canteen" && (page?.search as { login?: string }).login === "staff")) return { name: "HUNGRY Z Staff", icon: "/icons/staff-192.png" };
-  if (path === "/install/canteen" || path === "/canteen") return { name: "HUNGRY Z Canteen", icon: "/icons/canteen-192.png" };
-  return { name: "HUNGRY Z", icon: "/hungryz-icon-192.png" };
+  if (path === "/install/staff" || (path === "/canteen" && (page?.search as { login?: string }).login === "staff")) return { name: "HUNGRY Z Staff", icon: "/icons/app-staff-apple-180.png" };
+  if (["/install/canteen", "/canteen", "/register-canteen"].includes(path)) return { name: "HUNGRY Z Canteen", icon: "/icons/app-canteen-apple-180.png" };
+  return { name: "HUNGRY Z", icon: "/icons/app-order-apple-180.png" };
 };
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
@@ -123,7 +123,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       { rel: "icon", href: "/hungryz-icon-192.png", type: "image/png", sizes: "192x192" },
-      { rel: "apple-touch-icon", href: homeScreenApp(matches).icon },
+      { rel: "apple-touch-icon", sizes: "180x180", href: homeScreenApp(matches).icon },
     ],
   }),
 

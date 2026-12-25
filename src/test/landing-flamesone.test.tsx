@@ -7,11 +7,10 @@ vi.mock("@/components/foodexa/Phone", () => ({ Phone: () => null }));
 vi.mock("@/components/foodexa/HeroInstallButton", () => ({ HeroInstallButton: () => null }));
 import { Hero } from "@/components/foodexa/Hero";
 
-it("shows FLAMESONE first, before HUNGRY Z, and links it to flamesone.com", () => {
+it("says A PRODUCT OF FLAMESONE once, linked to flamesone.com, then HUNGRY Z and its tagline", () => {
   const { container } = render(<Hero />);
   const text = container.textContent!;
-  expect(text.trim().startsWith("FLAMESONE")).toBe(true);
-  expect(text.indexOf("FLAMESONE")).toBeLessThan(text.indexOf("HUNGRY Z"));
-  expect(text).toContain("A FLAMESONE Product");
-  for (const link of screen.getAllByRole("link", { name: "FLAMESONE" })) expect(link).toHaveAttribute("href", "https://www.flamesone.com/");
+  expect(text.trim()).toMatch(/^A PRODUCT OF\s*FLAMESONE\s*HUNGRY Z\s*SMART CAMPUS FOOD ORDERING/);
+  expect(text.match(/FLAMESONE/g)).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "FLAMESONE" })).toHaveAttribute("href", "https://www.flamesone.com/");
 });
