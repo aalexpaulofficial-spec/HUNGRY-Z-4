@@ -181,12 +181,18 @@ describe("staff dashboard", () => {
     m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(3) }] };
     board();
     fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
-    expect(await screen.findByText("Tap Ready within")).toBeInTheDocument();
+    expect(await screen.findByText("Extra time left")).toBeInTheDocument();
+    expect(screen.getByText("You are late.")).toBeInTheDocument();
     expect(screen.getByRole("timer").textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
     m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(15), late_since: ago(4), wait_until: ago(-7) }] };
     await signal();
     expect(await screen.findByText("Customer is waiting")).toBeInTheDocument();
     expect(screen.getByRole("timer").textContent).toMatch(/^0(7:0[01]|6:5\d)$/);
+    m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(15), late_since: ago(4) }] };
+    await signal();
+    expect(await screen.findByText("Your extra time is over.")).toBeInTheDocument();
+    expect(screen.getByText("The customer can now cancel and ask for a full refund. You can't reject it.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /reject/i })).toBeNull();
   });
 
   it("marks an order ready with one tap, and only then lists it for collection", async () => {

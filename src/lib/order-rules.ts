@@ -181,6 +181,13 @@ export function lateFood(o: { status: string; payment_status?: string | null; pr
   const left = seconds(end + LATE_SECONDS * 1000);
   return o.late_since || !left ? { phase: "choose", left: 0 } : { phase: "extra", left };
 }
+/** What the canteen reads on a late order. Only the customer decides after the extra time: the canteen has no way to reject it. */
+export const LATE_FOR_CANTEEN = {
+  extra: { label: "Extra time left", title: "You are late.", text: "The food time is over. Tap Ready before the extra 10 minutes end." },
+  choose: { label: "Is it ready?", title: "Your extra time is over.", text: "The customer can now cancel and ask for a full refund. You can't reject it." },
+  waiting: { label: "Customer is waiting", title: "You are late.", text: "The customer agreed to wait, but can still cancel and ask for a full refund." },
+  "more-time": { label: "Ready in", title: "You added more time.", text: "The customer can still cancel and ask for a full refund." },
+} as const;
 /** Minutes and seconds, as shown on every countdown. */
 export const clockText = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
