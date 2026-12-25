@@ -5,7 +5,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { STAFF_CODE, STAFF_ID, STAFF_LOGIN, sameCounter, staffCodeProblem, type StaffAccess, type StaffEvent, type StaffOrder } from "@/lib/canteen-staff";
-import { MORE_TIME_MINUTES, UNDO_TOO_LATE, canAskMoreTime } from "@/lib/order-rules";
+import { UNDO_TOO_LATE } from "@/lib/order-rules";
 import { generateOwnerLoginCode, generateOwnerLoginId, hashOwnerLoginCode, ownerLoginRateLimitKey, verifyOwnerLoginCode } from "@/lib/owner-credentials";
 
 type Failure = { message: string } | null;
@@ -32,7 +32,6 @@ const PROBLEMS: Record<string, string> = {
   already_collected: "This order was already collected.",
   order_closed: "This order can't be collected any more.",
   wrong_code: "That pickup code doesn't match this order. Ask the customer to show it again.",
-  more_time_used: "More time can't be added to this order now. Tap Ready when the food is ready.",
   undo_too_late: UNDO_TOO_LATE,
   event_closed: "This event is no longer open.",
   token_unknown: "No token of this event has this number.",
@@ -228,7 +227,7 @@ export const endStaffSession = createServerFn({ method: "POST" })
 
 /* ---------------- Orders of the worker's counter ---------------- */
 /** Never the pickup code: the customer shows it, and the server compares it. */
-const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,late_since,wait_until,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
+const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,cancel_reason,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
 /**
  * The open paid orders of the signed-in worker's own canteen and counter, those of the last 24 hours, and for staff who may take
  * payments also the counter orders that wait for one. Browsers can't read these from the database. `elsewhere` names other counters with paid orders waiting right now, without any order
@@ -336,31 +335,6 @@ export const staffMarkReady = createServerFn({ method: "POST" })
       try { await (await import("@/lib/orders.server")).sendOrderStatusUpdate(data.orderId, "ready"); }
       catch (cause) { console.error("[staff] ready update not sent:", cause instanceof Error ? cause.message : cause); }
     }
-    return { ok: true };
-  });
-
-/** The kitchen needs a little longer: 5 more minutes, once for each order of the worker's own counter. The customer is told. */
-export const staffMoreTime = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid() }).parse(input))
-  .handler(async ({ data, context }) => {
-    const failed = "Could not add the delay. Please try again.";
-    const staffTables = await staffDb(), db = await admin();
-    const { data: rows, error } = await staffTables.rpc("hz_working_staff", { p_user: context.userId, p_session: sessionId(context.claims) });
-    if (error) throw new Error(failed);
-    const staff = (rows as Row[] | null)?.[0];
-    if (!staff || staff["must_change_code"]) throw new Error(PROBLEMS["not_active"]);
-    const [{ data: row, error: orderError }, { data: canteen, error: canteenError }] = await Promise.all([
-      db.from("orders").select(STAFF_ORDER_COLUMNS).eq("id", data.orderId).eq("canteen_id", String(staff["canteen_id"])).maybeSingle(),
-      db.from("canteens").select("owner_user_id").eq("id", String(staff["canteen_id"])).maybeSingle(),
-    ]);
-    if (orderError || canteenError) throw new Error(failed);
-    const order = row as unknown as StaffOrder | null;
-    if (!order || !sameCounter(order.counter, String(staff["counter"]))) throw new Error(PROBLEMS["not_your_counter"]);
-    if (!canteen?.owner_user_id || !canAskMoreTime(order, Date.now(), Infinity)) throw new Error(PROBLEMS["more_time_used"]);
-    // The worker was checked above. The database adds the time under the canteen's owner, and tells the customer.
-    const { error: delayError } = await staffTables.rpc("hungry_delay_order", { p_order: data.orderId, p_owner: canteen.owner_user_id, p_minutes: MORE_TIME_MINUTES });
-    if (delayError) { console.error("[staff] time not added:", delayError.message); throw new Error(failed); }
     return { ok: true };
   });
 

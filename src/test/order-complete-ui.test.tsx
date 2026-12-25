@@ -110,6 +110,29 @@ describe("Ready, then Print Bill & Complete Order", { timeout: 30_000 }, () => {
     expect(print).toHaveBeenCalledTimes(1);
   });
 
+  it("lists an automatically cancelled order under Cancelled Orders with the reason, without Ready or a countdown", async () => {
+    mocks.orders = [order({ status: "cancelled", cancel_reason: "ready_timeout", preparing_started_at: new Date(Date.now() - 21 * 60_000).toISOString() })];
+    show();
+    lane(/^Cancelled Orders/);
+    const element = await screen.findByRole("article", { name: "Order HG-TEST01" }), card = within(element);
+    expect(element).toHaveTextContent("Food readiness was not confirmed within the 10-minute deadline.");
+    expect(card.queryByRole("timer")).toBeNull();
+    for (const name of ["Ready", "Print Bill", /Complete Order/]) expect(card.queryByRole("button", { name })).toBeNull();
+  });
+
+  it("shows the owner the 10 extra minutes with Ready, and no way to add time", async () => {
+    mocks.orders = [order({ preparing_started_at: new Date(Date.now() - 12 * 60_000).toISOString() })];
+    show();
+    lane(/^Paid Orders/);
+    const element = await screen.findByRole("article", { name: "Order HG-TEST01" }), card = within(element);
+    expect(card.getByRole("timer").textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
+    expect(element).toHaveTextContent("Tap Ready before the 10 minutes end, or the order is cancelled automatically.");
+    expect(card.getByRole("button", { name: "Ready" })).toBeEnabled();
+    fireEvent.click(card.getByRole("button", { name: "HG-TEST01" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More actions for HG-TEST01" }));
+    expect(screen.queryByRole("menuitem", { name: /Running late/ })).toBeNull();
+  });
+
   it("stops every countdown at Ready, checks the code, completes once, prints, and moves the order to Completed Orders", async () => {
     // Long after the food time, and long after Ready: still no countdown and no late note.
     const long = new Date(Date.now() - 40 * 60_000).toISOString();

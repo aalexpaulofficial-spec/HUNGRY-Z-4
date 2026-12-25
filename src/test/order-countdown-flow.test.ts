@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { lateFood, canAskMoreTime, ORDER_LANES, canOwnerMove, clockText, completionProblem, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { lateFood, ORDER_LANES, canOwnerMove, clockText, completionProblem, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { nextDue } from "@/lib/due-sync";
 
 describe("automatic countdown → ready → complete flow", () => {
   it("only lets the canteen cancel; ready and complete have their own functions", () => {
@@ -64,23 +65,19 @@ describe("automatic countdown → ready → complete flow", () => {
 describe("late food", () => {
   const start = Date.parse("2026-12-25T07:00:00Z"), at = (minutes: number) => start + minutes * 60_000;
   const order = { status: "placed", payment_status: "paid", preparing_started_at: new Date(start).toISOString(), prep_minutes: 10, prep_delay_minutes: 0 };
-  const iso = (minutes: number) => new Date(at(minutes)).toISOString();
-  it("gives 10 extra minutes, then the choice", () => {
+  it("gives 10 extra minutes after the food time, and nothing more", () => {
     expect(lateFood(order, at(9))).toBeNull();
-    expect(lateFood(order, at(10))).toEqual({ phase: "extra", left: 600 });
-    expect(lateFood(order, at(15))).toEqual({ phase: "extra", left: 300 });
-    expect(lateFood(order, at(20))).toEqual({ phase: "choose", left: 0 });
-    expect(lateFood({ ...order, late_since: iso(20) }, at(25))).toEqual({ phase: "choose", left: 0 });
+    expect([10, 15, 20, 25].map((now) => lateFood(order, at(now)))).toEqual([{ left: 600 }, { left: 300 }, { left: 0 }, { left: 0 }]);
+    // Minutes the owner added before the food time ended move both ends.
+    expect(lateFood({ ...order, prep_delay_minutes: 5 }, at(12))).toBeNull();
+    expect(lateFood({ ...order, prep_delay_minutes: 5 }, at(16))).toEqual({ left: 540 });
   });
-  it("lets the canteen ask for more time once, and not after the customer may cancel", () => {
-    expect([at(4), at(5), at(10), at(19), at(20)].map((now) => canAskMoreTime(order, now))).toEqual([false, true, true, true, false]);
-    expect(canAskMoreTime(order, at(1), Infinity)).toBe(true);
-    for (const change of [{ prep_delay_minutes: 5 }, { late_since: iso(8) }, { status: "ready" }, { status: "pending_payment" }, { payment_status: "pending" }]) expect(canAskMoreTime({ ...order, ...change }, at(8))).toBe(false);
-  });
-  it("keeps the choice when the canteen adds time after it was late, and ends with Ready", () => {
-    expect(lateFood({ ...order, prep_delay_minutes: 15 }, at(12))).toBeNull();
-    expect(lateFood({ ...order, prep_delay_minutes: 15, late_since: iso(20) }, at(21))).toEqual({ phase: "more-time", left: 240 });
+  it("has no countdown once the order is ready, closed or not paid", () => {
     for (const status of ["ready", "collected", "cancelled"]) expect(lateFood({ ...order, status }, at(60))).toBeNull();
     expect(lateFood({ ...order, payment_status: "pending" }, at(60))).toBeNull();
+  });
+  it("asks the server when the food time ends and when the 10 minutes end, and then stops", () => {
+    const row = { ...order, created_at: order.preparing_started_at };
+    expect([0, 11, 21].map((now) => nextDue([row, { ...row, status: "ready" }], at(now)))).toEqual([at(10), at(20), null]);
   });
 });

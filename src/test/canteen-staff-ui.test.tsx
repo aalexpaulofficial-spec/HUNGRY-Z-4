@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
   loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect, staffCollectEventToken: m.serve, getStaffEvents: async () => m.events,
   getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
-  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffMoreTime: m.more, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
+  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
 }));
 vi.mock("@/lib/hungry.functions", () => new Proxy({ syncDueOrders: vi.fn(async () => ({})) } as Record<string, unknown>, {
   get: (target, key) => key === "then" ? undefined : target[key as string] ?? vi.fn(), has: () => true,
@@ -115,13 +115,18 @@ describe("staff dashboard", () => {
     expect(document.body.textContent).not.toMatch(/print bill|offline pos|analytics|settlement|refund|staff management|settings|revenue/i);
   });
 
-  it("counts only collected orders as completed, and hides cancelled and uncollected ones", async () => {
-    m.tables = { orders: ["collected", "cancelled", "uncollected"].map((status, i) => ({ ...order, id: `o${i}`, order_number: `HG-${status}`, status })) };
+  it("counts only collected orders as completed, and lists cancelled ones with the reason, and hides uncollected ones", async () => {
+    m.tables = { orders: ["collected", "cancelled", "uncollected"].map((status, i) => ({ ...order, id: `o${i}`, order_number: `HG-${status}`, status, cancel_reason: status === "cancelled" ? "ready_timeout" : null })) };
     board();
     const lane = await screen.findByRole("button", { name: /Completed/ });
     await waitFor(() => expect(lane).toHaveTextContent("1"));
     fireEvent.click(lane);
     await waitFor(() => expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["HG-collected"]));
+    fireEvent.click(screen.getByRole("button", { name: /Cancelled Orders/ }));
+    const card = await screen.findByRole("article", { name: "HG-cancelled" });
+    expect(card).toHaveTextContent("Food readiness was not confirmed within the 10-minute deadline.");
+    expect(within(card).queryByRole("button")).toBeNull();
+    expect(within(card).queryByRole("timer")).toBeNull();
   });
 
   it("finds an order by Order ID or name", async () => {
@@ -184,27 +189,11 @@ describe("staff dashboard", () => {
     expect(await screen.findByText("Extra time left")).toBeInTheDocument();
     expect(screen.getByText("You are late.")).toBeInTheDocument();
     expect(screen.getByRole("timer").textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
-    m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(15), late_since: ago(4) }] };
+    m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(12) }] };
     await signal();
-    expect(await screen.findByText("Your extra time is over.")).toBeInTheDocument();
-    expect(screen.getByText("The customer can now cancel and ask for a full refund. You can't reject it.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /reject/i })).toBeNull();
-  });
-
-  it("asks for 5 more minutes once, near the end of the food time", async () => {
-    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-    m.tables = { orders: [{ ...cooking, preparing_started_at: ago(2) }] };
-    board();
-    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
-    expect(await screen.findByText("Ready in")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Need 5 more minutes" })).toBeNull();
-    m.tables = { orders: [{ ...cooking, preparing_started_at: ago(12) }] };
-    await signal();
-    m.more.mockImplementation(async () => { m.tables = { orders: [{ ...cooking, preparing_started_at: ago(12), prep_delay_minutes: 5 }] }; return { ok: true }; });
-    fireEvent.click(await screen.findByRole("button", { name: "Need 5 more minutes" }));
-    expect(await screen.findByText("HG-AB5: added 5 minutes. The customer has been told.")).toBeInTheDocument();
-    expect(m.more).toHaveBeenCalledWith({ data: { orderId: order.id } });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Need 5 more minutes" })).toBeNull());
+    expect(await screen.findByText("The 10 minutes are over.")).toBeInTheDocument();
+    expect(screen.getByText("This order is being cancelled.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /more minutes|continue waiting|reject/i })).toBeNull();
   });
 
   it("marks an order ready with one tap, and only then lists it for collection", async () => {
@@ -213,7 +202,7 @@ describe("staff dashboard", () => {
     m.ready.mockImplementation(async () => { m.tables = { orders: [{ ...cooking, status: "ready", ready_at: new Date().toISOString() }] }; return { ok: true }; });
     board();
     fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
-    expect(await screen.findByText("Is it ready?")).toBeInTheDocument();
+    expect(await screen.findByText("The 10 minutes are over.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark Collected" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ready" }));
     expect(await screen.findByText(/HG-AB5 is ready/)).toBeInTheDocument();

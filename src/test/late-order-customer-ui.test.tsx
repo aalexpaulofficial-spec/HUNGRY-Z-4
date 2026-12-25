@@ -1,0 +1,46 @@
+import type { ComponentProps } from "react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "@testing-library/jest-dom/vitest";
+
+const h = vi.hoisted(() => ({ sync: vi.fn(async (..._: unknown[]) => ({ ok: true })), refund: vi.fn(async (..._: unknown[]) => ({ ok: true })) }));
+vi.mock("@tanstack/react-start", async (original) => ({ ...(await original<object>()), useServerFn: (fn: unknown) => fn }));
+vi.mock("@/lib/hungry.functions", async (original) => ({ ...(await original<object>()), syncDueOrders: h.sync, requestRefund: h.refund }));
+import { OrderDetail } from "@/routes/_authenticated/app";
+
+type Props = ComponentProps<typeof OrderDetail>;
+const started = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const show = (extra: object, refund: Props["refund"] = null) => render(<OrderDetail canteenName="Main" refund={refund} refundStatusReady notice="" onNotice={() => undefined} onBack={() => undefined} order={{
+  id: "o1", order_number: "HG-LATE1", pickup_code: "4821", customer_name: "Asha", lines: [{ id: "d", name: "Dosa", qty: 1, price: 60 }], subtotal: 60, discount: 0, parcel_charge: 0, total: 60, coupon_code: null, payment: "online",
+  payment_method: "razorpay", payment_status: "paid", order_type: "dine_in", created_at: started(21), prep_minutes: 10, prep_delay_minutes: 0, preparing_started_at: started(21), counter: "Counter 1", status: "placed", canteen_id: "c1", ...extra } as unknown as Props["order"]} />);
+
+beforeEach(() => vi.clearAllMocks());
+afterEach(cleanup);
+
+describe("late food on the customer's order", () => {
+  it("counts the 10 extra minutes down and offers no Continue Waiting", () => {
+    show({ preparing_started_at: started(12) });
+    expect(screen.getAllByRole("timer")[0]!.textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
+    expect(screen.getByText(/the order is cancelled automatically and you can request a full refund/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /continue waiting|cancel/i })).toBeNull();
+    expect(h.sync).toHaveBeenCalled();
+  });
+  it("says why it was cancelled and asks for the refund with one tap", async () => {
+    show({ status: "cancelled", cancel_reason: "ready_timeout" });
+    expect(screen.getByText("Order Cancelled")).toBeInTheDocument();
+    expect(screen.getByText("We sincerely apologise. Your order has been automatically cancelled because the canteen could not confirm food readiness within the allotted time.")).toBeInTheDocument();
+    expect(screen.getByText("You can request a full refund using the option below.")).toBeInTheDocument();
+    expect(screen.queryByRole("timer")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Request Refund" }));
+    await waitFor(() => expect(h.refund).toHaveBeenCalledWith({ data: { orderId: "o1", reason: expect.stringContaining("cancelled automatically") } }));
+  });
+  it("shows the refund instead of the button once there is one, and no refund for a free order", () => {
+    show({ status: "cancelled", cancel_reason: "ready_timeout" }, { id: "r", order_id: "o1", amount: 60, status: "requested", requested_by: "customer", razorpay_refund_id: null, admin_note: null, refund_reference: null, created_at: "" } as Props["refund"]);
+    expect(screen.getByText(/Refund requested/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Request Refund" })).toBeNull();
+    cleanup();
+    show({ status: "cancelled", cancel_reason: "ready_timeout", total: 0 });
+    expect(screen.queryByRole("button", { name: "Request Refund" })).toBeNull();
+    expect(screen.queryByText("You can request a full refund using the option below.")).toBeNull();
+  });
+});

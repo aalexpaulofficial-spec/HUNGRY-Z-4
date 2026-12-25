@@ -2118,7 +2118,7 @@ export const getOwnOrderDetails = createServerFn({ method: "POST" })
     const db = await admin();
     const { data: order } = await db
       .from("orders")
-      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes,ready_at,collect_by,late_since,wait_until")
+      .select("id,user_id,order_number,pickup_code,customer_name,lines,subtotal,discount,parcel_charge,total,coupon_code,payment,payment_method,payment_status,payment_due_at,cancel_reason,order_type,created_at,prep_minutes,counter,status,canteen_id,bill_print_confirmed_at,bill_print_thank_you_seen_at,completion_workflow,food_received_confirmed_at,collection_thank_you_seen_at,paid_at,preparing_started_at,prep_delay_minutes,ready_at,collect_by")
       .eq("id", data.orderId)
       .eq("user_id", context.userId)
       .maybeSingle();
@@ -2212,16 +2212,6 @@ export const cancelPendingOrder = createServerFn({ method: "POST" })
     const { sendOrderStatusUpdate } = await import("@/lib/orders.server");
     const notifications = await sendOrderStatusUpdate(o.id, "cancelled");
     return { ok: true, notificationsSent: notifications.sent };
-  });
-
-/** Late food: the customer simply waits, or cancels the paid order and asks for a full refund. The database checks that it is late. */
-export const chooseForLateOrder = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), choice: z.literal("cancel") }).parse(input))
-  .handler(async ({ data, context }) => {
-    const { cancelLateOrder } = await import("@/lib/refunds.server");
-    await cancelLateOrder(data.orderId, context.userId);
-    return { ok: true };
   });
 
 /* ---------------- Canteen owners ---------------- */
@@ -2349,7 +2339,7 @@ export const confirmCounterRefund = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-/** Adds minutes to an approved order that is running late and tells the customer once. */
+/** Adds minutes to an order while its food time is still running, and tells the customer once. */
 export const ownerDelayOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), minutes: z.union([z.literal(5), z.literal(10), z.literal(15)]) }).parse(input))
@@ -2358,6 +2348,7 @@ export const ownerDelayOrder = createServerFn({ method: "POST" })
     const { data: total, error } = await (db.rpc as unknown as (fn: string, args: Record<string, unknown>) => Promise<{ data: number | null; error: { message: string } | null }>)("hungry_delay_order", { p_order: data.orderId, p_owner: context.userId, p_minutes: data.minutes });
     if (error) {
       if (error.message.includes("not_preparing")) throw new Error("Only approved orders that are being prepared can be delayed.");
+      if (error.message.includes("time_over")) throw new Error("Time can only be added before the food time ends.");
       if (error.message.includes("delay_limit")) throw new Error("This order has already been delayed by the maximum of 60 minutes.");
       if (error.message.includes("not_canteen_owner")) throw new Error("Forbidden");
       throw new Error("Could not add the delay. Please try again.");
@@ -2366,8 +2357,8 @@ export const ownerDelayOrder = createServerFn({ method: "POST" })
   });
 
 /**
- * Does at once what the database job does every minute: reminds the canteen of orders whose estimate is over, gives
- * the customer the choice to wait or cancel 10 minutes later, and cancels counter orders that were not paid in time. Safe to call
+ * Does at once what the database jobs do by themselves: reminds the canteen of orders whose estimate is over, cancels
+ * paid orders that nobody marked Ready 10 minutes later, and cancels counter orders that were not paid in time. Safe to call
  * repeatedly from any signed-in user: it only touches orders whose time is really up.
  */
 export const syncDueOrders = createServerFn({ method: "POST" })

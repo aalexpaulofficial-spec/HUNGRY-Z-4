@@ -2,14 +2,14 @@ import { dashboardDate } from "@/lib/dashboard-language";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Banknote, BellRing, Check, CookingPot, Clock3, MapPin, PackageX, Plus, Printer, ShoppingBag, SlidersHorizontal, Ticket, Timer, UtensilsCrossed, X } from "lucide-react";
 import { LeafletMap } from "@/components/maps/LeafletMap";
-import { ORDER_DELAY_STEPS, LATE_FOR_CANTEEN, MORE_TIME_MINUTES, UNDO_READY_SECONDS, clockText, counterSecondsLeft, isPaymentLocked, needsCounterPayment, canAskMoreTime, orderCountdownEnd, orderLane, lateFood } from "@/lib/order-rules";
+import { ORDER_DELAY_STEPS, LATE_FOR_CANTEEN, UNDO_READY_SECONDS, clockText, counterSecondsLeft, isPaymentLocked, needsCounterPayment, orderCountdownEnd, orderLane, lateFood, lateNote, cancelReason } from "@/lib/order-rules";
 import { foodImage } from "@/lib/foodexa-images";
 import type { MenuItem } from "@/lib/access";
 import type { StaffCollection } from "@/lib/canteen-staff";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 
-export type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { id?: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null; parcel_charge?: number | null; payment_due_at?: string | null; ready_at?: string | null; ready_by?: string | null; late_since?: string | null; wait_until?: string | null; cancel_reason?: string | null };
+export type Order = { id: string; order_number: string; customer_name: string; customer_role: "student" | "faculty" | "guest"; lines: { id?: string; name: string; qty: number; price: number }[]; subtotal: number; total: number; discount: number; pickup_code: string; counter: string; status: string; created_at: string; order_type: string; payment_method: string; payment_status: string; bill_print_confirmed_at: string | null; completion_workflow: string | null; food_received_confirmed_at: string | null; prep_minutes?: number | null; preparing_started_at?: string | null; prep_delay_minutes?: number | null; parcel_charge?: number | null; payment_due_at?: string | null; ready_at?: string | null; ready_by?: string | null; cancel_reason?: string | null };
 
 export type OrderActions = {
   busy: boolean; printing: boolean;
@@ -54,14 +54,10 @@ function useOrderStage(order: Order) {
     heldUntil: paying ? dashboardDate(new Date(Date.now() + counterSecondsLeft(order) * 1000).toISOString(), { hour: "numeric", minute: "2-digit" }) : "",
     active: lane === "payment" || lane === "new" || lane === "awaiting",
     delayed: Number(order.prep_delay_minutes) || 0,
-    /** The 10 extra minutes to tap Ready, the same countdown the customer sees. Empty when they are over. */
-    lateClock: stage === "cooking" && late && late.phase !== "more-time" && late.left ? clockText(late.left) : "",
-    /** The canteen may still ask for a little more time, once. */
-    moreTime: canAskMoreTime(order, now),
-    /** What the late note says, or empty while nothing is late. */
-    late: stage === "cooking" && late ? late.phase : "" as const,
-    /** More than 10 minutes late: the customer may cancel. */
-    veryLate: stage === "cooking" && late?.phase === "choose",
+    /** The 10 extra minutes to tap Ready, the same countdown the customer sees. */
+    lateClock: late ? clockText(late.left) : "",
+    /** What the late note says, or null while nothing is late. */
+    late: late && lateNote(late.left),
     /** Paid food that is not made yet, or that nobody marked Ready: the canteen can still say that it can't make it. */
     canStop: isPaymentLocked(order) && (stage === "cooking" || (stage === "collect" && !order.ready_by)),
     /** The customer still has to pay at the counter. */
@@ -93,7 +89,7 @@ export function useDishPhotos(menu: MenuItem[]) {
 
 /** Less frequent actions: running late, reprint and cancel. */
 function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) {
-  const { active, counting, delayed, stage, canStop } = useOrderStage(order);
+  const { active, counting, delayed, stage, canStop, overdue } = useOrderStage(order);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -110,7 +106,7 @@ function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) 
       <button type="button" aria-label={`More actions for ${order.order_number}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}><SlidersHorizontal aria-hidden="true" /></button>
       {open && <div role="menu" className="co-menu-list">
         {(stage === "completed" || (order.bill_print_confirmed_at && order.status !== "cancelled" && stage !== "cooking")) && <button type="button" role="menuitem" disabled={actions.printing || actions.busy} onClick={run(actions.onPrint)}><Printer aria-hidden="true" /> {order.bill_print_confirmed_at ? "Reprint bill" : "Print Bill"}</button>}
-        {counting && stage === "cooking" && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
+        {counting && stage === "cooking" && !overdue && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
         {actions.canMarkUncollected && <button type="button" role="menuitem" disabled={actions.busy} onClick={run(actions.onUncollected)}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
         {active && !isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> Cancel order</button>}
         {canStop && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCannotMake)}><CookingPot aria-hidden="true" /> Can't make this</button>}
@@ -133,7 +129,7 @@ function OrderTags({ order }: { order: Order }) {
 }
 
 export function OrderCard({ order, photoOf, selected, highlighted, onSelect, actions }: { order: Order; photoOf: ReturnType<typeof useDishPhotos>; selected: boolean; highlighted: boolean; onSelect: () => void; actions: OrderActions }) {
-  const { stage, clock, active, delayed, due, refundDue, overdue, heldUntil, veryLate, lateClock, late, moreTime } = useOrderStage(order);
+  const { stage, clock, active, delayed, due, refundDue, overdue, heldUntil, lateClock, late } = useOrderStage(order);
   const items = order.lines.reduce((sum, line) => sum + line.qty, 0);
   const shown = order.lines.length > 4 ? order.lines.slice(0, 3) : order.lines;
   return (
@@ -151,14 +147,14 @@ export function OrderCard({ order, photoOf, selected, highlighted, onSelect, act
       <dl className="co-band">
         <div><dt data-no-translate className="co-band-name">{order.customer_name}</dt><dd data-no-translate>{order.counter || "Counter 1"}</dd></div>
         {stage === "payment" && heldUntil ? <div><dt>Held until</dt><dd data-no-translate>{heldUntil}</dd></div>
-          : lateClock && late ? <div><dt>{LATE_FOR_CANTEEN[late].label}</dt><dd role="timer" aria-live="off" className="co-clock is-due">{lateClock}</dd></div>
-          : stage === "cooking" && overdue ? <div><dt>{veryLate ? "Customer can cancel" : "Time is up"}</dt><dd className="is-due">Is it ready?</dd></div>
+          : lateClock ? <div><dt>{LATE_FOR_CANTEEN.label}</dt><dd role="timer" aria-live="off" className="co-clock is-due">{lateClock}</dd></div>
+          : stage === "cooking" && overdue ? <div><dt>Time is up</dt><dd className="is-due">Is it ready?</dd></div>
           : stage === "cooking" ? <div><dt>Ready in</dt><dd role="timer" aria-live="off" className="co-clock">{delayed > 0 && <small>+{delayed} min</small>}{clock}</dd></div>
           : stage === "collect" ? <div><dt>Status</dt><dd className="is-now">Ready</dd></div>
           : <div><dt>Payment</dt><dd>{paymentText(order)}</dd></div>}
       </dl>
-      {late && <p className="co-late-note"><b>{LATE_FOR_CANTEEN[late].title}</b>{" "}<span>{LATE_FOR_CANTEEN[late].text}</span></p>}
-      {moreTime && <div className="co-more-time"><button type="button" className="co-outline" disabled={actions.busy} onClick={() => actions.onDelay(MORE_TIME_MINUTES)}><Timer aria-hidden="true" /><span>Need 5 more minutes</span></button></div>}
+      {late && <p className="co-late-note"><b>{late.title}</b>{" "}<span>{late.text}</span></p>}
+      {cancelReason(order) && <p className="co-late-note"><span>{cancelReason(order)}</span></p>}
       <footer className="co-order-foot">
         <div className="co-order-total"><small className={cn(active && due && "is-due")}>{active && due ? "Unpaid" : `x${items} Item`}</small><strong data-no-translate>{rupees(order.total)}</strong></div>
         {refundDue ? <button type="button" disabled={actions.busy} onClick={actions.onRefundGiven} className="co-outline is-accent"><Banknote aria-hidden="true" /><span>Refund given</span></button>
@@ -220,10 +216,10 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
   const { stage, clock, active, due, delayed, refundDue, overdue, heldUntil, canStop, lateClock, late } = useOrderStage(order);
   const printed = !!order.bill_print_confirmed_at;
   return <>
-    <p className="co-track-headline">{order.cancel_reason === "canteen_late" ? "The customer cancelled because the food was late" : stage === "cooking" && overdue ? "The time is up. Is it ready?" : HEADLINE[stage]}</p>
-    {late && <p className="co-late-note"><b>{LATE_FOR_CANTEEN[late].title}</b>{" "}<span>{LATE_FOR_CANTEEN[late].text}</span></p>}
+    <p className="co-track-headline">{cancelReason(order) || (stage === "cooking" && overdue ? "The time is up. Is it ready?" : HEADLINE[stage])}</p>
+    {late && <p className="co-late-note"><b>{late.title}</b>{" "}<span>{late.text}</span></p>}
     <ol className="co-timeline" data-stage={stage}>
-      <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "payment" && heldUntil ? <><span>Held until</span> <span data-no-translate>{heldUntil}</span></> : stage === "cooking" && !overdue ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : lateClock && late ? <><span>{LATE_FOR_CANTEEN[late].label}</span> <span data-no-translate>{lateClock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
+      <li className="is-done"><Clock3 aria-hidden="true" /><strong>{stage === "payment" && heldUntil ? <><span>Held until</span> <span data-no-translate>{heldUntil}</span></> : stage === "cooking" && !overdue ? <><span>Ready in</span> <span data-no-translate>{clock}</span></> : lateClock ? <><span>{LATE_FOR_CANTEEN.label}</span> <span data-no-translate>{lateClock}</span></> : <span data-no-translate>{order.order_number}</span>}</strong><small data-no-translate>{order.customer_name} · {order.counter || "Counter"}</small>{delayed > 0 && active && <small>Delayed by {delayed} min · customer told</small>}</li>
       {order.payment_method === "counter" && <li className={cn(isPaymentLocked(order) && "is-done")}><i aria-hidden="true" /><span>{isPaymentLocked(order) ? "Payment confirmed" : "Payment not confirmed"}</span></li>}
       <li className={cn(printed && "is-done")}><i aria-hidden="true" /><span>{printed ? "Bill printed" : "Bill not printed"}</span></li>
       <li className={cn(stage === "completed" && "is-done")}><MapPin aria-hidden="true" /><span>{stage === "cancelled" ? "Cancelled" : stage === "uncollected" ? "Uncollected" : stage === "completed" ? "Collected" : "Awaiting Collection"}{order.status === "collected" && <CollectedBy orderId={order.id} />}</span></li>

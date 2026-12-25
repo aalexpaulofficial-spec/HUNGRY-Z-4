@@ -24,9 +24,8 @@ export function TodayPanel({ version, waiting, onOpen }: { version: number; wait
     ["events", today?.faculty, "Faculty members", "Approve them before they plan events."],
     ["locations", waiting?.locations, "Location changes", "Check the new pin."],
     ["support", waiting?.support, "Unread messages", "Someone asked for help."],
-    ["activity", today?.late, "Late orders", "Paid food that is more than 10 minutes late."],
   ] as const).filter(([, count]) => count);
-  const numbers = [["Paid orders", today?.orders], ["Order money", today && `₹${today.money.toLocaleString("en-IN")}`], ["Preparing", today?.preparing], ["Ready to collect", today?.ready], ["Collected", today?.collected], ["Not collected", today?.uncollected]] as const;
+  const numbers = [["Paid orders", today?.orders], ["Order money", today && `₹${today.money.toLocaleString("en-IN")}`], ["Preparing", today?.preparing], ["Ready to collect", today?.ready], ["Collected", today?.collected], ["Not collected", today?.uncollected], ["Cancelled: not ready in time", today?.late]] as const;
 
   return (
     <>

@@ -20,7 +20,7 @@ CREATE FUNCTION storage.foldername(_name text) RETURNS text[] LANGUAGE sql IMMUT
 CREATE PUBLICATION supabase_realtime;
 CREATE TABLE vault.decrypted_secrets (name text, decrypted_secret text);
 CREATE TABLE public.http_posts (url text);
-CREATE TABLE cron.job (jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text);
+CREATE TABLE cron.job (jobid bigserial PRIMARY KEY, jobname text UNIQUE, schedule text, command text, active boolean NOT NULL DEFAULT true);
 CREATE FUNCTION net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO public.http_posts VALUES (url) RETURNING 1::bigint $$;
 CREATE FUNCTION cron.schedule(n text, s text, c text) RETURNS bigint LANGUAGE sql AS $$ INSERT INTO cron.job (jobname,schedule,command) VALUES (n,s,c) ON CONFLICT (jobname) DO UPDATE SET schedule=excluded.schedule, command=excluded.command RETURNING jobid $$;
 CREATE FUNCTION cron.unschedule(n text) RETURNS boolean LANGUAGE sql AS $$ DELETE FROM cron.job WHERE jobname = n RETURNING true $$;`);

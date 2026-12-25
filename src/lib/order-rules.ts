@@ -108,8 +108,8 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
 /**
  * Canteen order flow. A counter order waits in "pending_payment" until the owner confirms the payment. The countdown
  * starts when an order is paid and is only an estimate: the owner or staff tap Ready (its own function, not a transition
- * here). If nobody does, the canteen is reminded and the order stays open: 10 minutes after the estimate the customer
- * chooses to wait or to cancel and ask for a refund (lateFood).
+ * here). If nobody does within 10 minutes after the estimate, the database cancels the order and the customer can ask for a
+ * refund (lateFood).
  * Ready stops every countdown. The owner then checks the pickup code and completes the order, which also prints the bill
  * (completionProblem). Reprinting never changes anything. The canteen cancels an order that is not paid yet, or marks a ready
  * order uncollected after closing time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
@@ -149,7 +149,7 @@ export function orderLane(o: { status: string; payment_method?: string | null; p
   return o.status === "ready" ? "awaiting" : "new";
 }
 
-/** Minutes the canteen can add when an approved order is running late. */
+/** Minutes the owner can add while the food time is still running. Never after it. */
 export const ORDER_DELAY_STEPS = [5, 10, 15] as const;
 
 /** When an approved order's countdown ends, or null while it is still awaiting approval. */
@@ -160,38 +160,31 @@ export function orderCountdownEnd(o: { status: string; preparing_started_at?: st
   return start + (Math.max(1, Number(o.prep_minutes) || 0) + Math.max(0, Number(o.prep_delay_minutes) || 0)) * 60_000;
 }
 
-/** Extra time after the estimate. When it is over too, the customer chooses to wait or to cancel. */
+/** The extra minutes after the food time. When they end without Ready, the database cancels the order (0062). Nothing extends them. */
 export const LATE_SECONDS = 600;
 /**
- * Paid food that nobody marked Ready, or null while nothing is late. "extra": the extra minutes are running. "choose": they are
- * over, so the customer waits or cancels. "more-time": the canteen added minutes after that. The customer may
- * cancel in all of them except "extra". The database decides again (hz_late_order).
+ * Paid food whose time is over and that nobody marked Ready, or null while nothing is late. `left` counts the extra 10 minutes
+ * down for the customer, the owner and the staff. At 0 the order is being cancelled.
  */
-export function lateFood(o: { status: string; payment_status?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null; late_since?: string | null }, now = Date.now()): { phase: "extra" | "choose" | "more-time"; left: number } | null {
+export function lateFood(o: { status: string; payment_status?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null }, now = Date.now()): { left: number } | null {
   if ((o.status !== "placed" && o.status !== "preparing") || o.payment_status !== "paid") return null;
   const end = orderCountdownEnd(o);
-  if (end === null) return null;
-  const seconds = (until: number) => Math.max(0, Math.ceil((until - now) / 1000));
-  if (now < end) return o.late_since ? { phase: "more-time", left: seconds(end) } : null;
-  const left = seconds(end + LATE_SECONDS * 1000);
-  return o.late_since || !left ? { phase: "choose", left: 0 } : { phase: "extra", left };
+  return end === null || now < end ? null : { left: Math.max(0, Math.ceil((end + LATE_SECONDS * 1000 - now) / 1000)) };
 }
-export const MORE_TIME_MINUTES = 5;
-/**
- * "Need 5 more minutes" on the order card: once for every paid order, and never after the extra time, when the customer may
- * already cancel. The card shows it from 5 minutes before the food time ends.
- */
-export function canAskMoreTime(o: Parameters<typeof lateFood>[0], now = Date.now(), earlySeconds = 300): boolean {
-  const end = orderCountdownEnd(o);
-  return end !== null && ["placed", "preparing"].includes(o.status) && o.payment_status === "paid" && !Number(o.prep_delay_minutes) && !o.late_since
-    && end - now <= earlySeconds * 1000 && lateFood(o, now)?.phase !== "choose";
-}
-/** What the canteen reads on a late order. Only the customer decides after the extra time: the canteen has no way to reject it. */
+/** What the canteen reads on a late order: while the extra minutes run, and in the seconds until it is cancelled. */
 export const LATE_FOR_CANTEEN = {
-  extra: { label: "Extra time left", title: "You are late.", text: "The food time is over. Tap Ready before the extra 10 minutes end." },
-  choose: { label: "Is it ready?", title: "Your extra time is over.", text: "The customer can now cancel and ask for a full refund. You can't reject it." },
-  "more-time": { label: "Ready in", title: "You added more time.", text: "The customer can still cancel and ask for a full refund." },
+  label: "Extra time left",
+  running: { title: "You are late.", text: "Tap Ready before the 10 minutes end, or the order is cancelled automatically." },
+  over: { title: "The 10 minutes are over.", text: "This order is being cancelled." },
 } as const;
+export const lateNote = (left: number) => left ? LATE_FOR_CANTEEN.running : LATE_FOR_CANTEEN.over;
+/** Why a cancelled order was cancelled, for the canteen. Empty when there is nothing to add. */
+export function cancelReason(o: { status: string; cancel_reason?: string | null }): string {
+  if (o.status !== "cancelled") return "";
+  return o.cancel_reason === "ready_timeout" ? "Food readiness was not confirmed within the 10-minute deadline."
+    : o.cancel_reason === "canteen_late" ? "The customer cancelled because the food was late"
+    : o.cancel_reason === "sold_out" ? "The canteen could not make this order." : "";
+}
 /** Minutes and seconds, as shown on every countdown. */
 export const clockText = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
@@ -231,6 +224,7 @@ const SQL_ERRORS: Record<string, string> = {
   order_closed: "This order was already cancelled, so its payment can't be confirmed. Ask the customer to order again.",
   payment_needed: "Confirm the counter payment first.",
   undo_too_late: UNDO_TOO_LATE,
+  time_over: "Time can only be added before the food time ends.",
   not_preparing: "This order was just updated. Refresh and try again.",
 };
 

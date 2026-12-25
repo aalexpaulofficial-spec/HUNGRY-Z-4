@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Banknote, BellRing, CalendarDays, Check, ChefHat, CircleCheckBig, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, ScanLine, Search, ShoppingBag, Store, Timer, UtensilsCrossed, X } from "lucide-react";
+import { Banknote, BellRing, CalendarDays, Check, ChefHat, CircleCheckBig, CircleX, Clock3, KeyRound, LogOut, MessageSquareText, PackageCheck, ScanLine, Search, ShoppingBag, Store, UtensilsCrossed, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { NotificationBell } from "@/components/foodexa/NotificationBell";
@@ -14,30 +14,33 @@ import { StaffAccess, StaffCollection, StaffOrder } from "@/lib/canteen-staff";
 import { LanguageMenu, confirmInLanguage, type DashboardLanguage } from "@/lib/dashboard-language";
 import { syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_LABELS } from "@/lib/access";
-import { LATE_FOR_CANTEEN, MORE_TIME_MINUTES, canAskMoreTime, clockText, counterSecondsLeft, lateFood, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { useDueSync } from "@/lib/due-sync";
+import { LATE_FOR_CANTEEN, cancelReason, clockText, counterSecondsLeft, lateFood, lateNote, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 import { qrDetector } from "@/lib/pickup-qr";
 import { useBackStep } from "@/lib/back-nav";
 import { useNewOrderSound } from "@/lib/new-order-sound";
 import { useSessionState } from "@/lib/session-state";
-import { getStaffOrders, staffCollectOrder, staffConfirmPayment, staffMarkReady, staffMoreTime, staffUndoReady } from "@/lib/staff.functions";
+import { getStaffOrders, staffCollectOrder, staffConfirmPayment, staffMarkReady, staffUndoReady } from "@/lib/staff.functions";
 import { cn } from "@/lib/utils";
 import "@/components/canteen/canteen.css";
 
-type Lane = "payment" | "live" | "awaiting" | "done";
+type Lane = "payment" | "live" | "awaiting" | "done" | "cancelled";
 type View = Lane | "events";
 const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint: string }[] = [
   { id: "payment", label: "Waiting for Payment", icon: Banknote, empty: "No one is waiting to pay.", hint: "Pay at Counter orders for your counter appear here." },
   { id: "live", label: "Live Online Orders", icon: ChefHat, empty: "No orders are being prepared.", hint: "New orders for your counter appear here by themselves." },
   { id: "awaiting", label: "Awaiting Collection", icon: BellRing, empty: "No orders are waiting.", hint: "Orders move here when someone taps Ready." },
   { id: "done", label: "Completed Orders", icon: CircleCheckBig, empty: "No completed orders yet.", hint: "Orders from the last 24 hours are kept here." },
+  { id: "cancelled", label: "Cancelled Orders", icon: CircleX, empty: "No cancelled orders.", hint: "Orders from the last 24 hours are kept here." },
 ];
 
 const paymentText = (order: StaffOrder) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
   : order.payment_status === "refunded" ? "Refunded" : order.payment_status === "refund_pending" ? "Refund started" : "Not paid";
-/** Null for cancelled and uncollected orders: there is nothing left for staff to hand over. */
+/** Null for uncollected orders: there is nothing left for staff to hand over. */
 function laneOf(order: StaffOrder): Lane | null {
   const lane = orderLane(order);
-  if (lane === "cancelled" || lane === "uncollected") return null;
+  if (lane === "uncollected") return null;
+  if (lane === "cancelled") return "cancelled";
   if (lane === "completed") return "done";
   if (lane === "payment") return "payment";
   return order.status === "ready" ? "awaiting" : "live";
@@ -51,15 +54,11 @@ function clockOf(order: StaffOrder, now: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** What a paid order's countdown means now. After the estimate it is the same 10 minutes the customer sees. */
-function liveClock(order: StaffOrder, now: number): { label: string; clock: string; late?: keyof typeof LATE_FOR_CANTEEN } {
+/** What a paid order's countdown means now. After the food time it is the same 10 minutes the customer sees. */
+function liveClock(order: StaffOrder, now: number): { label: string; clock: string; left: number | undefined } {
   const clock = clockOf(order, now), late = lateFood(order, now);
-  if (clock) return { label: "Ready in", clock, late: late?.phase };
-  if (late) return { label: LATE_FOR_CANTEEN[late.phase].label, clock: late.left ? clockText(late.left) : "", late: late.phase };
-  return { label: "Is it ready?", clock: "" };
+  return late ? { label: LATE_FOR_CANTEEN.label, clock: clockText(late.left), left: late.left } : { label: clock ? "Ready in" : "Is it ready?", clock, left: undefined };
 }
-
-/** Empty once the customer is late. */
 
 /** What canteen staff see: the online orders of their own counter, and the event tokens of their canteen. */
 export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, onAccessChange }: { staff: StaffAccess; language: DashboardLanguage; onLanguageChange: (language: DashboardLanguage) => void; onSignOut: () => void; onAccessChange: () => void }) {
@@ -75,7 +74,6 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   const markReady = useServerFn(staffMarkReady);
   const undoReady = useServerFn(staffUndoReady);
   const [readyTap, setReadyTap] = useState<ReadyTap | null>(null);
-  const askMoreTime = useServerFn(staffMoreTime);
   const takePayment = useServerFn(staffConfirmPayment);
   const [collecting, setCollecting] = useState<string | null>(null);
   const [scanned, setScanned] = useState("");
@@ -163,24 +161,16 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     };
   }, [load, staff.canteenId, staff.staffId, staff.counter, staff.name, staff.takesPayments]);
 
-  // When an estimate ends, the owner is reminded straight away instead of at the next one-minute job.
-  const nextDue = useMemo(() => (orders ?? []).reduce<number | null>((soonest, order) => {
-    const end = order.status === "placed" || order.status === "preparing" ? orderCountdownEnd(order) : null;
-    return end !== null && (soonest === null || end < soonest) ? end : soonest;
-  }, null), [orders]);
-  useEffect(() => {
-    if (nextDue === null) return;
-    const timer = window.setTimeout(() => { void syncDue().catch(() => null); }, Math.max(1500, nextDue - Date.now() + 1500));
-    return () => window.clearTimeout(timer);
-  }, [nextDue, syncDue]);
+  // When a food time or the 10 minutes after it end, the server acts straight away instead of at the next database job.
+  useDueSync(orders ?? [], syncDue);
 
   const q = query.trim().toLocaleLowerCase();
   const all = (orders ?? []).flatMap((order) => { const at = laneOf(order); return at ? [{ order, lane: at }] : []; });
-  const counts = { payment: 0, live: 0, awaiting: 0, done: 0 };
+  const counts = { payment: 0, live: 0, awaiting: 0, done: 0, cancelled: 0 };
   for (const item of all) counts[item.lane] += 1;
   const shown = q ? all.filter(({ order }) => `${order.order_number} ${order.customer_name}`.toLocaleLowerCase().includes(q)) : all.filter((item) => item.lane === lane);
   // The one that must be handed over first is on top. Completed orders keep the newest on top.
-  if (!q && lane !== "done") shown.sort((a, b) => (orderCountdownEnd(a.order) ?? Date.parse(a.order.created_at)) - (orderCountdownEnd(b.order) ?? Date.parse(b.order.created_at)));
+  if (!q && lane !== "done" && lane !== "cancelled") shown.sort((a, b) => (orderCountdownEnd(a.order) ?? Date.parse(a.order.created_at)) - (orderCountdownEnd(b.order) ?? Date.parse(b.order.created_at)));
   useNewOrderSound(orders && all.filter((item) => item.lane === "live" || (item.lane === "payment" && staff.takesPayments)).map((item) => item.order.id));
   const lanes = LANES.filter((item) => item.id !== "payment" || staff.takesPayments);
   const current = lanes.find((item) => item.id === lane) ?? LANES[1]!;
@@ -207,7 +197,6 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     finally { setBusy(null); void load(); }
   }, [load]);
   const ready = useCallback((order: StaffOrder) => void act(order, async () => { await markReady({ data: { orderId: order.id } }); setReadyTap({ id: order.id, number: order.order_number, at: Date.now() }); return ""; }, { status: "ready", ready_at: new Date().toISOString() } as Partial<StaffOrder>), [act, markReady]);
-  const moreTime = useCallback((order: StaffOrder) => void act(order, async () => { await askMoreTime({ data: { orderId: order.id } }); return `${order.order_number}: added ${MORE_TIME_MINUTES} minutes. The customer has been told.`; }, {}), [act, askMoreTime]);
   async function takeReadyBack(tap: ReadyTap) {
     const order = orders?.find((row) => row.id === tap.id);
     if (order) await act(order, async () => { await undoReady({ data: { orderId: tap.id } }); return `${tap.number} is not ready any more. The customer has been told.`; }, { status: "preparing", ready_at: null } as Partial<StaffOrder>);
@@ -264,12 +253,12 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
         {readyTap && !["collected", "cancelled", "uncollected"].includes(orders?.find((row) => row.id === readyTap.id)?.status ?? "") && <UndoReady key={readyTap.id + readyTap.at} tap={readyTap} busy={busy === readyTap.id} onUndo={() => void takeReadyBack(readyTap)} onOver={() => setReadyTap(null)} />}
         {notice && <p className="co-notice" role="status">{notice}</p>}
         {failed && <p className="co-notice" role="alert">Orders could not be loaded. <button type="button" className="co-link" onClick={() => void load()}>Try again</button></p>}
-        {late > 0 && <p className="co-notice" role="alert"><b>A customer is waiting</b>{" "}<span>The food time is over. Tap Ready when the food is ready.</span>{lane !== "live" && <>{" "}<button type="button" className="co-link" onClick={() => { setLane("live"); setQuery(""); }}>Show orders</button></>}</p>}
+        {late > 0 && <p className="co-notice" role="alert"><b>A customer is waiting</b>{" "}<span>The food time is over. Tap Ready before the 10 minutes end, or the order is cancelled automatically.</span>{lane !== "live" && <>{" "}<button type="button" className="co-link" onClick={() => { setLane("live"); setQuery(""); }}>Show orders</button></>}</p>}
         {elsewhere.length > 0 && <p className="co-notice" role="status"><b data-no-translate>{elsewhere.map((row) => `${row.counter} (${row.count})`).join(", ")}</b>{": "}<span>Paid orders are waiting at another counter. To hand them over, ask your canteen owner to change your assigned counter.</span></p>}
         <h2 className="co-staff-heading">{lane === "events" ? "Events" : q ? "Search results" : current.label}</h2>
         {lane === "events" ? <StaffEvents {...eventDesk} /> : !orders ? !failed && <p className="co-loading" role="status">Orders are loading.</p>
           : !shown.length ? <div className="co-card co-empty"><ShoppingBag aria-hidden="true" /><p>{q ? "No orders match your search." : current.empty}</p>{!q && <span>{current.hint}</span>}</div>
-          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} label={place === "live" ? liveClock(order, now).label : ""} late={place === "live" ? liveClock(order, now).late : undefined} clock={place === "live" ? liveClock(order, now).clock : place === "payment" ? orderTime(new Date(now + counterSecondsLeft(order, now) * 1000).toISOString()) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onMoreTime={place === "live" && canAskMoreTime(order, now) ? moreTime : undefined} onPay={pay} />)}</div>}
+          : <div className="co-staff-orders" key={q ? "search" : current.id}>{shown.map(({ order, lane: place }) => <StaffOrderCard key={order.id} order={order} lane={place} label={place === "live" ? liveClock(order, now).label : ""} left={place === "live" ? liveClock(order, now).left : undefined} clock={place === "live" ? liveClock(order, now).clock : place === "payment" ? orderTime(new Date(now + counterSecondsLeft(order, now) * 1000).toISOString()) : ""} collection={mine[order.id]} onCollect={openCollect} busy={busy === order.id} onReady={ready} onPay={pay} />)}</div>}
         <p className="co-staff-foot"><FlamesoneLine /></p>
       </main>
 
@@ -289,7 +278,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
   );
 }
 
-const StaffOrderCard = memo(function StaffOrderCard({ order, lane, label, late, clock, collection, busy, onCollect, onReady, onMoreTime, onPay }: { order: StaffOrder; lane: Lane; label: string; late: keyof typeof LATE_FOR_CANTEEN | undefined; clock: string; collection: StaffCollection | undefined; busy: boolean; onCollect: (id: string) => void; onReady: (order: StaffOrder) => void; onMoreTime: ((order: StaffOrder) => void) | undefined; onPay: (order: StaffOrder) => void }) {
+const StaffOrderCard = memo(function StaffOrderCard({ order, lane, label, left, clock, collection, busy, onCollect, onReady, onPay }: { order: StaffOrder; lane: Lane; label: string; /** Seconds of the extra 10 minutes. */ left: number | undefined; clock: string; collection: StaffCollection | undefined; busy: boolean; onCollect: (id: string) => void; onReady: (order: StaffOrder) => void; onPay: (order: StaffOrder) => void }) {
   return (
     <article className="co-card co-staff-order" data-lane={lane} aria-label={order.order_number}>
       <header>
@@ -302,17 +291,18 @@ const StaffOrderCard = memo(function StaffOrderCard({ order, lane, label, late, 
         <div><dt>Payment</dt><dd className={cn(order.payment_status === "paid" ? "is-ok" : "is-due")}>{paymentText(order)}</dd></div>
         <div><dt>Counter</dt><dd data-no-translate>{order.counter}</dd></div>
         {lane === "payment" ? <div className="is-clock"><dt>Held until</dt><dd><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd></div>
-          : lane === "live" ? <div className="is-clock"><dt>{label}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Customer can cancel</dd>}</div>
+          : lane === "live" ? <div className="is-clock"><dt>{label}</dt>{clock ? <dd role="timer" aria-live="off"><Clock3 aria-hidden="true" /><span data-no-translate>{clock}</span></dd> : <dd className="is-due">Time is up</dd>}</div>
           : lane === "awaiting" ? <div><dt>Status</dt><dd className="is-ok">Ready</dd></div>
+          : lane === "cancelled" ? <div><dt>Status</dt><dd className="is-due">Cancelled</dd></div>
           : <div><dt>Status</dt><dd className="is-ok">{ORDER_LABELS[order.status] ?? "Collected"}</dd></div>}
       </dl>
-      {late && <p className="co-late-note"><b>{LATE_FOR_CANTEEN[late].title}</b>{" "}<span>{LATE_FOR_CANTEEN[late].text}</span></p>}
+      {left !== undefined && <p className="co-late-note"><b>{lateNote(left).title}</b>{" "}<span>{lateNote(left).text}</span></p>}
+      {cancelReason(order) && <p className="co-late-note"><span>{cancelReason(order)}</span></p>}
       {lane === "done"
         ? collection && <p className="co-staff-by"><PackageCheck aria-hidden="true" /><span>Collected by you</span> <time dateTime={collection.collected_at} data-no-translate>{orderTime(collection.collected_at)}</time></p>
         : lane === "payment" ? <button type="button" className="co-primary" disabled={busy} onClick={() => onPay(order)}><Check aria-hidden="true" /> Confirm Payment</button>
-        : <>
+        : lane !== "cancelled" && <>
           {lane === "live" && <button type="button" className="co-primary" disabled={busy} onClick={() => onReady(order)}><BellRing aria-hidden="true" /> Ready</button>}
-          {onMoreTime && <button type="button" className="co-secondary" disabled={busy} onClick={() => onMoreTime(order)}><Timer aria-hidden="true" /><span>Need 5 more minutes</span></button>}
           {lane === "awaiting" && <button type="button" className="co-primary" disabled={busy} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>}
         </>}
     </article>

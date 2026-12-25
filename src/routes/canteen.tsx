@@ -10,6 +10,7 @@ import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
 import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerCompleteOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
+import { useDueSync } from "@/lib/due-sync";
 import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
@@ -631,20 +632,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const syncDue = useServerFn(syncDueOrders);
   const confirmPayment = useServerFn(ownerConfirmCounterPayment);
   const confirmRefund = useServerFn(confirmCounterRefund);
-  // When an estimate ends the owner is reminded straight away, and a counter order nobody paid for in time is cancelled
-  // (the database jobs also do this, so the customer is told even if this tab is closed).
-  const nextDueAt = orders.reduce<number | null>((soonest, order) => {
-    const end = order.status === "pending_payment" ? Date.now() + counterSecondsLeft(order) * 1000
-      : order.status === "placed" || order.status === "preparing" ? orderCountdownEnd(order) : null;
-    return end !== null && (soonest === null || end < soonest) ? end : soonest;
-  }, null);
-  useEffect(() => {
-    if (nextDueAt === null) return;
-    const timer = window.setTimeout(() => { void syncDue().catch(() => null); }, Math.max(1500, nextDueAt - Date.now() + 1500));
-    return () => window.clearTimeout(timer);
-    // Compared by the second, because a payment deadline is worked out again on every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextDueAt === null ? null : Math.round(nextDueAt / 1000), syncDue]);
+  // When a food time, the 10 minutes after it or a counter payment ends, the server acts straight away
+  // (the database jobs also do this, so it happens even if this tab is closed).
+  useDueSync(orders, syncDue);
   const recordConfirmedPrint = useServerFn(ownerRecordConfirmedBillPrint);
   const saveAvailability = useServerFn(saveCanteenAvailability);
   const saveVisibility = useServerFn(saveOwnCanteenVisibility);
