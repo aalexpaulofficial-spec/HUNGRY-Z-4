@@ -50,6 +50,7 @@ vi.mock("@/lib/hungry.functions", () => ({
   ownerMarkReady: vi.fn(),
   ownerUndoReady: vi.fn(),
   ownerCannotMakeOrder: vi.fn(),
+  ownerCompleteOrder: vi.fn(),
   ownerConfirmCounterPayment: vi.fn(),
   confirmCounterRefund: vi.fn(),
   saveParcelCharge: vi.fn(),

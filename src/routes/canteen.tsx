@@ -9,7 +9,7 @@ import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, 
 import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
-import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
+import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerCompleteOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
 import { ORDER_DELAY_STEPS, ORDER_LANES, ORDER_TYPE_LABELS, counterSecondsLeft, orderCountdownEnd, orderLane, type OrderLane, orderPaymentMethodLabel, orderPaymentStatusLabel, type OrderType } from "@/lib/order-rules";
 import { ORDER_LABELS, type MenuItem, type Visibility } from "@/lib/access";
 import { foodImage } from "@/lib/foodexa-images";
@@ -34,7 +34,7 @@ import { CanteenAvailabilityPanel, type AvailabilitySettings } from "@/component
 import { isPastClosing } from "@/lib/canteen-availability";
 import { FlamesoneLine, OwnerFreeLine } from "@/components/foodexa/FlamesoneLine";
 import { useNewOrderSound } from "@/lib/new-order-sound";
-import { CannotMakeDialog, FoodPhoto, OrderCard, TrackOrderPanel, UndoReady, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions, type ReadyTap } from "@/components/canteen/OrderBoard";
+import { CannotMakeDialog, CompleteOrderDialog, FoodPhoto, OrderCard, TrackOrderPanel, UndoReady, orderTime, useDishPhotos, type CanteenSpot, type Order, type OrderActions, type ReadyTap } from "@/components/canteen/OrderBoard";
 import burgerPhoto from "@/assets/oz-burger.webp";
 import platePhoto from "@/assets/oz-plate.webp";
 import { BillReceipt, RECEIPT_ID, fitPageToBill, offlineBillNumber, type OfflinePaymentMethod, type ReceiptBill, type ReceiptPaperWidth } from "@/components/canteen/BillReceipt";
@@ -625,6 +625,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const [readyTap, setReadyTap] = useState<ReadyTap | null>(null);
   const cannotMake = useServerFn(ownerCannotMakeOrder);
   const [cannotMakeOrder, setCannotMakeOrder] = useState<Order | null>(null);
+  const [completingOrder, setCompletingOrder] = useState<Order | null>(null);
+  const closeCompleting = useCallback(() => setCompletingOrder(null), []);
+  const complete = useServerFn(ownerCompleteOrder);
   const closeCannotMake = useCallback(() => setCannotMakeOrder(null), []);
   const syncDue = useServerFn(syncDueOrders);
   const confirmPayment = useServerFn(ownerConfirmCounterPayment);
@@ -712,8 +715,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       busy: busyOrder === order.id,
       printing,
       onPrint: () => void startReceiptPrint({ kind: "order", order }),
-      onReprint: () => { if (confirmInLanguage(`Reprint the bill for ${order.order_number}? This does not create another print record or notification.`)) void startReceiptPrint({ kind: "order", order }); },
-      onCollected: () => void setStatus(order, "collected"),
+      onComplete: () => { setOrderMsg(""); setCompletingOrder(order); },
       onCancel: () => void setStatus(order, "cancelled"),
       onUncollected: () => void setStatus(order, "uncollected"),
       canMarkUncollected: order.status === "ready" && isPastClosing(availability, order.created_at),
@@ -1025,29 +1027,19 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         setOrderMsg("Test print dialog closed. No order or payment data was changed.");
         return;
       }
-      if (!confirmInLanguage(`Did ${job.order.order_number} print or save as PDF successfully? Choose Yes only if the bill was produced. This records a print audit only; it does not change payment or order status.`)) {
-        setOrderMsg("Print was not confirmed. No print record or order/payment change was saved.");
-        return;
-      }
-      setBusyOrder(job.order.id);
+      // A reprint records nothing and tells nobody.
+      if (job.order.bill_print_confirmed_at) return;
       void recordConfirmedPrint({ data: { orderId: job.order.id, paperWidth: receiptPaperWidth } })
-        .then(({ alreadyConfirmed, confirmedAt }) => {
-          setOrders((current) => current.map((order) => order.id === job.order.id ? { ...order, bill_print_confirmed_at: confirmedAt } : order));
-          setOrderMsg(alreadyConfirmed
-          ? `${job.order.order_number} already has a confirmed print. No duplicate record or customer notification was created.`
-          : `${job.order.order_number}: bill printed. It's now in Awaiting Collection — tap Mark Collected when the customer picks it up.`);
-        })
+        .then(({ confirmedAt }) => setOrders((current) => current.map((order) => order.id === job.order.id ? { ...order, bill_print_confirmed_at: confirmedAt } : order)))
         .catch((cause) => {
           const message = cause instanceof Error ? cause.message : "Could not save the bill print record.";
           setOrderMsg(message);
           if (message === "You cannot confirm a print for this order.") window.location.reload();
-        })
-        .finally(() => setBusyOrder(null));
+        });
     };
     const finishWithoutPrintConfirmation = () => {
       clearPrintState();
       if (job.kind === "offline") setPOSMessage("Print dialog was not confirmed. The current bill is still available.");
-      else setOrderMsg("Print dialog was not confirmed. The order and payment statuses were not changed.");
     };
 
     if (typeof window.print !== "function") {
@@ -1146,6 +1138,16 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const refundBar = refundsDue.length > 0 && <p className="co-notice" role="alert"><b>Give a refund at the counter</b> <b data-no-translate>{refundsDue.map((order) => `${order.order_number} · ₹${order.total}`).join(", ")}</b>{" "}
     <button type="button" className="co-link" onClick={() => { selectSection("orders"); setSearch(""); setOrderStatusFilter(orderLane(refundsDue[0]!)); setSelectedOrderId(refundsDue[0]!.id); revealRecord(`order-${refundsDue[0]!.id}`); }}>Show orders</button></p>;
 
+  /** The code is right and the food is handed over: the order is complete, then its bill prints. Errors stay in the dialog. */
+  async function completeOrder(o: Order, code: string) {
+    await complete({ data: { orderId: o.id, pickupCode: code } });
+    setCompletingOrder(null);
+    setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status: "collected", completion_workflow: "manual" } : order));
+    setOrderMsg(`${o.order_number} is complete. If the bill did not print, print it again from Completed Orders.`);
+    void refreshActiveOrderCount();
+    void startReceiptPrint({ kind: "order", order: { ...o, status: "collected" } });
+  }
+
   /** Errors stay in the dialog. */
   async function endOrder(o: Order, soldOut: string[]) {
     await cannotMake({ data: { orderId: o.id, soldOut } });
@@ -1165,7 +1167,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       const { alreadyPaid } = await confirmPayment({ data: { orderId: o.id } });
       const { data } = await supabase.from("orders").select("*").eq("id", o.id).maybeSingle();
       if (data) setOrders((current) => current.map((order) => order.id === o.id ? data as unknown as Order : order));
-      setOrderMsg(alreadyPaid ? `${o.order_number}: this payment was already confirmed.` : `${o.order_number}: payment confirmed. The order is under New Paid Orders.`);
+      setOrderMsg(alreadyPaid ? `${o.order_number}: this payment was already confirmed.` : `${o.order_number}: payment confirmed. The order is under Paid Orders.`);
       void refreshActiveOrderCount();
     } catch (e) {
       setOrderMsg(e instanceof Error ? e.message : "Could not confirm this payment. Please try again.");
@@ -1192,7 +1194,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
     }
   }
 
-  async function setStatus(o: Order, status: "collected" | "cancelled" | "uncollected") {
+  async function setStatus(o: Order, status: "cancelled" | "uncollected") {
     if (status === "cancelled" && !confirmInLanguage(`Cancel ${o.order_number}?`)) return;
     if (status === "uncollected" && !confirmInLanguage(`Mark ${o.order_number} as uncollected? This cannot be undone. The customer will be told, and no refund is started.`)) return;
     setBusyOrder(o.id);
@@ -1699,6 +1701,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         </div>
       </main>
 
+      {completingOrder && <CompleteOrderDialog key={completingOrder.id} order={completingOrder} onClose={closeCompleting} onConfirm={(code) => completeOrder(completingOrder, code)} />}
       {cannotMakeOrder && <CannotMakeDialog key={cannotMakeOrder.id} order={cannotMakeOrder} onClose={closeCannotMake} onConfirm={(soldOut) => endOrder(cannotMakeOrder, soldOut)} />}
       {ownerFeedbackOpen && <FeedbackDialog mode="canteen-report" onClose={() => setOwnerFeedbackOpen(false)} />}
       {ownerLegalPage && <LegalDialog legalDocument={ownerLegalPage} onClose={() => setOwnerLegalPage(null)} themeScope="canteen" />}

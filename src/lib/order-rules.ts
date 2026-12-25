@@ -110,20 +110,29 @@ export function canOpenRefund(o: { payment_method: string; payment_status: strin
  * starts when an order is paid and is only an estimate: the owner or staff tap Ready (its own function, not a transition
  * here). If nobody does, the canteen is reminded and the order stays open: 10 minutes after the estimate the customer
  * chooses to wait or to cancel and ask for a refund (lateFood).
- * The canteen marks an order collected, cancels one that is not paid yet, or marks a ready order uncollected after closing
- * time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
- * Printing never changes status.
+ * Ready stops every countdown. The owner then checks the pickup code and completes the order, which also prints the bill
+ * (completionProblem). Reprinting never changes anything. The canteen cancels an order that is not paid yet, or marks a ready
+ * order uncollected after closing time. A paid order it cannot make is ended with "Can't make this", which opens a refund.
  */
 export const OWNER_TRANSITIONS: Record<string, string[]> = {
   pending_payment: ["cancelled"],
-  placed: ["collected", "cancelled"],
-  preparing: ["collected", "cancelled"],
-  ready: ["collected", "cancelled", "uncollected"],
+  placed: ["cancelled"],
+  preparing: ["cancelled"],
+  ready: ["cancelled", "uncollected"],
 };
+
+/** Why the owner can't complete this order with this pickup code: "" when it can be, "done" when it already is. */
+export function completionProblem(o: { status: string; payment_status?: string | null; pickup_code?: string | null }, code: string): string {
+  if (o.status === "collected") return "done";
+  if (["cancelled", "uncollected"].includes(o.status)) return "This order is already closed.";
+  if (o.payment_status !== "paid") return ["refund_pending", "refunded"].includes(o.payment_status ?? "") ? "This order is being refunded, so it can't be collected." : "Confirm the counter payment first.";
+  if (o.status !== "ready") return "Tap Ready first.";
+  return o.pickup_code && o.pickup_code === code.trim() ? "" : "That pickup code doesn't match this order. Ask the customer to show it again.";
+}
 
 export type OrderLane = "payment" | "new" | "awaiting" | "completed" | "cancelled" | "uncollected";
 export const ORDER_LANES: { id: OrderLane; label: string }[] = [
-  { id: "payment", label: "Awaiting Payment" }, { id: "new", label: "New Paid Orders" }, { id: "awaiting", label: "Awaiting Collection" },
+  { id: "payment", label: "Pay at Counter" }, { id: "new", label: "Paid Orders" }, { id: "awaiting", label: "Awaiting Collection" },
   { id: "completed", label: "Completed Orders" }, { id: "cancelled", label: "Cancelled Orders" }, { id: "uncollected", label: "Uncollected Orders" },
 ];
 
@@ -151,18 +160,6 @@ export function orderCountdownEnd(o: { status: string; preparing_started_at?: st
   return start + (Math.max(1, Number(o.prep_minutes) || 0) + Math.max(0, Number(o.prep_delay_minutes) || 0)) * 60_000;
 }
 
-/**
- * The customer should collect within this time after the canteen tapped Ready. After it the order is marked late, but it can
- * still be collected until the canteen closes. Then the database ends it as uncollected.
- */
-export const COLLECT_SECONDS = 600;
-/** Seconds left to collect food that is ready, 0 when the customer is late, or null while it is not ready. */
-export function collectSecondsLeft(o: { status: string; ready_at?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null }, now = Date.now()): number | null {
-  // Only the kitchen says that food is ready. An estimate that is over says nothing about the food.
-  if (o.status !== "ready") return null;
-  const ready = o.ready_at ? Date.parse(o.ready_at) : orderCountdownEnd(o);
-  return ready === null || !Number.isFinite(ready) ? 0 : Math.min(COLLECT_SECONDS, Math.max(0, Math.ceil(COLLECT_SECONDS - (now - ready) / 1000)));
-}
 /** Extra time after the estimate. When it is over too, the customer chooses to wait or to cancel. */
 export const LATE_SECONDS = 600;
 /**

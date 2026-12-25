@@ -223,15 +223,14 @@ button.co-outline.is-red:hover:not(:disabled) { background: color-mix(in srgb, v
 .co-track-note { color: var(--co-grey); font-size: 13px; line-height: 1.5; }
 .co-parcel { display: flex; gap: 10px; margin-top: 14px; } .co-parcel > span { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); } .hz-owner.co-app .co-parcel > span > input { width: 100%; min-width: 0; height: 44px; padding: 0; border: 0; background: none; box-shadow: none; font-size: 15px; outline: none; } .co-parcel > span:focus-within { border-color: var(--co-accent); } .co-parcel button { min-height: 44px; }
 .co-order-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 80px; padding: 14px 16px; }
-.co-order-total { display: grid; gap: 2px; min-width: 0; }
+.co-order-total { display: grid; flex: none; gap: 2px; }
 .co-order-total small { color: var(--co-grey); font-size: 12px; white-space: nowrap; }
 .co-order-total strong { color: var(--co-title); font-size: 15.5px; font-weight: 700; }
 .is-due { color: var(--co-red) !important; }
-.co-order-buttons { display: flex; gap: 6px; }
+.co-order-buttons { display: flex; gap: 6px; min-width: 0; }
 .co-order .co-outline { padding: 0 12px; }
+.co-order .co-outline.is-complete { min-height: 48px; padding: 6px 12px; line-height: 1.25; text-align: center; white-space: normal; }
 @container (max-width: 330px) {
-  .co-order-buttons .is-print { width: 38px; padding: 0; }
-  .co-order-buttons .is-print span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .co-order .co-outline { font-size: 13.5px; }
 }
 @container (max-width: 280px) { .co-order .co-outline { padding: 0 10px; font-size: 13px; } }

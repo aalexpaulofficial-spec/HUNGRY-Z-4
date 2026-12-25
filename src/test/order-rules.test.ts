@@ -38,7 +38,7 @@ describe("order & payment rules", () => {
     expect(canOwnerMove("ready", "cancelled")).toBe(true);
     expect(canOwnerMove("collected", "cancelled")).toBe(false);
     expect(canOwnerMove("pending_payment", "preparing")).toBe(false);
-    expect(canOwnerMove("ready", "collected")).toBe(true);
+    expect(canOwnerMove("ready", "collected")).toBe(false);
     expect(canOwnerMove("ready", "uncollected")).toBe(true);
     expect(canOwnerMove("placed", "uncollected")).toBe(false);
     expect(canOwnerMove("uncollected", "cancelled")).toBe(false);

@@ -59,7 +59,7 @@ import {
   orderPaymentStatusLabel,
   type OrderType,
   type PaymentMethod,
-  orderCountdownEnd, lateFood, LATE_SECONDS, COLLECT_SECONDS, clockText, collectSecondsLeft } from "@/lib/order-rules";
+  orderCountdownEnd, lateFood, LATE_SECONDS, clockText } from "@/lib/order-rules";
 import { closeRazorpay, openRazorpay, type CheckoutParams } from "@/lib/razorpay-checkout";
 import { readStoredDashboardLanguage, translateDashboardText } from "@/lib/dashboard-language";
 import { watchPayment, type PaymentCheck } from "@/lib/payment-watch";
@@ -1686,10 +1686,10 @@ function heldUntil(order: Order) {
 function OrderTimePill({ order }: { order: Order }) {
   const counting = (order.status === "placed" || order.status === "preparing") && displayedCustomerOrderStatus(order) !== "collected";
   const toPay = needsCounterPayment(order);
-  const now = useNowTicker(counting || order.status === "ready");
-  const collectLeft = collectSecondsLeft(order, now);
+  const now = useNowTicker(counting);
   if (toPay) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" /><span>Held until</span> <span data-no-translate>{heldUntil(order)}</span></span>;
-  if (collectLeft !== null) return <span className="rd-pill shrink-0 tabular-nums" role="timer"><Clock className="h-3 w-3" />{collectLeft > 0 ? <><span>Collect within</span> <span data-no-translate>{clockText(collectLeft)}</span></> : "Collect now"}</span>;
+  // Ready stops every countdown.
+  if (order.status === "ready") return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />Collect now</span>;
   if (!counting) return <span className="rd-pill shrink-0"><Clock className="h-3 w-3" />{order.prep_minutes} min</span>;
   const remaining = customerCountdownEnd(order) - now;
   const late = lateFood(order, now);
@@ -1807,7 +1807,7 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
   const syncDue = useServerFn(syncDueOrders);
   const counting = order.status === "placed" || order.status === "preparing";
   const end = customerCountdownEnd(order);
-  const now = useNowTicker(counting || order.status === "ready");
+  const now = useNowTicker(counting);
   const totalMs = (Math.max(1, Number(order.prep_minutes) || 1) + Math.max(0, Number(order.prep_delay_minutes) || 0)) * 60_000;
   const remaining = end - now;
   // Only the canteen says that the food is ready. When the estimate is over, 10 more minutes run.
@@ -1816,9 +1816,7 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
   // Nobody tapped Ready in time: extra minutes first, then the customer's choice (LateChoice below).
   const lateState = lateFood(order, now);
   const slow = lateState && lateState.phase !== "more-time" ? lateState : null;
-  const collectLeft = timeUp ? collectSecondsLeft(order, now) ?? 0 : 0;
-  const late = timeUp && collectLeft === 0;
-  const progress = timeUp ? (late ? 1 : collectLeft / COLLECT_SECONDS) : slow ? 1 - slow.left / LATE_SECONDS : Math.min(1, Math.max(0, 1 - remaining / totalMs));
+  const progress = timeUp ? 1 : slow ? 1 - slow.left / LATE_SECONDS : Math.min(1, Math.max(0, 1 - remaining / totalMs));
   const delayed = Math.max(0, Number(order.prep_delay_minutes) || 0);
   const radius = 19;
   const circumference = 2 * Math.PI * radius;
@@ -1841,14 +1839,12 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
           {timeUp ? <Check strokeWidth={3} /> : <ChefHat />}
         </span>
         <div>
-          <p>{late ? "You can still collect it" : timeUp ? "Food ready. Collect within" : slow ? slow.phase === "choose" ? "Sorry, your food is late" : "A little longer" : almost ? "Order status" : "Estimated time"}</p>
-          <b role="timer" aria-live="off">{late ? "Collect now" : timeUp ? clockText(collectLeft) : slow ? slow.left ? clockText(slow.left) : "Preparing" : almost ? "Preparing" : formatCountdown(remaining)}</b>
+          <p>{timeUp ? "Ready to Collect" : slow ? slow.phase === "choose" ? "Sorry, your food is late" : "A little longer" : almost ? "Order status" : "Estimated time"}</p>
+          <b role="timer" aria-live="off">{timeUp ? "Collect now" : slow ? slow.left ? clockText(slow.left) : "Preparing" : almost ? "Preparing" : formatCountdown(remaining)}</b>
         </div>
       </div>
       <p className="oz-track-note" role={timeUp ? "status" : undefined}>
-        {late
-          ? <><b>Your order is still waiting</b> <span>Please collect it now, before the canteen closes. Show your pickup code at</span> <strong data-no-translate>{counter}</strong>.</>
-          : timeUp
+        {timeUp
           ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.{order.collect_by && <> <span>If you are late, it waits for you until the canteen closes.</span></>}</>
           : slow ? slow.phase === "choose"
             ? <><b>Your food is still not ready</b> <span>We asked the canteen. We’ll tell you the moment it is ready.</span></>
@@ -1928,15 +1924,13 @@ function OrderTimeline({ order }: { order: Order }) {
 /** The countdown, items and total, so everything needed at the counter is on the first screen. */
 function OrderConfirmedSummary({ order }: { order: Order }) {
   const counting = order.status === "placed" || order.status === "preparing";
-  const now = useNowTicker(counting || order.status === "ready");
+  const now = useNowTicker(counting);
   const left = Math.max(0, Math.ceil((customerCountdownEnd(order) - now) / 1000));
-  const collectLeft = collectSecondsLeft(order, now);
   const late = lateFood(order, now);
   const [label, value, clock] = counting && left > 0 ? ["Ready in", clockText(left), true]
     : late?.left ? ["A little longer", clockText(late.left), true]
     : counting ? ["Order status", late ? "Your food is late" : "Preparing", false]
-    : collectLeft ? ["Collect within", clockText(collectLeft), true]
-    : ["Order status", collectLeft === 0 ? "Collect now" : ORDER_LABELS[displayedCustomerOrderStatus(order)] ?? "In progress", false];
+    : ["Order status", order.status === "ready" ? "Collect now" : ORDER_LABELS[displayedCustomerOrderStatus(order)] ?? "In progress", false];
   return (
     <div className="oz-confirmed-sum">
       <p><span>{label}</span><b role="timer" data-no-translate={clock ? true : undefined}>{value}</b></p>

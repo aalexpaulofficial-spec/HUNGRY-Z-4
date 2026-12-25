@@ -5,7 +5,7 @@ import { HUNGRY_SOCIAL_LINKS, SocialThankYouDialog } from "@/components/foodexa/
 describe("social thank-you dialog", () => {
   it("shows the requested message and icon-only social destinations", () => {
     render(<SocialThankYouDialog open onClose={vi.fn()} />);
-    expect(screen.getByRole("dialog", { name: /THANK YOU FOR CHOOSING HUNGRY Z/ })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: /THANK YOU FOR USING HUNGRY Z/ })).toBeInTheDocument();
     expect(screen.getByText(/FREE discount coupons when available/)).toBeInTheDocument();
     expect(screen.getAllByRole("link")).toHaveLength(1);
     const links = [

@@ -25,6 +25,7 @@ import {
   ORDER_TYPES,
   PAYMENT_METHODS,
   canOwnerMove,
+  completionProblem,
   canOpenRefund,
   friendlyOrderError,
   isPaymentAllowed,
@@ -2229,7 +2230,7 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) =>
     z.object({
       orderId: z.string().uuid(),
-      status: z.enum(["collected", "cancelled", "uncollected"]),
+      status: z.enum(["cancelled", "uncollected"]),
     }).parse(input),
   )
   .handler(async ({ data, context }) => {
@@ -2251,18 +2252,39 @@ export const ownerUpdateOrderStatus = createServerFn({ method: "POST" })
       const notifications = await orders.sendOrderStatusUpdate(o.id, "cancelled");
       return { ok: true, notificationsSent: notifications.sent };
     }
-    if (data.status === "uncollected") {
+    {
       const { error } = await db.rpc("hungry_mark_order_uncollected", { p_order: o.id, p_owner: context.userId });
       if (error?.message.includes("canteen_still_open")) throw new Error("You can mark this order uncollected after your canteen closes.");
       if (error) throw new Error("This order was just updated. Refresh and try again.");
       const notifications = await orders.sendOrderStatusUpdate(o.id, "uncollected");
       return { ok: true, notificationsSent: notifications.sent };
     }
-    if (o.payment_status !== "paid") throw new Error(isPaymentLocked(o) ? "This order is being refunded, so it can't be collected." : "Confirm the counter payment first.");
-    const { data: updated } = await db.from("orders").update({ status: data.status, completion_workflow: "manual" }).eq("id", o.id).eq("status", o.status).eq("payment_status", "paid").select("id").maybeSingle();
-    if (!updated) throw new Error("This order was just updated. Refresh and try again.");
-    const notifications = await orders.sendOrderStatusUpdate(o.id, data.status);
-    return { ok: true, notificationsSent: notifications.sent };
+  });
+
+/** The food was handed over: checks the pickup code and completes the order, once. The customer is told only by the first call. */
+export const ownerCompleteOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), pickupCode: z.string().trim().max(12) }).parse(input))
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const orders = await import("@/lib/orders.server");
+    const o = await orders.getOrder(data.orderId);
+    if (!o) throw new Error("Order not found");
+    const { data: c } = await db.from("canteens").select("owner_user_id").eq("id", o.canteen_id).maybeSingle();
+    if (!c || c.owner_user_id !== context.userId) throw new Error("Forbidden");
+    const problem = completionProblem(o, data.pickupCode);
+    if (problem === "done") return { alreadyDone: true };
+    if (problem) throw new Error(problem);
+    const { data: updated } = await db.from("orders").update({ status: "collected", completion_workflow: "manual" }).eq("id", o.id).eq("status", "ready").eq("payment_status", "paid").select("id").maybeSingle();
+    if (!updated) {
+      // Staff, or a second tap, was a moment faster.
+      if ((await orders.getOrder(o.id))?.status === "collected") return { alreadyDone: true };
+      throw new Error("This order was just updated. Refresh and try again.");
+    }
+    // The order is complete. A mail problem must never look like a failed hand-over.
+    try { await orders.sendOrderStatusUpdate(o.id, "collected"); }
+    catch (e) { console.error("[ownerCompleteOrder] email", e instanceof Error ? e.message : e); }
+    return { alreadyDone: false };
   });
 
 /** The canteen received the money at the counter. The database starts the countdown, tells the customer and does this only once. */
