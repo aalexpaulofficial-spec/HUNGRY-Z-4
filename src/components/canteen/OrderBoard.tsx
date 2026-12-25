@@ -71,6 +71,8 @@ function useOrderStage(order: Order) {
   };
 }
 
+/** A bill that was printed while the food was cooking is not printed a second time. */
+const completeLabel = (order: Order) => order.bill_print_confirmed_at ? "Complete Order" : "Print Bill & Complete Order";
 const paymentText = (order: Order) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
   : order.payment_status === "refunded" ? "Refunded" : order.payment_status === "refund_pending" ? "Refund started"
   : needsCounterPayment(order) ? "Awaiting Payment" : "Not paid";
@@ -107,7 +109,7 @@ function OrderMenu({ order, actions }: { order: Order; actions: OrderActions }) 
     <div className="co-order-menu" ref={ref}>
       <button type="button" aria-label={`More actions for ${order.order_number}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((value) => !value)}><SlidersHorizontal aria-hidden="true" /></button>
       {open && <div role="menu" className="co-menu-list">
-        {(stage === "completed" || (order.bill_print_confirmed_at && order.status !== "cancelled")) && <button type="button" role="menuitem" disabled={actions.printing || actions.busy} onClick={run(actions.onPrint)}><Printer aria-hidden="true" /> {order.bill_print_confirmed_at ? "Reprint bill" : "Print Bill"}</button>}
+        {(stage === "completed" || (order.bill_print_confirmed_at && order.status !== "cancelled" && stage !== "cooking")) && <button type="button" role="menuitem" disabled={actions.printing || actions.busy} onClick={run(actions.onPrint)}><Printer aria-hidden="true" /> {order.bill_print_confirmed_at ? "Reprint bill" : "Print Bill"}</button>}
         {counting && stage === "cooking" && ORDER_DELAY_STEPS.map((minutes) => <button key={minutes} type="button" role="menuitem" disabled={actions.busy || delayed >= 60} onClick={run(() => actions.onDelay(minutes))}><Timer aria-hidden="true" /> Running late: +{minutes} min</button>)}
         {actions.canMarkUncollected && <button type="button" role="menuitem" disabled={actions.busy} onClick={run(actions.onUncollected)}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
         {active && !isPaymentLocked(order) && <button type="button" role="menuitem" className="is-danger" disabled={actions.busy} onClick={run(actions.onCancel)}><X aria-hidden="true" /> Cancel order</button>}
@@ -162,8 +164,11 @@ export function OrderCard({ order, photoOf, selected, highlighted, onSelect, act
         {refundDue ? <button type="button" disabled={actions.busy} onClick={actions.onRefundGiven} className="co-outline is-accent"><Banknote aria-hidden="true" /><span>Refund given</span></button>
           : stage === "payment" ? <button type="button" disabled={actions.busy} onClick={actions.onConfirmPayment} className="co-outline is-confirm"><Check aria-hidden="true" /><span>Confirm Payment</span></button>
           : active ? <div className="co-order-buttons">
-          {stage === "cooking" ? <button type="button" disabled={actions.busy} onClick={actions.onReady} className="co-outline is-confirm"><BellRing aria-hidden="true" /><span>Ready</span></button>
-            : <button type="button" disabled={actions.printing || actions.busy} onClick={actions.onComplete} className="co-outline is-confirm is-complete"><Printer aria-hidden="true" /><span>Print Bill & Complete Order</span></button>}
+          {stage === "cooking" ? <>
+            <button type="button" className="co-outline is-print" disabled={actions.printing || actions.busy} onClick={actions.onPrint} aria-label={order.bill_print_confirmed_at ? "Reprint bill" : "Print Bill"} title={order.bill_print_confirmed_at ? "Reprint bill" : "Print Bill"}><Printer aria-hidden="true" /></button>
+            <button type="button" disabled={actions.busy} onClick={actions.onReady} className="co-outline is-confirm"><BellRing aria-hidden="true" /><span>Ready</span></button>
+          </>
+            : <button type="button" disabled={actions.printing || actions.busy} onClick={actions.onComplete} className="co-outline is-confirm is-complete">{order.bill_print_confirmed_at ? <Check aria-hidden="true" /> : <Printer aria-hidden="true" />}<span>{completeLabel(order)}</span></button>}
         </div> : stage === "cancelled" ? <span className="co-outline is-red"><X aria-hidden="true" /> Cancelled</span> : stage === "uncollected" ? <span className="co-outline is-red"><PackageX aria-hidden="true" /> Uncollected</span> : <span className="co-outline is-green"><Check aria-hidden="true" /> Completed</span>}
       </footer>
     </article>
@@ -242,7 +247,8 @@ function TrackBody({ order, photoOf, actions }: { order: Order; photoOf: ReturnT
       <button type="button" className="co-secondary" disabled={actions.busy} onClick={actions.onCancel}><X aria-hidden="true" /> Cancel order</button>
     </div> : active && <div className="co-track-actions">
       {stage === "cooking" && <button type="button" className="co-primary" disabled={actions.busy} onClick={actions.onReady}><BellRing aria-hidden="true" /> Ready</button>}
-      {stage === "collect" && <button type="button" className="co-primary" disabled={actions.printing || actions.busy} onClick={actions.onComplete}><Printer aria-hidden="true" /> <span>Print Bill & Complete Order</span></button>}
+      {stage === "cooking" && <button type="button" className="co-secondary" disabled={actions.printing || actions.busy} onClick={actions.onPrint}><Printer aria-hidden="true" /> <span>{order.bill_print_confirmed_at ? "Reprint bill" : "Print Bill"}</span></button>}
+      {stage === "collect" && <button type="button" className="co-primary" disabled={actions.printing || actions.busy} onClick={actions.onComplete}>{order.bill_print_confirmed_at ? <Check aria-hidden="true" /> : <Printer aria-hidden="true" />} <span>{completeLabel(order)}</span></button>}
       {canStop && <button type="button" className="co-secondary is-danger" disabled={actions.busy} onClick={actions.onCannotMake}><CookingPot aria-hidden="true" /> Can't make this</button>}
       {actions.canMarkUncollected && <button type="button" className="co-secondary" disabled={actions.busy} onClick={actions.onUncollected}><PackageX aria-hidden="true" /> Mark Uncollected</button>}
     </div>}
@@ -290,7 +296,7 @@ export function CompleteOrderDialog({ order, onClose, onConfirm }: { order: Orde
         <p><b data-no-translate>{order.customer_name}</b> · <span data-no-translate>{order.order_number}</span></p>
         <div className="co-code-field"><label htmlFor={`${title}-code`}>Pickup code the customer shows you</label><span><input id={`${title}-code`} className="is-pickup" required inputMode="numeric" autoComplete="off" maxLength={12} autoFocus value={code} onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))} data-no-draft /></span></div>
         {error && <p role="alert">{error}</p>}
-        <button type="submit" className="co-primary" disabled={busy || !code}><Printer aria-hidden="true" /> <span>{busy ? "Checking…" : "Print Bill & Complete Order"}</span></button>
+        <button type="submit" className="co-primary" disabled={busy || !code}>{order.bill_print_confirmed_at ? <Check aria-hidden="true" /> : <Printer aria-hidden="true" />} <span>{busy ? "Checking…" : completeLabel(order)}</span></button>
       </form>
     </div>
   );

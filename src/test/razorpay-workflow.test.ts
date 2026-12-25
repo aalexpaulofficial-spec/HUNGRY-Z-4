@@ -342,7 +342,7 @@ describe("Razorpay payment workflow", () => {
       expect(h.emails).toEqual(["refund_processing", "refund_processed"]);
       expect((await due()).due).toBe(before?.due ?? 0);
       const told = await q(`SELECT title FROM notifications WHERE href = $1 AND notification_type='refund_update' ORDER BY created_at`, [`/app?orderId=${id}`]);
-      expect(told.map((n) => n["title"])).toEqual(["Refund request received", "Refund approved", "Refund initiated", "Refund completed"]);
+      expect(told.map((n) => n["title"])).toEqual(["Refund request received", "Refund approved", "Refund completed"]);
       // A payment webhook repeated afterwards must not bring the order back.
       expect((await webhook("payment.captured", pay)).status).toBe(200);
       expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });
@@ -574,8 +574,8 @@ describe("Razorpay payment workflow", () => {
         await webhook("refund.created", byHand("rfnd_M1", pay));
         expect(await amounts(id)).toEqual([{ amount: 120, status: "processed", razorpay_refund_id: "rfnd_M1" }]);
         expect(await orderState(id)).toEqual({ status: "cancelled", payment_status: "refunded" });
-        expect(h.emails).toEqual(["refund_processing", "refund_initiated", "refund_processed"]);
-        expect(await titles(id)).toEqual(["Refund request received", "Refund approved", "Refund initiated", "Refund completed"]);
+        expect(h.emails).toEqual(["refund_processing", "refund_processed"]);
+        expect(await titles(id)).toEqual(["Refund request received", "Refund approved", "Refund completed"]);
         expect((await due()).due).toBe(before);
         expect(sentRefunds()).toHaveLength(0);
       });
@@ -595,7 +595,7 @@ describe("Razorpay payment workflow", () => {
         await webhook("refund.created", byHand("rfnd_P1", pay, 5000));
         await webhook("refund.processed", byHand("rfnd_P1", pay, 5000));
         expect(await amounts(id)).toEqual([{ amount: 50, status: "processed", razorpay_refund_id: "rfnd_P1" }]);
-        expect(h.emails).toEqual(["refund_processing", "refund_initiated", "admin_alert", "refund_processed"]);
+        expect(h.emails).toEqual(["refund_processing", "admin_alert", "refund_processed"]);
         expect((await paymentState(pay.id))?.["status"]).toBe("partially_refunded");
         expect((await due()).refunded).toBe(start.refunded + 5000);
         await webhook("refund.processed", byHand("rfnd_P2", pay, 7000));
@@ -615,7 +615,7 @@ describe("Razorpay payment workflow", () => {
         await webhook("refund.created", byHand("rfnd_F2", pay));
         await webhook("refund.processed", byHand("rfnd_F2", pay));
         expect((await amounts(id)).map((r) => r["status"])).toEqual(["failed", "processed"]);
-        expect(h.emails).toEqual(["refund_processing", "refund_failed", "admin_alert", "refund_initiated", "refund_processed"]);
+        expect(h.emails).toEqual(["refund_processing", "refund_failed", "admin_alert", "refund_processed"]);
       });
 
       it("never approves a payment that Razorpay already refunded, and sees a refund whose webhook is late", async () => {
@@ -630,7 +630,7 @@ describe("Razorpay payment workflow", () => {
         expect((await q(`SELECT initiated_at FROM refunds WHERE id=$1`, [refund]))[0]!["initiated_at"]).toBeTruthy();
         // It isn't called complete until Razorpay confirms it.
         expect((await refundRow(refund))["status"]).toBe("processing");
-        expect(h.emails).toEqual(["refund_processing", "refund_initiated"]);
+        expect(h.emails).toEqual(["refund_processing"]);
         await webhook("refund.processed", byHand("rfnd_L1", pay));
         expect((await refundRow(refund))["status"]).toBe("processed");
       });

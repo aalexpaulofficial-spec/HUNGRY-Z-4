@@ -236,7 +236,12 @@ describe("canteen side", () => {
     type("Token number", "9999"); expect(screen.getByRole("alert")).toHaveTextContent("No token of this event");
     type("Token number", "0001");
     const serve = screen.getByRole("button", { name: "Mark as Served" });
+    // The event is on another day, so it asks first.
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    fireEvent.click(serve);
+    expect(server.collectFacultyEventToken).not.toHaveBeenCalled();
     fireEvent.click(serve); fireEvent.click(serve);
+    expect(ask).toHaveBeenCalledTimes(2);
     expect(await screen.findByText("Token 0001 is served.")).toBeInTheDocument();
     expect(server.collectFacultyEventToken).toHaveBeenCalledOnce();
   });

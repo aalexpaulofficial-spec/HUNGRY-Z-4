@@ -83,13 +83,31 @@ beforeEach(() => {
 });
 
 describe("Ready, then Print Bill & Complete Order", { timeout: 30_000 }, () => {
-  it("shows only Ready while the food is being prepared, also when an old bill was printed", async () => {
-    mocks.orders = [order({ bill_print_confirmed_at: new Date().toISOString() })];
+  it("prints a bill early without completing anything, and then completes without printing it twice", async () => {
+    mocks.orders = [order({})];
     show();
     lane(/^Paid Orders/);
     const card = within(await screen.findByRole("article", { name: "Order HG-TEST01" }));
     expect(card.getByRole("button", { name: "Ready" })).toBeInTheDocument();
-    expect(card.queryByRole("button", { name: /Print|Collected/ })).toBeNull();
+    expect(card.queryByRole("button", { name: /Complete|Collected/ })).toBeNull();
+    fireEvent.click(card.getByRole("button", { name: "Print Bill" }));
+    expect(await card.findByRole("button", { name: "Reprint bill" })).toBeInTheDocument();
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(mocks.recordPrint).toHaveBeenCalledTimes(1);
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(card.getByRole("button", { name: "Ready" })).toBeInTheDocument();
+    cleanup();
+
+    mocks.orders = [order({ status: "ready", ready_at: new Date().toISOString(), ready_by: "owner-1", bill_print_confirmed_at: new Date().toISOString() })];
+    show();
+    lane(/^Awaiting Collection/);
+    fireEvent.click(within(await screen.findByRole("article", { name: "Order HG-TEST01" })).getByRole("button", { name: "Complete Order" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Check the pickup code" }));
+    fireEvent.change(dialog.getByRole("textbox"), { target: { value: "4821" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Complete Order" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.complete).toHaveBeenCalledTimes(1);
+    expect(print).toHaveBeenCalledTimes(1);
   });
 
   it("stops every countdown at Ready, checks the code, completes once, prints, and moves the order to Completed Orders", async () => {

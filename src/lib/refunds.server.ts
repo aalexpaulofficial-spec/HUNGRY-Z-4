@@ -66,11 +66,11 @@ async function describe(r: RefundRecord) {
   };
 }
 
-async function tell(r: RefundRecord, kind: "refund_requested" | "refund_processing" | "refund_initiated" | "refund_processed" | "refund_failed" | "refund_rejected") {
+async function tell(r: RefundRecord, kind: "refund_requested" | "refund_processing" | "refund_processed" | "refund_failed" | "refund_rejected") {
   try {
     const who = await describe(r);
     if (!who.email) return false;
-    const write = { refund_requested: T.refundRequestedEmail, refund_processing: T.refundApprovedEmail, refund_initiated: T.refundInitiatedEmail, refund_processed: T.refundProcessedEmail, refund_failed: T.refundFailedEmail, refund_rejected: T.refundRejectedEmail }[kind];
+    const write = { refund_requested: T.refundRequestedEmail, refund_processing: T.refundApprovedEmail, refund_processed: T.refundProcessedEmail, refund_failed: T.refundFailedEmail, refund_rejected: T.refundRejectedEmail }[kind];
     return (await sendEmailOnce(kind, who.email, write(who.data), r.id)).sent;
   } catch (e) {
     // The refund itself is already recorded. A mail problem must never look like a refund problem.
@@ -302,9 +302,8 @@ async function send(r: RefundRecord, paymentId: string): Promise<{ status: "appr
 /** Razorpay has the refund: it is initiated. It is complete only when its webhook, or a check with Razorpay, says so. */
 async function accepted(r: RefundRecord, refund: RzpRefund) {
   const { error } = await db.from("refunds").update({ razorpay_refund_id: refund.id, refund_reference: bankReference(refund), failure_reason: null, initiated_at: new Date().toISOString() }).eq("id", r.id).eq("status", "processing");
-  // An automatic refund is announced only now: before this, Razorpay could still have refused it. A retry was already announced.
-  if (!AUTOMATIC_REFUNDS) await tell(r, "refund_initiated");
-  else if (!r.retry_of) await tell(r, "refund_processing");
+  // The customer hears twice: approved, and completed. An automatic refund is announced only now: before this, Razorpay could still have refused it. A retry was already announced.
+  if (AUTOMATIC_REFUNDS && !r.retry_of) await tell(r, "refund_processing");
   if (error) await needsAttention(r, `Razorpay accepted refund ${refund.id}, but it could not be saved. Its confirmation will still be matched.`);
   await stopOrder(r);
 }
@@ -330,7 +329,6 @@ export async function markProcessing(refund: { id: string; payment_id?: string |
     if (!known) {
       const { data: started, error } = await db.from("refunds").update({ razorpay_refund_id: refund.id, initiated_at: now }).eq("razorpay_payment_id", refund.payment_id).eq("status", "processing").is("razorpay_refund_id", null).select("*").maybeSingle() as Result<RefundRecord | null>;
       if (error) throw new Error(`Could not save the started refund: ${error.message}`);
-      if (started) await tell(started, "refund_initiated");
     }
     return;
   }
@@ -379,7 +377,6 @@ export async function checkRefund(id: string): Promise<{ status: "approved" | "p
     // Money left this payment, but Razorpay doesn't show us the refund itself. Its webhook brings the ID and the result.
     if (!r.initiated_at) {
       await db.from("refunds").update({ initiated_at: new Date().toISOString() }).eq("id", r.id).eq("status", "processing");
-      await tell(r, "refund_initiated");
     }
     return { status: "processing" };
   }

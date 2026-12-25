@@ -4,6 +4,7 @@ import { CalendarDays, Check, MapPin, Ticket } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import type { StaffAccess, StaffEvent } from "@/lib/canteen-staff";
 import { formatEventDate } from "@/lib/faculty-event-serial";
+import { confirmServingDay } from "@/components/events/serving-day";
 import { formatEventTime } from "@/lib/faculty-event-flow";
 import { getStaffEvents, staffCollectEventToken } from "@/lib/staff.functions";
 
@@ -50,11 +51,12 @@ const StaffEventCard = memo(function StaffEventCard({ event, reload }: { event: 
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
   const sending = useRef(false);
+  const askedDay = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   async function submit(form: FormEvent) {
     form.preventDefault();
     // A double tap must not send the same token twice.
-    if (sending.current || !number) return;
+    if (sending.current || !number || !confirmServingDay(event.event_date, askedDay)) return;
     sending.current = true;
     setBusy(true); setAnswer(null);
     try {

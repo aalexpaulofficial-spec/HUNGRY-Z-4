@@ -29,7 +29,7 @@ const LANES: { id: Lane; label: string; icon: typeof Store; empty: string; hint:
   { id: "payment", label: "Waiting for Payment", icon: Banknote, empty: "No one is waiting to pay.", hint: "Pay at Counter orders for your counter appear here." },
   { id: "live", label: "Live Online Orders", icon: ChefHat, empty: "No orders are being prepared.", hint: "New orders for your counter appear here by themselves." },
   { id: "awaiting", label: "Awaiting Collection", icon: BellRing, empty: "No orders are waiting.", hint: "Orders move here when someone taps Ready." },
-  { id: "done", label: "Completed Orders", icon: CircleCheckBig, empty: "No completed orders yet.", hint: "Orders from the last 7 days are kept here." },
+  { id: "done", label: "Completed Orders", icon: CircleCheckBig, empty: "No completed orders yet.", hint: "Orders from the last 24 hours are kept here." },
 ];
 
 const paymentText = (order: StaffOrder) => order.payment_status === "paid" ? (order.payment_method === "razorpay" ? "Paid online" : "Paid at counter")
@@ -223,6 +223,7 @@ export function StaffDashboard({ staff, language, onLanguageChange, onSignOut, o
     const at = order && laneOf(order);
     if (!order) return setNotice("This order is not at your counter.");
     if (at !== "live" && at !== "awaiting") return setNotice(at === "payment" ? `${order.order_number} is not paid yet.` : `${order.order_number} was already handed over or closed.`);
+    if (at === "live") return setNotice("Tap Ready first.");
     setNotice("");
     setScanned(found.pickupCode);
     setCollecting(order.id);
@@ -312,7 +313,7 @@ const StaffOrderCard = memo(function StaffOrderCard({ order, lane, label, late, 
         : <>
           {lane === "live" && <button type="button" className="co-primary" disabled={busy} onClick={() => onReady(order)}><BellRing aria-hidden="true" /> Ready</button>}
           {onMoreTime && <button type="button" className="co-secondary" disabled={busy} onClick={() => onMoreTime(order)}><Timer aria-hidden="true" /><span>Need 5 more minutes</span></button>}
-          <button type="button" className={lane === "awaiting" ? "co-primary" : "co-secondary"} disabled={busy} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>
+          {lane === "awaiting" && <button type="button" className="co-primary" disabled={busy} onClick={() => onCollect(order.id)}><Check aria-hidden="true" /> Mark Collected</button>}
         </>}
     </article>
   );

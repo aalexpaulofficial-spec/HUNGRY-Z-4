@@ -20,6 +20,7 @@ import { CanteenOwnerLoginForm } from "@/components/foodexa/CanteenOwnerLoginFor
 import { LanguageMenu, confirmInLanguage, dashboardDate, localizeDashboard, useDashboardLanguage, type DashboardLanguage } from "@/lib/dashboard-language";
 import { isStandaloneApp } from "@/lib/pwa-install";
 import { HeroInstallButton } from "@/components/foodexa/HeroInstallButton";
+import { NOT_ABANDONED_CHECKOUT, boardOrders, loadBoardOrders } from "@/lib/board-orders";
 import { CanteenAnalytics, type AnalyticsOrder } from "@/components/foodexa/CanteenAnalytics";
 import { OfflinePOSAnalytics } from "@/components/foodexa/OfflinePOSAnalytics";
 import { OwnerEvents } from "@/components/events/OwnerEvents";
@@ -81,8 +82,6 @@ const EMPTY_LANES: Record<OrderLane, string> = {
   completed: "No completed orders yet.", cancelled: "No cancelled orders.", uncollected: "No uncollected orders.",
 };
 
-/** Online orders cancelled because they were never paid. The kitchen never received them, so they are not listed or counted. */
-const NOT_ABANDONED_CHECKOUT = "status.neq.cancelled,payment_status.not.in.(pending,failed)";
 const isAbandonedCheckout = (order: { status: string; payment_status: string }) =>
   order.status === "cancelled" && ["pending", "failed"].includes(order.payment_status);
 
@@ -345,7 +344,7 @@ function OfflinePOSTab({
   onHold: () => void; onResume: (order: HeldPOSOrder) => void; onClear: () => void; onPrint: () => void; onPaymentMethod: (value: OfflinePaymentMethod) => void; onPaymentStatus: (value: "paid" | "unpaid") => void;
 }) {
   // Online stock/availability controls online ordering only. Counter staff can bill any saved menu item.
-  const [isKeyboardOpen, setIsKeyboardOpen] = useState(true);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState(false);
   const [isShifted, setIsShifted] = useState(false);
   const [isSymbols, setIsSymbols] = useState(false);
   const searchAreaRef = useRef<HTMLDivElement>(null);
@@ -1138,14 +1137,14 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
   const refundBar = refundsDue.length > 0 && <p className="co-notice" role="alert"><b>Give a refund at the counter</b> <b data-no-translate>{refundsDue.map((order) => `${order.order_number} · ₹${order.total}`).join(", ")}</b>{" "}
     <button type="button" className="co-link" onClick={() => { selectSection("orders"); setSearch(""); setOrderStatusFilter(orderLane(refundsDue[0]!)); setSelectedOrderId(refundsDue[0]!.id); revealRecord(`order-${refundsDue[0]!.id}`); }}>Show orders</button></p>;
 
-  /** The code is right and the food is handed over: the order is complete, then its bill prints. Errors stay in the dialog. */
+  /** The code is right and the food is handed over: the order is complete, then its bill prints, unless it was printed before. Errors stay in the dialog. */
   async function completeOrder(o: Order, code: string) {
     await complete({ data: { orderId: o.id, pickupCode: code } });
     setCompletingOrder(null);
     setOrders((current) => current.map((order) => order.id === o.id ? { ...order, status: "collected", completion_workflow: "manual" } : order));
     setOrderMsg(`${o.order_number} is complete. If the bill did not print, print it again from Completed Orders.`);
     void refreshActiveOrderCount();
-    void startReceiptPrint({ kind: "order", order: { ...o, status: "collected" } });
+    if (!o.bill_print_confirmed_at) void startReceiptPrint({ kind: "order", order: { ...o, status: "collected" } });
   }
 
   /** Errors stay in the dialog. */
@@ -1231,14 +1230,18 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         try { localStorage.setItem(`hungry:offline-menu:${canteen.id}`, JSON.stringify(loadedMenu)); } catch { /* Keep online menu usable when local storage is full. */ }
       }
     };
-    // Counts live changes, so an answer that was already on its way can't put an older status back.
-    let changes = 0;
+    // Live changes that arrive while the list loads win over it, so an answer already on its way can't put an older status back.
+    const loads = new Set<Map<string, Order | null>>();
     const loadOrders = async (): Promise<void> => {
-      const before = changes;
-      const { data, error } = await supabase.from("orders").select("*").eq("canteen_id", canteen.id).or(NOT_ABANDONED_CHECKOUT).order("created_at", { ascending: false }).limit(100);
-      if (changes !== before) return loadOrders();
+      const changed = new Map<string, Order | null>();
+      loads.add(changed);
+      const rows = await loadBoardOrders<Order>(canteen.id).catch(() => null);
+      loads.delete(changed);
       // Keep the orders on screen when the connection drops; they reload once it is back.
-      if (!error) { setOrders((data as unknown as Order[]) ?? []); setOrdersLoaded(true); }
+      if (rows) {
+        setOrders(boardOrders([...rows.filter((order) => !changed.has(order.id)), ...[...changed.values()].filter((order) => order !== null)]));
+        setOrdersLoaded(true);
+      }
       void refreshActiveOrderCount();
     };
     loadMenu();
@@ -1256,13 +1259,14 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
-        changes += 1;
         const id = String((payload.eventType === "DELETE" ? payload.old : payload.new)?.id ?? "");
         if (!id) return;
-        if (payload.eventType === "DELETE" || isAbandonedCheckout(payload.new as Order)) setOrders((current) => current.filter((order) => order.id !== id));
+        const gone = payload.eventType === "DELETE" || isAbandonedCheckout(payload.new as Order);
+        for (const load of loads) load.set(id, gone ? null : payload.new as Order);
+        if (gone) setOrders((current) => current.filter((order) => order.id !== id));
         else {
           const changed = payload.new as Order;
-          setOrders((current) => [changed, ...current.filter((order) => order.id !== changed.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 100));
+          setOrders((current) => boardOrders([changed, ...current.filter((order) => order.id !== changed.id)]));
         }
         void refreshActiveOrderCount();
       })

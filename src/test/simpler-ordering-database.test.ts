@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fullDatabase } from "./full-database";
 
-const latest = () => readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0060_ten_out_of_ten.sql"), "utf8");
+const latest = () => readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0061_busy_hours.sql"), "utf8");
 let db: PGlite, customer = "", owner = "", stranger = "", admin = "", canteen = "", dosa = "", tea = "", seq = 0;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const q = async (sql: string, args: unknown[] = []) => (await db.query<any>(sql, args)).rows;
@@ -206,7 +206,8 @@ describe("time to collect", () => {
       for (let i = 0; i < 2; i++) await db.exec(sql);
       expect(await current()).toContain("After that the order closes");
       await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0059_late_food_choice.sql"), "utf8"));
-      for (let i = 0; i < 2; i++) await db.exec(latest());
+      await db.exec(readFileSync(path.resolve(__dirname, "../../drizzle/migrations/0060_ten_out_of_ten.sql"), "utf8"));
+      for (let i = 0; i < 2; i++) expect((await db.exec(latest())).at(-1)!.rows.map((r) => (r as { result: string }).result)).toEqual(["READY", "READY", "READY", "READY"]);
       expect(await current()).toBe(wanted);
     }
   });
@@ -216,12 +217,12 @@ describe("time to collect", () => {
   it("is 10 minutes after Ready, with one reminder, and then the order waits until the canteen closes", async () => {
     const w = await worker(), id = await paidOrder();
     await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
-    expect((await notes(customer)).at(-1)).toMatchObject({ title: "Time to collect your order", body: expect.stringContaining("within 10 minutes from") });
+    expect((await notes(customer)).at(-1)).toMatchObject({ title: "Time to collect your order", body: expect.stringMatching(/is ready\. Please collect it from .* 4185\. It waits for you until the canteen closes\./) });
     expect(Number((await q(`SELECT extract(epoch FROM collect_by - now()) AS s FROM orders WHERE id=$1`, [id]))[0].s)).toBeGreaterThan(590);
     expect([await remind(), await close()]).toEqual([0, 0]);
     await left(id, 299);
     expect([await remind(), await remind(), await close()]).toEqual([1, 0, 0]);
-    expect((await notes(customer)).at(-1).body).toContain("in the next 5 minutes");
+    expect((await notes(customer)).at(-1).body).toContain("is ready and waiting for you");
     await left(id, -1);
     expect([await close(), await close()]).toEqual([1, 0]);
     expect((await notes(customer)).at(-1)).toMatchObject({ title: "Your order is still waiting", body: expect.stringContaining("before the canteen closes") });
@@ -394,8 +395,17 @@ describe("pickup codes", () => {
     expect(await as(customer, {}, `SELECT * FROM canteen_order_signals`)).toEqual([]);
     expect(await as(customer, {}, `SELECT pickup_code FROM orders`)).toHaveLength(1);
   });
+  it("are asked only after Ready, and an early bill does not finish the order", async () => {
+    const w = await worker(), id = await paidOrder();
+    expect(await fails(`SELECT hungry_staff_hand_over($1,$2,$3,'4185')`, [w.user, w.session, id])).toContain("STAFF:not_ready");
+    await q(`SELECT * FROM hungry_confirm_order_bill_print($1,$2,'auto')`, [id, owner]);
+    expect(await read(id)).toMatchObject({ status: "placed", completion_workflow: null, food_received_confirmed_at: null });
+    await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
+    expect((await q(`SELECT hungry_staff_hand_over($1,$2,$3,'4185') AS r`, [w.user, w.session, id]))[0].r).toBe("collected");
+  });
   it("lock the hand-over after 5 wrong tries, and open again after 15 minutes", async () => {
     const w = await worker(), id = await paidOrder();
+    await q(`SELECT hungry_mark_order_ready($1,$2)`, [id, owner]);
     const give = async (code: string) => (await q(`SELECT hungry_staff_hand_over($1,$2,$3,$4) AS r`, [w.user, w.session, id, code]))[0].r;
     for (let i = 0; i < 5; i++) expect(await give("0000")).toBe("wrong_code");
     expect(await give("4185")).toBe("locked");

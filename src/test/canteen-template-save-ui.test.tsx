@@ -97,6 +97,9 @@ describe("canteen dashboard", { timeout: 30_000 }, () => {
     const searchField = within(search.closest("label")!);
     const menuPanel = within(search.closest(".hz-pos-menu-panel") as HTMLElement);
     expect(search).not.toHaveAttribute("readonly");
+    // Closed until the search is used, so the dishes are at the top.
+    expect(screen.queryByRole("group", { name: "On-screen search keyboard" })).toBeNull();
+    fireEvent.focus(search);
     expect(screen.getByRole("group", { name: "On-screen search keyboard" })).toBeInTheDocument();
     fireEvent.click(keypad().getByRole("button", { name: "A" }));
     fireEvent.click(keypad().getByRole("button", { name: "2" }));

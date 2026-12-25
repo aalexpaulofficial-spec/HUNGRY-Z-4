@@ -229,6 +229,7 @@ button.co-outline.is-red:hover:not(:disabled) { background: color-mix(in srgb, v
 .is-due { color: var(--co-red) !important; }
 .co-order-buttons { display: flex; gap: 6px; min-width: 0; }
 .co-order .co-outline { padding: 0 12px; }
+.co-order .co-outline.is-print { flex: none; min-width: 44px; justify-content: center; }
 .co-order .co-outline.is-complete { min-height: 48px; padding: 6px 12px; line-height: 1.25; text-align: center; white-space: normal; }
 @container (max-width: 330px) {
   .co-order .co-outline { font-size: 13.5px; }

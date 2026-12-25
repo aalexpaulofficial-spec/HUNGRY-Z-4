@@ -1,5 +1,5 @@
 import { dashboardDate } from "@/lib/dashboard-language";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, FileText, Search } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -357,8 +357,19 @@ export function CanteenAnalytics({
     setOrders((current) => Array.from(new Map([...current, ...liveOrders].map((order) => [order.id, order])).values()).sort((a, b) => b.created_at.localeCompare(a.created_at)));
   }, [liveOrders]);
 
+  const { start, end } = useMemo(
+    () => analyticsDateRange(preset, customFrom, customTo),
+    [preset, customFrom, customTo],
+  );
+  /** Only the newest request may fill the page. */
+  const request = useRef(0);
+  /** The chosen dates, and the two months the comparison and today's numbers need. Never the whole history. */
   const loadData = useCallback(async () => {
+    const mine = ++request.current;
     setError("");
+    const now = new Date();
+    const comparison = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString();
+    const period = `and(created_at.gte.${start.toISOString()},created_at.lt.${end.toISOString()}),created_at.gte.${comparison}`;
     try {
       const allOrders: AnalyticsOrder[] = [];
       for (let offset = 0; ; offset += PAGE_SIZE) {
@@ -368,7 +379,9 @@ export function CanteenAnalytics({
             "id,order_number,created_at,total,discount,subtotal,parcel_charge,status,payment_status,payment_method,lines,paid_at,prep_minutes,completion_workflow,food_received_confirmed_at",
           )
           .eq("canteen_id", canteenId)
+          .or(period)
           .order("created_at", { ascending: true })
+          .order("id")
           .range(offset, offset + PAGE_SIZE - 1);
         if (queryError) throw queryError;
         const page = (data ?? []) as unknown as AnalyticsOrder[];
@@ -388,45 +401,54 @@ export function CanteenAnalytics({
         allMenu.push(...page);
         if (page.length < PAGE_SIZE) break;
       }
+      if (mine !== request.current) return;
       setOrders(Array.from(new Map(allOrders.map((order) => [order.id, order])).values()));
       setMenu(allMenu);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load canteen analytics.");
+      if (mine === request.current) setError(cause instanceof Error ? cause.message : "Could not load canteen analytics.");
     } finally {
-      setLoading(false);
+      if (mine === request.current) setLoading(false);
     }
-  }, [canteenId]);
+  }, [canteenId, start, end]);
 
   useEffect(() => {
+    // New and changed orders already arrive through liveOrders. This only corrects older ones, so it can wait.
+    let last = Date.now();
+    let waiting: number | undefined;
+    const reload = () => {
+      window.clearTimeout(waiting);
+      waiting = undefined;
+      last = Date.now();
+      void loadData();
+    };
+    const soon = (gap: number) => { waiting ??= window.setTimeout(reload, Math.max(0, last + gap - Date.now())); };
+    setLoading(true);
     void loadData();
     const channel = supabase
       .channel(`analytics-${canteenId}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${canteenId}` },
-        () => {
-          void loadData();
-        },
+        () => soon(30_000),
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "menu_items", filter: `canteen_id=eq.${canteenId}` },
-        () => {
-          void loadData();
-        },
+        () => soon(30_000),
       )
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") void loadData();
+        if (status === "SUBSCRIBED") soon(5_000);
       });
     const refreshTimer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadData();
+      if (document.visibilityState === "visible") reload();
     }, 60_000);
     const refreshOnFocus = () => {
-      if (document.visibilityState === "visible") void loadData();
+      if (document.visibilityState === "visible") soon(5_000);
     };
     window.addEventListener("focus", refreshOnFocus);
     document.addEventListener("visibilitychange", refreshOnFocus);
     return () => {
+      window.clearTimeout(waiting);
       window.clearInterval(refreshTimer);
       window.removeEventListener("focus", refreshOnFocus);
       document.removeEventListener("visibilitychange", refreshOnFocus);
@@ -434,10 +456,6 @@ export function CanteenAnalytics({
     };
   }, [canteenId, loadData]);
 
-  const { start, end } = useMemo(
-    () => analyticsDateRange(preset, customFrom, customTo),
-    [preset, customFrom, customTo],
-  );
   const filteredOrders = useMemo(
     () =>
       orders.filter((order) => {

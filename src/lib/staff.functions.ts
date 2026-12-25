@@ -39,6 +39,7 @@ const PROBLEMS: Record<string, string> = {
   token_served: "Already served. Do not serve it again.",
   token_cancelled: "This token was cancelled.",
   payment_needed: "This payment is not confirmed yet.",
+  not_ready: "Tap Ready first.",
   payments_not_allowed: "Your canteen owner has not allowed you to confirm payments.",
   locked: "Too many wrong codes. Wait 15 minutes, or ask your canteen owner to hand this order over.",
 };
@@ -229,7 +230,7 @@ export const endStaffSession = createServerFn({ method: "POST" })
 /** Never the pickup code: the customer shows it, and the server compares it. */
 const STAFF_ORDER_COLUMNS = "id,order_number,customer_name,lines,total,payment_due_at,counter,status,created_at,order_type,payment_method,payment_status,ready_at,preparing_started_at,prep_minutes,prep_delay_minutes,late_since,wait_until,bill_print_confirmed_at,completion_workflow,food_received_confirmed_at";
 /**
- * The paid orders of the signed-in worker's own canteen and counter from the last 7 days, and for staff who may take
+ * The open paid orders of the signed-in worker's own canteen and counter, those of the last 24 hours, and for staff who may take
  * payments also the counter orders that wait for one. Browsers can't read these from the database. `elsewhere` names other counters with paid orders waiting right now, without any order
  * details, so a worker at the wrong counter sees why their list is empty.
  */
@@ -240,13 +241,22 @@ export const getStaffOrders = createServerFn({ method: "POST" })
     if (error) throw new Error("Orders could not be loaded.");
     const staff = (data as Row[] | null)?.[0];
     if (!staff || staff["must_change_code"]) return null;
-    const { data: rows, error: ordersError } = await (await admin()).from("orders").select(STAFF_ORDER_COLUMNS)
+    const db = await admin();
+    const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    const orderRows = () => db.from("orders").select(STAFF_ORDER_COLUMNS)
       .eq("canteen_id", String(staff["canteen_id"]))
       .or(`and(status.neq.pending_payment,payment_status.in.(paid,refund_pending,refunded))${staff["can_take_payments"] === true ? ",and(status.eq.pending_payment,payment_method.eq.counter)" : ""}`)
-      .gt("created_at", new Date(Date.now() - 7 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(1000);
+      .order("created_at", { ascending: false });
+    // Open orders are asked for separately, so finished ones can never push a waiting order off the list.
+    const [open, finished] = await Promise.all([
+      orderRows().in("status", ["pending_payment", "placed", "preparing", "ready"]).gt("created_at", since(7)).limit(1000),
+      orderRows().in("status", ["collected", "cancelled", "uncollected"]).gt("created_at", since(1)).limit(500),
+    ]);
+    const ordersError = open.error ?? finished.error;
     if (ordersError) { console.error("[staff] orders not loaded:", ordersError.message); throw new Error("Orders could not be loaded."); }
-    const all = rows as unknown as StaffOrder[], counter = String(staff["counter"]);
-    const orders = all.filter((order) => sameCounter(order.counter, counter)).slice(0, 200);
+    const all = open.data as unknown as StaffOrder[], counter = String(staff["counter"]);
+    const own = (order: StaffOrder) => sameCounter(order.counter, counter);
+    const orders = [...all.filter(own), ...(finished.data as unknown as StaffOrder[]).filter(own).slice(0, 200)].sort((a, b) => b.created_at.localeCompare(a.created_at));
     const elsewhere: { counter: string; count: number }[] = [];
     for (const order of all) {
       const waiting = ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid" && !order.food_received_confirmed_at && Date.parse(order.created_at) > Date.now() - 12 * 3_600_000;

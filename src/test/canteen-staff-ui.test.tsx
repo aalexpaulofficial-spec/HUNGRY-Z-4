@@ -214,6 +214,7 @@ describe("staff dashboard", () => {
     board();
     fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
     expect(await screen.findByText("Is it ready?")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark Collected" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Ready" }));
     expect(await screen.findByText(/HG-AB5 is ready/)).toBeInTheDocument();
     expect(m.ready).toHaveBeenCalledTimes(1);
@@ -346,6 +347,12 @@ describe("event tokens for staff", () => {
     m.events = [event];
     await openEvents();
     const card = await screen.findByRole("article", { name: "Science Day" });
+    // Another day: asked before the first token, and only once after a yes.
+    const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    type("Token number", "7");
+    fireEvent.submit(card.querySelector("form")!);
+    expect(ask).toHaveBeenCalledWith("This event is on 10 Jan 2099, not today. Serve this token now?");
+    expect(m.serve).not.toHaveBeenCalled();
     expect(card).toHaveTextContent("Main Hall");
     expect(card).toHaveTextContent("3 / 12");
     expect(card).not.toHaveTextContent(/₹|code|budget/i);
@@ -360,6 +367,7 @@ describe("event tokens for staff", () => {
     type("Token number", "0007");
     fireEvent.click(within(card).getByRole("button", { name: "Mark Collected" }));
     expect(await within(card).findByRole("alert")).toHaveTextContent("Already served");
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it("says so when no event is open", async () => {

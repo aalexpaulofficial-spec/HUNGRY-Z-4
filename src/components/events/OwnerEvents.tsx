@@ -6,6 +6,7 @@ import {
   reviewFacultyEventRequest, submitFacultyEventQuotation, updateFacultyEvent, updateFacultyEventLogo,
 } from "@/lib/hungry.functions";
 import { confirmInLanguage, dashboardDate } from "@/lib/dashboard-language";
+import { confirmServingDay } from "@/components/events/serving-day";
 import { eventDraft, foodTotal, formatINR, ownerAction, ownerSection, OWNER_SECTIONS, quotationProblem, startQuotation, todayInIndia, type EventDraft, type FoodAmounts, type OwnerSection, type QuotationLine } from "@/lib/faculty-event-flow";
 import { formatFacultyEventSerial } from "@/lib/faculty-event-serial";
 import { supabase } from "@/integrations/supabase/client";
@@ -250,7 +251,8 @@ function TokenDesk({ event, desk, counts }: { event: EventRow; desk: EventDesk; 
   // Tokens of the first events have letters in their number.
   const token = desk.tokensOf(event.id).find(({ token_number }) => token_number.toUpperCase() === number);
   const unknown = !token && (/^\d{4,}$/.test(number) || number.length > 5);
-  const serve = () => token && void run("serve", async () => { await collect({ data: { tokenId: token.id } }); await desk.reload(); setNumber(""); input.current?.focus(); return `Token ${token.token_number} is served.`; }, "Could not verify this token.").then((ok) => { if (!ok) void desk.reload(); });
+  const askedDay = useRef(false);
+  const serve = () => token && confirmServingDay(event.event_date, askedDay) && void run("serve", async () => { await collect({ data: { tokenId: token.id } }); await desk.reload(); setNumber(""); input.current?.focus(); return `Token ${token.token_number} is served.`; }, "Could not verify this token.").then((ok) => { if (!ok) void desk.reload(); });
   return <div className="hzev-panel"><div className="hzev-panel-head"><h3>Verify a token</h3></div>
     <form className="hzev-field" onSubmit={(form) => { form.preventDefault(); if (token?.status === "issued") serve(); }}><label htmlFor="hzev-token">Token number</label><input ref={input} id="hzev-token" inputMode="numeric" autoComplete="off" maxLength={12} placeholder="0001" value={number} onChange={(change) => { setNumber(change.currentTarget.value.trim().toUpperCase()); setNote(null); }} />
       {token ? token.status === "issued" ? <div className="hzev-verify is-ok" role="status"><div><strong data-no-translate>{token.token_number}</strong><p>Valid. Ready to serve.</p></div><button type="submit" className="hzev-btn" disabled={!!busy}>{busy === "serve" ? "Saving…" : "Mark as Served"}</button></div>
