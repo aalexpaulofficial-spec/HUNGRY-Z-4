@@ -133,12 +133,6 @@ export async function cancelLateOrder(orderId: string, userId: string) {
   await emailAdminAbout("refund", refund.id);
 }
 
-export async function keepWaiting(orderId: string, userId: string) {
-  const { data, error } = await db.rpc("hungry_keep_waiting", { p_order: orderId, p_user: userId });
-  if (error) throw fail(error, "Could not save your choice. Please try again.");
-  return data as string;
-}
-
 /** A customer's own request from the app. Our records supply the payment and amount; nothing from the browser is trusted. */
 export async function requestOwnRefund(userId: string, p: { orderId?: string | undefined; subscriptionId?: string | undefined; reason: string }) {
   let paymentReference: string | undefined;

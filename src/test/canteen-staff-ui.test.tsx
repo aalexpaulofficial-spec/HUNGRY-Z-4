@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), undo: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), setSession: vi.fn(),
+  login: vi.fn(), change: vi.fn(), collect: vi.fn(), serve: vi.fn(), events: [] as unknown[], create: vi.fn(), update: vi.fn(), status: vi.fn(), reset: vi.fn(), undo: vi.fn(), more: vi.fn(), ready: vi.fn(), pay: vi.fn(), payments: vi.fn(), setSession: vi.fn(),
   elsewhere: [] as { counter: string; count: number }[],
   tables: {} as Record<string, unknown[]>, handlers: [] as { table: string; run: (payload: unknown) => void }[],
 }));
@@ -10,7 +10,7 @@ vi.mock("@tanstack/react-start", () => ({ useServerFn: (f: unknown) => f }));
 vi.mock("@/lib/staff.functions", () => ({
   loginCanteenStaff: m.login, changeStaffCode: m.change, staffCollectOrder: m.collect, staffCollectEventToken: m.serve, getStaffEvents: async () => m.events,
   getStaffOrders: async () => ({ orders: m.tables["orders"] ?? [], elsewhere: m.elsewhere }),
-  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
+  createStaff: m.create, updateStaff: m.update, setStaffStatus: m.status, resetStaffCode: m.reset, staffMarkReady: m.ready, staffUndoReady: m.undo, staffMoreTime: m.more, staffConfirmPayment: m.pay, setStaffPayments: m.payments,
 }));
 vi.mock("@/lib/hungry.functions", () => new Proxy({ syncDueOrders: vi.fn(async () => ({})) } as Record<string, unknown>, {
   get: (target, key) => key === "then" ? undefined : target[key as string] ?? vi.fn(), has: () => true,
@@ -38,7 +38,7 @@ const board = (more: Partial<StaffAccess> = {}) => render(<StaffDashboard staff=
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
-  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.ready, m.pay, m.payments, m.setSession, access]) f.mockReset();
+  for (const f of [m.login, m.change, m.collect, m.serve, m.create, m.update, m.status, m.reset, m.ready, m.more, m.pay, m.payments, m.setSession, access]) f.mockReset();
   m.setSession.mockResolvedValue({ error: null });
   m.tables = { orders: [order] };
   m.handlers = [];
@@ -184,15 +184,27 @@ describe("staff dashboard", () => {
     expect(await screen.findByText("Extra time left")).toBeInTheDocument();
     expect(screen.getByText("You are late.")).toBeInTheDocument();
     expect(screen.getByRole("timer").textContent).toMatch(/^0(8:0[01]|7:5\d)$/);
-    m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(15), late_since: ago(4), wait_until: ago(-7) }] };
-    await signal();
-    expect(await screen.findByText("Customer is waiting")).toBeInTheDocument();
-    expect(screen.getByRole("timer").textContent).toMatch(/^0(7:0[01]|6:5\d)$/);
     m.tables = { orders: [{ ...cooking, prep_minutes: 1, preparing_started_at: ago(15), late_since: ago(4) }] };
     await signal();
     expect(await screen.findByText("Your extra time is over.")).toBeInTheDocument();
     expect(screen.getByText("The customer can now cancel and ask for a full refund. You can't reject it.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /reject/i })).toBeNull();
+  });
+
+  it("asks for 5 more minutes once, near the end of the food time", async () => {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    m.tables = { orders: [{ ...cooking, preparing_started_at: ago(2) }] };
+    board();
+    fireEvent.click(await screen.findByRole("button", { name: /Live Online Orders/ }));
+    expect(await screen.findByText("Ready in")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Need 5 more minutes" })).toBeNull();
+    m.tables = { orders: [{ ...cooking, preparing_started_at: ago(12) }] };
+    await signal();
+    m.more.mockImplementation(async () => { m.tables = { orders: [{ ...cooking, preparing_started_at: ago(12), prep_delay_minutes: 5 }] }; return { ok: true }; });
+    fireEvent.click(await screen.findByRole("button", { name: "Need 5 more minutes" }));
+    expect(await screen.findByText("HG-AB5: added 5 minutes. The customer has been told.")).toBeInTheDocument();
+    expect(m.more).toHaveBeenCalledWith({ data: { orderId: order.id } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Need 5 more minutes" })).toBeNull());
   });
 
   it("marks an order ready with one tap, and only then lists it for collection", async () => {

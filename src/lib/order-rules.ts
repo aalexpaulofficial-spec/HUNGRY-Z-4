@@ -167,25 +167,32 @@ export function collectSecondsLeft(o: { status: string; ready_at?: string | null
 export const LATE_SECONDS = 600;
 /**
  * Paid food that nobody marked Ready, or null while nothing is late. "extra": the extra minutes are running. "choose": they are
- * over. "waiting": the customer chose to wait longer. "more-time": the canteen added minutes after that. The customer may
+ * over, so the customer waits or cancels. "more-time": the canteen added minutes after that. The customer may
  * cancel in all of them except "extra". The database decides again (hz_late_order).
  */
-export function lateFood(o: { status: string; payment_status?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null; late_since?: string | null; wait_until?: string | null }, now = Date.now()): { phase: "extra" | "choose" | "waiting" | "more-time"; left: number } | null {
+export function lateFood(o: { status: string; payment_status?: string | null; preparing_started_at?: string | null; prep_minutes?: number | null; prep_delay_minutes?: number | null; late_since?: string | null }, now = Date.now()): { phase: "extra" | "choose" | "more-time"; left: number } | null {
   if ((o.status !== "placed" && o.status !== "preparing") || o.payment_status !== "paid") return null;
   const end = orderCountdownEnd(o);
   if (end === null) return null;
   const seconds = (until: number) => Math.max(0, Math.ceil((until - now) / 1000));
   if (now < end) return o.late_since ? { phase: "more-time", left: seconds(end) } : null;
-  const wait = o.wait_until ? Date.parse(o.wait_until) : NaN;
-  if (wait > now) return { phase: "waiting", left: Math.min(LATE_SECONDS, seconds(wait)) };
   const left = seconds(end + LATE_SECONDS * 1000);
   return o.late_since || !left ? { phase: "choose", left: 0 } : { phase: "extra", left };
+}
+export const MORE_TIME_MINUTES = 5;
+/**
+ * "Need 5 more minutes" on the order card: once for every paid order, and never after the extra time, when the customer may
+ * already cancel. The card shows it from 5 minutes before the food time ends.
+ */
+export function canAskMoreTime(o: Parameters<typeof lateFood>[0], now = Date.now(), earlySeconds = 300): boolean {
+  const end = orderCountdownEnd(o);
+  return end !== null && ["placed", "preparing"].includes(o.status) && o.payment_status === "paid" && !Number(o.prep_delay_minutes) && !o.late_since
+    && end - now <= earlySeconds * 1000 && lateFood(o, now)?.phase !== "choose";
 }
 /** What the canteen reads on a late order. Only the customer decides after the extra time: the canteen has no way to reject it. */
 export const LATE_FOR_CANTEEN = {
   extra: { label: "Extra time left", title: "You are late.", text: "The food time is over. Tap Ready before the extra 10 minutes end." },
   choose: { label: "Is it ready?", title: "Your extra time is over.", text: "The customer can now cancel and ask for a full refund. You can't reject it." },
-  waiting: { label: "Customer is waiting", title: "You are late.", text: "The customer agreed to wait, but can still cancel and ask for a full refund." },
   "more-time": { label: "Ready in", title: "You added more time.", text: "The customer can still cancel and ask for a full refund." },
 } as const;
 /** Minutes and seconds, as shown on every countdown. */

@@ -1837,8 +1837,8 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
           {timeUp ? <Check strokeWidth={3} /> : <ChefHat />}
         </span>
         <div>
-          <p>{late ? "You can still collect it" : timeUp ? "Food ready. Collect within" : slow ? slow.phase === "choose" ? "Sorry, your food is late" : slow.phase === "waiting" ? "Thank you for waiting" : "A little longer" : almost ? "Order status" : "Estimated time"}</p>
-          <b role="timer" aria-live="off">{late ? "Collect now" : timeUp ? clockText(collectLeft) : slow ? slow.left ? clockText(slow.left) : "Please choose" : almost ? "Preparing" : formatCountdown(remaining)}</b>
+          <p>{late ? "You can still collect it" : timeUp ? "Food ready. Collect within" : slow ? slow.phase === "choose" ? "Sorry, your food is late" : "A little longer" : almost ? "Order status" : "Estimated time"}</p>
+          <b role="timer" aria-live="off">{late ? "Collect now" : timeUp ? clockText(collectLeft) : slow ? slow.left ? clockText(slow.left) : "Preparing" : almost ? "Preparing" : formatCountdown(remaining)}</b>
         </div>
       </div>
       <p className="oz-track-note" role={timeUp ? "status" : undefined}>
@@ -1847,7 +1847,7 @@ function OrderCountdown({ order, canteenName }: { order: Order; canteenName: str
           : timeUp
           ? <><b>Time to Collect Your Order</b> Please collect it from <strong data-no-translate>{counter}</strong> and show your pickup code.{order.collect_by && <> <span>If you are late, it waits for you until the canteen closes.</span></>}</>
           : slow ? slow.phase === "choose"
-            ? <><b>Your food is still not ready</b> <span>Please choose below what you want to do.</span></>
+            ? <><b>Your food is still not ready</b> <span>We asked the canteen. We’ll tell you the moment it is ready.</span></>
             : <><b>Your food is taking a little longer</b> <span>We asked the canteen. We’ll tell you the moment it is ready.</span></>
           : almost ? <><b>Preparing your food</b> <span>The canteen will tell you the moment you can collect it.</span></>
           : <><b>Preparing your food</b> Ready by about <strong>{readyTime}</strong> IST. We’ll notify you when it’s time to collect.</>}
@@ -1863,38 +1863,33 @@ function LateChoice({ order, onChanged }: { order: Order; onChanged: (message: s
   const now = useNowTicker(true);
   const late = lateFood(order, now);
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState<"" | "wait" | "cancel">("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!late || late.phase === "extra") return null;
-  async function send(choice: "wait" | "cancel") {
+  async function cancel() {
     if (busy) return;
-    setBusy(choice);
+    setBusy(true);
     setError("");
     try {
-      await choose({ data: { orderId: order.id, choice } });
+      await choose({ data: { orderId: order.id, choice: "cancel" } });
       setAsking(false);
-      await onChanged(choice === "wait" ? "Thank you. We reminded the canteen." : "Order cancelled. Your refund request was sent.");
+      await onChanged("Order cancelled. Your refund request was sent.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
       await onChanged("");
-    } finally { setBusy(""); }
+    } finally { setBusy(false); }
   }
-  const cancel = <button type="button" className="rd-btn-outline w-full" disabled={!!busy} onClick={() => setAsking(true)}>Cancel & Request Full Refund</button>;
   return (
     <section className="rd-warn grid gap-2.5 text-sm" aria-label="Your food is late">
       {asking ? <>
         <p className="font-semibold">Cancel this order?</p>
         <p className="text-xs leading-relaxed text-muted-foreground">The canteen will stop making it. Our team reviews your refund request of the full amount and tells you the decision.</p>
-        <button type="button" className="rd-btn w-full" disabled={!!busy} onClick={() => void send("cancel")}>{busy === "cancel" ? "Cancelling…" : "Yes, cancel and request refund"}</button>
-        <button type="button" className="rd-btn-outline w-full" disabled={!!busy} onClick={() => setAsking(false)}>Go back</button>
-      </> : late.phase === "choose" ? <>
-        <p className="font-semibold">Sorry, your food is late. What would you like to do?</p>
-        <p className="text-xs leading-relaxed text-muted-foreground">It may already be at the counter. You can ask there and show your pickup code.</p>
-        <button type="button" className="rd-btn w-full" disabled={!!busy} onClick={() => void send("wait")}>{busy === "wait" ? "Saving…" : "Continue Waiting"}</button>
-        {cancel}
+        <button type="button" className="rd-btn w-full" disabled={busy} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Yes, cancel and request refund"}</button>
+        <button type="button" className="rd-btn-outline w-full" disabled={busy} onClick={() => setAsking(false)}>Go back</button>
       </> : <>
-        <p className="text-xs leading-relaxed text-muted-foreground">You can still cancel while you wait.</p>
-        {cancel}
+        <p className="font-semibold">You can wait, or cancel and ask for a full refund.</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">It may already be at the counter. You can ask there and show your pickup code.</p>
+        <button type="button" className="rd-btn-outline w-full" onClick={() => setAsking(true)}>Cancel & Request Full Refund</button>
       </>}
       {error && <p role="alert" className="rd-form-error">{error}</p>}
     </section>
@@ -2182,7 +2177,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
   );
 
   /** Late food has its own choice, so the usual note about paid orders would only confuse. */
-  const canChoose = ["choose", "waiting", "more-time"].includes(lateFood(order)?.phase ?? "");
+  const canChoose = ["choose", "more-time"].includes(lateFood(order)?.phase ?? "");
   const actions = (
     <div className="grid gap-2.5">
       {billable && <button type="button" onClick={() => void downloadBill()} className="rd-btn-outline w-full"><Download className="h-4 w-4" aria-hidden="true" />View Invoice</button>}

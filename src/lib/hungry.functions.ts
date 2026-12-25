@@ -2213,15 +2213,14 @@ export const cancelPendingOrder = createServerFn({ method: "POST" })
     return { ok: true, notificationsSent: notifications.sent };
   });
 
-/** Late food: the customer waits 10 more minutes, or cancels the paid order and asks for a full refund. The database checks that it is late. */
+/** Late food: the customer simply waits, or cancels the paid order and asks for a full refund. The database checks that it is late. */
 export const chooseForLateOrder = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), choice: z.enum(["wait", "cancel"]) }).parse(input))
+  .inputValidator((input: unknown) => z.object({ orderId: z.string().uuid(), choice: z.literal("cancel") }).parse(input))
   .handler(async ({ data, context }) => {
-    const { cancelLateOrder, keepWaiting } = await import("@/lib/refunds.server");
-    if (data.choice === "wait") return { waitUntil: await keepWaiting(data.orderId, context.userId) };
+    const { cancelLateOrder } = await import("@/lib/refunds.server");
     await cancelLateOrder(data.orderId, context.userId);
-    return { waitUntil: null };
+    return { ok: true };
   });
 
 /* ---------------- Canteen owners ---------------- */

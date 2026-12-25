@@ -212,6 +212,7 @@ button.co-outline.is-red:hover:not(:disabled) { background: color-mix(in srgb, v
 .co-band dd { flex: none; color: var(--co-title); font-weight: 600; white-space: nowrap; }
 .co-band dd.is-now { color: var(--co-ok-text); }
 .co-clock { font-variant-numeric: tabular-nums; }
+.co-more-time { padding: 14px 16px 0; } .co-more-time .co-outline { width: 100%; min-height: 44px; }
 .co-late-note { padding: 10px 14px; border-left: 3px solid var(--co-red); background: color-mix(in srgb, var(--co-red) 8%, var(--card)); color: var(--co-title); font-size: 13.5px; line-height: 1.5; } .co-late-note b { color: var(--co-accent-text); font-weight: 700; } .co-order > .co-late-note { padding-inline: 17px 20px; } .co-staff-order .co-late-note { border-radius: 6px; }
 .co-clock small { margin-right: 6px; color: #e08a1e; font-size: 12px; }
 .co-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 14px; }

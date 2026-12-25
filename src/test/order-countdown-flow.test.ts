@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lateFood, ORDER_LANES, canOwnerMove, clockText, collectSecondsLeft, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
+import { lateFood, canAskMoreTime, ORDER_LANES, canOwnerMove, clockText, collectSecondsLeft, counterSecondsLeft, orderCountdownEnd, orderLane } from "@/lib/order-rules";
 
 describe("automatic countdown → time to collect → mark collected flow", () => {
   it("only lets the canteen mark collected or cancel; ready has its own function", () => {
@@ -65,13 +65,17 @@ describe("late food", () => {
   const start = Date.parse("2026-12-25T07:00:00Z"), at = (minutes: number) => start + minutes * 60_000;
   const order = { status: "placed", payment_status: "paid", preparing_started_at: new Date(start).toISOString(), prep_minutes: 10, prep_delay_minutes: 0 };
   const iso = (minutes: number) => new Date(at(minutes)).toISOString();
-  it("gives 10 extra minutes, then the choice, then 10 more for every Continue Waiting", () => {
+  it("gives 10 extra minutes, then the choice", () => {
     expect(lateFood(order, at(9))).toBeNull();
     expect(lateFood(order, at(10))).toEqual({ phase: "extra", left: 600 });
     expect(lateFood(order, at(15))).toEqual({ phase: "extra", left: 300 });
     expect(lateFood(order, at(20))).toEqual({ phase: "choose", left: 0 });
-    expect(lateFood({ ...order, late_since: iso(20), wait_until: iso(31) }, at(25))).toEqual({ phase: "waiting", left: 360 });
-    expect(lateFood({ ...order, late_since: iso(20), wait_until: iso(31) }, at(31))).toEqual({ phase: "choose", left: 0 });
+    expect(lateFood({ ...order, late_since: iso(20) }, at(25))).toEqual({ phase: "choose", left: 0 });
+  });
+  it("lets the canteen ask for more time once, and not after the customer may cancel", () => {
+    expect([at(4), at(5), at(10), at(19), at(20)].map((now) => canAskMoreTime(order, now))).toEqual([false, true, true, true, false]);
+    expect(canAskMoreTime(order, at(1), Infinity)).toBe(true);
+    for (const change of [{ prep_delay_minutes: 5 }, { late_since: iso(8) }, { status: "ready" }, { status: "pending_payment" }, { payment_status: "pending" }]) expect(canAskMoreTime({ ...order, ...change }, at(8))).toBe(false);
   });
   it("keeps the choice when the canteen adds time after it was late, and ends with Ready", () => {
     expect(lateFood({ ...order, prep_delay_minutes: 15 }, at(12))).toBeNull();
