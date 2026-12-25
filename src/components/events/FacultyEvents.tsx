@@ -128,8 +128,10 @@ function useFacultyApproval() {
     const load = () => { if (document.visibilityState === "visible") read().then((now) => { if (active) setStatus(now); }, () => undefined); };
     load();
     document.addEventListener("visibilitychange", load);
+    // The decision arrives as a notification, so the page changes together with the bell.
+    window.addEventListener("hungry:notification", load);
     const timer = waiting ? window.setInterval(load, 20_000) : undefined;
-    return () => { active = false; document.removeEventListener("visibilitychange", load); window.clearInterval(timer); };
+    return () => { active = false; document.removeEventListener("visibilitychange", load); window.removeEventListener("hungry:notification", load); window.clearInterval(timer); };
   }, [read, waiting]);
   return { status, blocked: status !== null && status !== "approved", ask: async () => setStatus(await ask()) };
 }

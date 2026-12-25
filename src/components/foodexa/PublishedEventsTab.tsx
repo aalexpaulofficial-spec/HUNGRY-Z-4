@@ -104,6 +104,8 @@ export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: stri
       await issueToken({ data: { eventId: opened.id, eventCode: verifiedCode } });
       const details = await verifyCode({ data: { eventId: opened.id, eventCode: verifiedCode } });
       setOpened(details);
+      // The new token is below the event details, so it is brought into view.
+      window.setTimeout(() => document.querySelector(".ev-ticket")?.scrollIntoView?.({ block: "center", behavior: "smooth" }), 80);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not generate the event token. Please try again.");
     } finally {
@@ -158,7 +160,7 @@ export function PublishedEventsTab({ canteenId, canteenName }: { canteenId: stri
           {opened.is_event_creator && opened.tokens_remaining !== null && <p className="ev-places">{opened.tokens_remaining} places remaining</p>}
           {opened.is_event_creator && !opened.capacity_available && opened.my_tokens.length === 0 && <p role="status" className="rd-warn mt-4">This event has reached its token capacity.</p>}
           {opened.my_tokens.length > 0 ? <>
-            {opened.my_tokens.map((item) => <EventTicket key={item.id} serial={formatFacultyEventSerial(opened.serial_number)} number={item.token_number} canteen={canteenName} status={TOKEN_STATUS[item.status]} numberLabel="Your event token number" />)}
+            {opened.my_tokens.map((item) => <EventTicket key={item.id} serial={formatFacultyEventSerial(opened.serial_number)} number={item.token_number} canteen={canteenName} status={TOKEN_STATUS[item.status]} usable={item.status === "issued"} numberLabel="Your event token number" />)}
             <div className="ev-follow"><p>Subscribe on YouTube</p><SocialIconLinks className="gap-3" /></div>
           </> : <button type="button" disabled={issuing || (opened.is_event_creator && !opened.capacity_available)} onClick={() => void generateToken()} className="rd-btn mt-5 w-full">{issuing ? "Generating…" : opened.is_event_creator && !opened.capacity_available ? "Event full" : "Generate Token"}</button>}
           {error && <p role="alert" className="rd-notice mt-4">{error}</p>}

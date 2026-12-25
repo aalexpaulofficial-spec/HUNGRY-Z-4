@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { flushSync } from "react-dom";
 import { z } from "zod";
 import { LogOut, Plus, Trash2, Pencil, Printer, Settings, Search, Minus, Pause, Play, ShoppingBag, X, Receipt, UtensilsCrossed, LayoutDashboard, CalendarDays, ChartNoAxesCombined, CircleHelp, Store, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Check, Bell, Mail, Menu as MenuIcon, MessageSquareText, ShieldCheck, FileText, Users } from "lucide-react";
+import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { CanteenVisibilityPanel } from "@/components/foodexa/CanteenVisibilityPanel";
 import { createCanteenMenuImageUpload, getCanteenOwnerAccess, confirmCounterRefund, ownerCannotMakeOrder, ownerConfirmCounterPayment, ownerDelayOrder, ownerMarkReady, ownerUndoReady, ownerRecordConfirmedBillPrint, ownerUpdateOrderStatus, saveCanteenAvailability, saveOwnCanteenVisibility, syncDueOrders } from "@/lib/hungry.functions";
@@ -1137,7 +1138,13 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       setBusyOrder(null);
     }
   }
-  const undoBar = readyTap && <UndoReady key={readyTap.id + readyTap.at} tap={readyTap} busy={busyOrder === readyTap.id} onUndo={() => void takeReadyBack(readyTap)} onOver={() => setReadyTap(null)} />;
+  // Not after the food was handed over: there is nothing left to undo.
+  const undoBar = readyTap && !["collected", "cancelled", "uncollected"].includes(orders.find((order) => order.id === readyTap.id)?.status ?? "") && <UndoReady key={readyTap.id + readyTap.at} tap={readyTap} busy={busyOrder === readyTap.id} onUndo={() => void takeReadyBack(readyTap)} onOver={() => setReadyTap(null)} />;
+
+  // Approved money the canteen still owes at its counter. Stays on screen until every refund is confirmed.
+  const refundsDue = orders.filter((order) => order.payment_method === "counter" && order.payment_status === "refund_pending");
+  const refundBar = refundsDue.length > 0 && <p className="co-notice" role="alert"><b>Give a refund at the counter</b> <b data-no-translate>{refundsDue.map((order) => `${order.order_number} · ₹${order.total}`).join(", ")}</b>{" "}
+    <button type="button" className="co-link" onClick={() => { selectSection("orders"); setSearch(""); setOrderStatusFilter(orderLane(refundsDue[0]!)); setSelectedOrderId(refundsDue[0]!.id); revealRecord(`order-${refundsDue[0]!.id}`); }}>Show orders</button></p>;
 
   /** Errors stay in the dialog. */
   async function endOrder(o: Order, soldOut: string[]) {
@@ -1222,14 +1229,19 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         try { localStorage.setItem(`hungry:offline-menu:${canteen.id}`, JSON.stringify(loadedMenu)); } catch { /* Keep online menu usable when local storage is full. */ }
       }
     };
-    const loadOrders = async () => {
+    // Counts live changes, so an answer that was already on its way can't put an older status back.
+    let changes = 0;
+    const loadOrders = async (): Promise<void> => {
+      const before = changes;
       const { data, error } = await supabase.from("orders").select("*").eq("canteen_id", canteen.id).or(NOT_ABANDONED_CHECKOUT).order("created_at", { ascending: false }).limit(100);
+      if (changes !== before) return loadOrders();
       // Keep the orders on screen when the connection drops; they reload once it is back.
       if (!error) { setOrders((data as unknown as Order[]) ?? []); setOrdersLoaded(true); }
       void refreshActiveOrderCount();
     };
     loadMenu();
     loadOrders();
+    const backup = liveBackup(() => { void loadMenu(); void loadOrders(); });
     const ch = supabase
       .channel(`canteen-${canteen.id}-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "menu_items", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
@@ -1242,6 +1254,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         }
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
+        changes += 1;
         const id = String((payload.eventType === "DELETE" ? payload.old : payload.new)?.id ?? "");
         if (!id) return;
         if (payload.eventType === "DELETE" || isAbandonedCheckout(payload.new as Order)) setOrders((current) => current.filter((order) => order.id !== id));
@@ -1252,24 +1265,9 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         void refreshActiveOrderCount();
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "canteens", filter: `id=eq.${canteen.id}` }, (payload) => setAvailability(payload.new as Canteen))
-      .subscribe((status) => {
-        if (status !== "SUBSCRIBED") return;
-        void loadMenu();
-        void loadOrders();
-      });
-    const refreshOnResume = () => {
-      if (document.visibilityState !== "visible") return;
-      void loadMenu();
-      void loadOrders();
-      void refreshActiveOrderCount();
-    };
-    document.addEventListener("visibilitychange", refreshOnResume);
-    window.addEventListener("online", refreshOnResume);
-    const orderCountRetry = window.setInterval(() => void refreshActiveOrderCount(), 60000);
+      .subscribe(backup.status);
     return () => {
-      window.clearInterval(orderCountRetry);
-      document.removeEventListener("visibilitychange", refreshOnResume);
-      window.removeEventListener("online", refreshOnResume);
+      backup.stop();
       void supabase.removeChannel(ch);
     };
   }, [canteen.id, refreshActiveOrderCount]);
@@ -1306,6 +1304,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
       }
     };
     void loadTodaySales();
+    const backup = liveBackup(() => void loadTodaySales());
     const channel = supabase.channel(`canteen-overview-sales-${canteen.id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `canteen_id=eq.${canteen.id}` }, (payload) => {
         const row = payload.new as { id: string; created_at: string; total: number; status: string; payment_status: string };
@@ -1318,15 +1317,10 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
           return inToday ? [...remaining, row].sort((a, b) => a.created_at.localeCompare(b.created_at)) : remaining;
         });
       })
-      .subscribe((status) => {
-        if (status !== "SUBSCRIBED") return;
-        void loadTodaySales();
-      });
-    const refreshOnResume = () => { if (document.visibilityState === "visible") void loadTodaySales(); };
-    document.addEventListener("visibilitychange", refreshOnResume);
+      .subscribe(backup.status);
     return () => {
       active = false;
-      document.removeEventListener("visibilitychange", refreshOnResume);
+      backup.stop();
       void supabase.removeChannel(channel);
     };
   }, [canteen.id, tab]);
@@ -1512,6 +1506,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
         </header>
         <div className="co-content" data-tab={tab}>
         {availability.visibility === "maintenance" && <p className="co-notice" role="status">Your canteen is in maintenance mode — customers can't place orders.</p>}
+        {tab === "overview" && refundBar}
         {tab === "overview" && undoBar}
         {orderMsg && tab === "overview" && <p className="co-notice" role="status">{orderMsg}</p>}
         {tab === "overview" && <div className="co-split">
@@ -1564,6 +1559,7 @@ export function Dashboard({ canteen, ownerUserId, notificationOrderId, notificat
                 </div>
               </div>
             </div>}
+            {refundBar}
             {undoBar}
             {orderMsg && <p className="co-notice" role="status">{orderMsg}</p>}
             <UnstaffedCounters canteenId={canteen.id} counters={orders.filter((order) => ["placed", "preparing", "ready"].includes(order.status) && order.payment_status === "paid").map((order) => order.counter || "Counter 1")} onManage={() => selectSection("staff")} />

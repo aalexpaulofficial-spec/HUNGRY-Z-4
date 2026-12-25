@@ -1,4 +1,5 @@
 // Email content for every HUNGRY Z notification. Pure functions: all dynamic values are HTML-escaped.
+import { firstName } from "./first-name";
 import { HUNGRY_SOCIAL_LINKS } from "@/lib/social-links";
 
 /** Customers write to this address, and replies to every email arrive here. */
@@ -140,7 +141,7 @@ function userLinesHtml(lines: OrderEmailData["lines"]) {
 }
 
 export function welcomeEmail(d: { name: string }): EmailContent {
-  const first = d.name.split(" ")[0] ?? d.name;
+  const first = firstName(d.name);
   return {
     subject: "Welcome to HUNGRY Z 🍽️",
     text: `Hi ${first},\n\nYour HUNGRY Z account is ready. Log in and enter your campus canteen's 7-character code to browse its menu. Place an available order, follow its status and show your pickup code at the counter when it is ready. HUNGRY Z charges ₹0 platform fee on orders.\n\n${GIVEAWAY_TEXT}\n\n— Team HUNGRY Z`,

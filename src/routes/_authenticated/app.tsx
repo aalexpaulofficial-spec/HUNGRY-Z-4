@@ -11,6 +11,8 @@ import { RefundProgress, RefundRequest, type Refund } from "@/components/foodexa
 import { FeedbackDialog } from "@/components/foodexa/FeedbackDialog";
 import { LegalDialog } from "@/components/foodexa/LegalDialog";
 import { afterScreensClose, useScreenBack } from "@/lib/phone-back";
+import { firstName } from "@/lib/first-name";
+import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { foodImage } from "@/lib/foodexa-images";
 import { ORDER_LABELS, ORDER_STATUSES, MAINTENANCE_MESSAGE, canAcceptOrders, type MenuItem } from "@/lib/access";
@@ -226,6 +228,8 @@ function OrderingApp() {
   useScreenBack(subscriptionPage, closeSubscription);
   useScreenBack(subscribePopup, closeSubscribePopup);
   const welcome = useServerFn(ensureWelcomeEmail);
+  // Tried once each time the app opens. A failed email changes the profile, which reloads it, so trying again there would never stop.
+  const welcomed = useRef("");
   const getOwnOrder = useServerFn(getOwnOrderDetails);
   const acknowledgeOrderThankYou = useServerFn(acknowledgeCollectedOrderThankYou);
   const confirmFoodReceived = useServerFn(confirmOwnPrintedOrderFoodReceived);
@@ -276,7 +280,7 @@ function OrderingApp() {
       setCanteen(c ?? null);
       setProfile(rest as unknown as Profile);
       // One-time welcome email (the server makes sure it is only ever sent once).
-      if (!rest.welcome_email_sent_at) welcome().catch(() => {});
+      if (!rest.welcome_email_sent_at && welcomed.current !== uidv) { welcomed.current = uidv; welcome().catch(() => {}); }
     } catch {
       setProfileLoadError("We couldn't reconnect to your account. Check your connection and retry; your login and campus access are still saved.");
     }
@@ -455,26 +459,33 @@ function OrderingApp() {
         return [...current, ...pending.filter((order) => !queued.has(order.id))];
       });
     };
-    const load = async () => {
+    // Counts live changes, so an answer that was already on its way can't put an older status back.
+    let changes = 0;
+    const load = async (): Promise<void> => {
+      const before = changes;
       const { data, error } = await supabase.from("orders").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
       // A failed refresh (weak signal on the way back from a UPI app) must not empty the list.
       if (!active || error) return;
+      if (changes !== before) return load();
       const nextOrders = (data as unknown as Order[]) ?? [];
       queueThankYou(nextOrders);
       setOrders(nextOrders);
+      setQrOrder((current) => { const fresh = current && nextOrders.find((order) => order.id === current.id); return fresh ? { ...current, ...fresh } : current; });
     };
     const loadRefunds = async () => {
-      const { data } = await supabase.from("refunds").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
-      if (active) {
+      const { data, error } = await supabase.from("refunds").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
+      if (active && !error) {
         setRefunds((data as Refund[]) ?? []);
         setRefundsLoadedFor(userId);
       }
     };
     load();
     loadRefunds();
+    const backup = liveBackup(() => { void load(); void loadRefunds(); });
     const ch = supabase
       .channel(`my-orders-${uid()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "orders", filter: `user_id=eq.${userId}` }, (payload) => {
+        changes += 1;
         const changed = payload.new as Order;
         const changedId = String((payload.eventType === "DELETE" ? payload.old : payload.new)?.id ?? "");
         if (!changedId) return;
@@ -498,21 +509,10 @@ function OrderingApp() {
         }
       })
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${userId}` }, () => { void loadProfile(); })
-      .subscribe((status) => {
-        if (status !== "SUBSCRIBED") return;
-        void load();
-        void loadRefunds();
-      });
-    const refreshOnResume = () => {
-      if (document.visibilityState === "visible") {
-        void load();
-        void loadRefunds();
-      }
-    };
-    document.addEventListener("visibilitychange", refreshOnResume);
+      .subscribe(backup.status);
     return () => {
       active = false;
-      document.removeEventListener("visibilitychange", refreshOnResume);
+      backup.stop();
       supabase.removeChannel(ch);
     };
   }, [loadProfile, profile?.role, userId]);
@@ -755,7 +755,7 @@ function OrderingApp() {
       </Sheet>
       <Sheet open={!!openOrderId} variant="page">
         {openOrder && openOrder.id === justPlacedId && openOrder.status !== "pending_payment" && openOrder.status !== "cancelled"
-          ? <OrderConfirmed order={openOrder} notice={notice} onTrack={() => { setJustPlacedId(null); setNotice(""); }} onHome={() => { closeOrderDetails(); goTab("home"); }} />
+          ? <OrderConfirmed order={openOrder} onTrack={() => { setJustPlacedId(null); setNotice(""); }} onHome={() => { closeOrderDetails(); goTab("home"); }} />
           : openOrder ? <OrderDetail order={openOrder} onBack={closeOrderDetails} canteenName={openOrder.canteen_name ?? (openOrder.canteen_id === canteen.id ? canteen.name : "Canteen")} refund={refunds.find((r) => r.order_id === openOrder.id) ?? null} menu={menu} refundStatusReady={refundsLoadedFor === userId} notice={notice} onNotice={setNotice} onHome={() => { closeOrderDetails(); goTab("home"); }} onOrderUpdated={(updated) => {
           setOrders((current) => [updated, ...current.filter((existing) => existing.id !== updated.id)].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 50));
           setQrOrder(updated);
@@ -905,7 +905,7 @@ function CodeGate({ name, onJoined, onSignOut }: { name: string; onJoined: () =>
         back={<button type="button" onClick={onSignOut} aria-label="Log out" className="oz-round is-glass"><LogOut aria-hidden="true" /></button>}
         foot={<p className="fx-auth-foot">Not your account? <button type="button" onClick={onSignOut}>Log out</button></p>}
       >
-        <h1 className="fx-auth-title">Hi <span data-no-translate>{name.split(" ")[0]}</span>, enter your campus code</h1>
+        <h1 className="fx-auth-title">Hi <span data-no-translate>{firstName(name)}</span>, enter your campus code</h1>
         <p className="fx-auth-sub">Your university or canteen shares a verified 7-character HUNGRY Z code. It opens that canteen's live menu.</p>
         <CodeEntry onJoined={onJoined} />
         <PublicCanteens title="Or choose a public canteen" onJoined={onJoined} />
@@ -1516,6 +1516,8 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
     </>
   );
   const count = cart.reduce((sum, l) => sum + l.qty, 0);
+  // Sold out while it was in the cart: named here, not only refused when the order is placed.
+  const short = cart.some((l) => l.item.stock != null && l.qty > l.item.stock);
 
   if (step === "products") return (
     <div className="fx-cart" key="products">
@@ -1528,6 +1530,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
               <p data-no-translate className="fx-line-name">{l.item.name}</p>
               <p className="fx-line-from"><span data-no-translate>{l.item.category}</span> · {l.item.prep_minutes} min</p>
               <p className="rd-price">₹{l.item.price}</p>
+              {l.item.stock != null && l.qty > l.item.stock && <p role="alert" className="rd-stock">{l.item.stock > 0 ? `Only ${l.item.stock} left` : "Sold out. Please remove it."}</p>}
             </div>
             <Stepper vertical qty={l.qty} max={Math.min(20, l.item.stock ?? 20)} onAdd={(d) => onAdd(l.item, d)} />
           </div>
@@ -1550,7 +1553,7 @@ function Checkout({ cart, subtotal, ordering, closedMessage, subscribed, unlocke
         {planNote}
         {alerts}
       </div>
-      <div className="oz-sticky"><button type="button" onClick={() => { setStep("purchase"); toTop(); }} className="rd-btn w-full">Continue Order</button></div>
+      <div className="oz-sticky"><button type="button" disabled={short} onClick={() => { setStep("purchase"); toTop(); }} className="rd-btn w-full">Continue Order</button></div>
     </div>
   );
 
@@ -1746,6 +1749,7 @@ function QrOrderPage({ orderId, order, message }: { orderId: string; order: Orde
       }
     };
     void loadRefund();
+    const backup = liveBackup(() => void loadRefund());
     const channel = supabase
       .channel(`qr-order-${orderId}-${uid()}`)
       .on("postgres_changes", { event: "UPDATE", schema: "public", table: "orders", filter: `id=eq.${orderId}` }, (payload) => {
@@ -1759,8 +1763,8 @@ function QrOrderPage({ orderId, order, message }: { orderId: string; order: Orde
         else setRefund(changed);
         setRefundStatusReady(true);
       })
-      .subscribe();
-    return () => { active = false; supabase.removeChannel(channel); };
+      .subscribe(backup.status);
+    return () => { active = false; backup.stop(); supabase.removeChannel(channel); };
   }, [order?.user_id, orderId]);
 
   return (
@@ -1943,13 +1947,14 @@ function OrderConfirmedSummary({ order }: { order: Order }) {
   );
 }
 
-function OrderConfirmed({ order, notice, onTrack, onHome }: { order: Order; notice: string; onTrack: () => void; onHome: () => void }) {
+function OrderConfirmed({ order, onTrack, onHome }: { order: Order; onTrack: () => void; onHome: () => void }) {
+  const canChoose = lateFood(order, useNowTicker(true))?.phase === "choose";
   return (
     <div className="oz-confirmed">
       <motion.div className="oz-confirmed-in" initial={{ opacity: 0, filter: "blur(14px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} transition={{ duration: 0.6, ease: "easeOut" }}>
         <ConfirmedBoxArt />
         <h2>Order Confirmed</h2>
-        <p role="status">{order.payment_method === "counter" ? "The canteen confirmed your payment. Your countdown has started." : notice || "Your order has been placed successfully."}</p>
+        <p role="status">{canChoose ? "You can wait, or cancel and ask for a full refund." : order.payment_method === "counter" ? "The canteen confirmed your payment. Your countdown has started." : order.payment_status === "paid" && order.total > 0 ? "Payment successful. Order received — your countdown has started." : "Your order has been placed successfully."}</p>
         <p>Order <b data-no-translate>{order.order_number}</b> · Pickup code <b data-no-translate>{order.pickup_code}</b></p>
         {order.counter && <p><span>Counter Name:</span> <b data-no-translate>{order.counter}</b></p>}
         <OrderConfirmedSummary order={order} />
@@ -2191,8 +2196,8 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
       {refund && !cancelled && <div className="rd-notice text-sm"><RefundProgress refund={refund} number={order.order_number} /></div>}
       {!refund && billable && !canChoose && (
         <div className="rd-notice text-sm">
-          <p className="font-semibold">Paid orders can’t be cancelled</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision.</p>
+          <p className="font-semibold">{collected ? "Something Wrong?" : "Paid orders can’t be cancelled"}</p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{collected ? "If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision." : "Uncollected orders are not refunded automatically. If something went wrong, ask for a refund here. HUNGRY Z reviews every request and tells you the decision."}</p>
           {refundStatusReady && <RefundRequest key={order.id} purchase={{ orderId: order.id }} number={order.order_number} />}
         </div>
       )}
@@ -2284,7 +2289,7 @@ function OrderDetail({ order, canteenName, menu = [], refund, refundStatusReady,
           <p className="rd-notice mt-3 text-xs" role="note">{PAYMENT_NOTICE}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <button disabled={busy || secondsToPay === 0} onClick={() => run(payPendingOrder)} className="rd-btn min-h-10 px-5 text-xs">{order.payment_status === "failed" ? "Try again" : `Pay ₹${order.total} now`}</button>
-            <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
+            <button disabled={busy} onClick={() => run(async () => { const result = await cancel({ data: { orderId: order.id } }); await reload(); return result.notificationsSent === false ? "Order cancelled. Nothing was charged, but an email update could not be delivered." : "Order cancelled. Nothing was charged."; })} className="rd-btn-outline min-h-10 px-5 text-xs disabled:opacity-50">Cancel order</button>
           </div>
         </div>
       ) : (

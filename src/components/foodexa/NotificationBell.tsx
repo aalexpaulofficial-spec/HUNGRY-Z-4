@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { BadgeCheck, Banknote, Bell, BellOff, CalendarDays, CheckCheck, ChefHat, CircleCheck, CircleX, Clock, LoaderCircle, MessageSquare, PackageCheck, PackageX, Receipt, Smartphone, Store, X } from "lucide-react";
 import { toast } from "sonner";
+import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 
@@ -214,6 +215,7 @@ export function NotificationBell({
   useEffect(() => {
     void refresh();
     if (typeof supabase.channel !== "function") return;
+    const backup = liveBackup(() => void refresh());
     const channel = supabase
       .channel(`hz-notifications-${userId}`)
       .on(
@@ -236,10 +238,12 @@ export function NotificationBell({
             });
           }
           void refresh();
+          window.dispatchEvent(new Event("hungry:notification"));
         },
       )
-      .subscribe();
+      .subscribe(backup.status);
     return () => {
+      backup.stop();
       if (typeof supabase.removeChannel === "function") void supabase.removeChannel(channel);
     };
   }, [refresh, userId, labels.view]);

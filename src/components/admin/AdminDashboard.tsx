@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Activity, AlignLeft, BadgeCheck, Banknote, Calculator, CalendarDays, ClipboardCheck, ClipboardList, CreditCard, Globe, LayoutDashboard, LogOut, Mail, MapPin, MessageSquare, Store, Ticket, Users, X, type LucideIcon } from "lucide-react";
+import { liveBackup } from "@/lib/live-backup";
 import { supabase } from "@/integrations/supabase/client";
 import { BackButton, useBackStep } from "@/lib/back-nav";
 import { useSessionState } from "@/lib/session-state";
@@ -75,11 +76,10 @@ export function AdminDashboard({ userId, onSignOut }: { userId: string; onSignOu
   useEffect(() => {
     let timer: number | undefined;
     const bump = () => { window.clearTimeout(timer); timer = window.setTimeout(() => setVersion((n) => n + 1), 600); };
-    const channel = supabase.channel(`admin-activity-${userId}`).on("postgres_changes", { event: "*", schema: "public", table: "admin_activity" }, bump).subscribe();
-    // Catches up on anything missed while the phone was locked or offline.
-    const onShow = () => { if (document.visibilityState === "visible") bump(); };
-    document.addEventListener("visibilitychange", onShow);
-    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", onShow); void supabase.removeChannel(channel); };
+    // Catches up on anything missed while the phone was locked, offline or without a live connection.
+    const backup = liveBackup(bump, { downMs: 20_000 });
+    const channel = supabase.channel(`admin-activity-${userId}`).on("postgres_changes", { event: "*", schema: "public", table: "admin_activity" }, bump).subscribe(backup.status);
+    return () => { window.clearTimeout(timer); backup.stop(); void supabase.removeChannel(channel); };
   }, [userId]);
   useEffect(() => {
     if (!menu) return;

@@ -18,6 +18,7 @@ import { BackProvider, BackButton } from "../lib/back-nav";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { isStandaloneApp, markAppInstalled } from "../lib/pwa-install";
 import { GlobalLoadingScreen } from "../components/foodexa/GlobalLoadingScreen";
+import { OfflineNotice } from "../components/foodexa/OfflineNotice";
 import { inWrongLoginArea } from "@/lib/login-area";
 
 function NotFoundComponent() {
@@ -267,6 +268,7 @@ function FullSiteRootComponent() {
       <BackProvider disabled={standaloneApp && !isLegalPath(pathname)}>
         {pathname !== "/canteen" && <BackButton />}
         <Outlet />
+        {/^\/(app|canteen|admin)(\/|$)/.test(pathname) && <OfflineNotice />}
         <GlobalLoadingScreen overlay tone={loadingTone} visible={showRouteLoader} />
       </BackProvider>
     </QueryClientProvider>
